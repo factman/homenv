@@ -50,7 +50,7 @@ homenv remove mailpit
 without it the main service is used. Each add-on works with built-in local credentials
 (`app` / `localdev`); override them in `.env.local` (for example `POSTGRES_PASSWORD=...`), and sizes such as
 `POSTGRES_MEM` under `config:` in `homenv.yaml`. Data is in `.homenv/data/<env>/<name>/`. After adding, run
-`homenv validate`, then `homenv up dev`.
+`homenv validate`, then `homenv up dev`. Every add-on's variables, credentials and settings are in `addons.md`.
 
 ## Adding a service
 

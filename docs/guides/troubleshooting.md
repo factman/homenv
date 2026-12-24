@@ -16,7 +16,6 @@ homenv doctor
 |---|---|
 | `cannot reach the Docker daemon` | Docker Desktop is not running. Start it |
 | `no homenv project here` | No `homenv.yaml` at or above this folder. `cd` into the project, or run `homenv new` / `homenv init` |
-| `uses the old .homenv/config layout` | Run [`homenv migrate`](../commands/migrate.md) |
 | `could not start the proxy` | Port 80 is taken. Run `homenv setup --http-port 8080`, or use ports only with `homenv setup --routing ports` |
 | Browser shows `404 page not found` | The proxy has no route for that name. Check the service is under `routes` and running: `homenv status` |
 | Browser shows `Bad Gateway` | The container is up but the app is not listening yet, or it listens on `127.0.0.1` instead of `0.0.0.0` |

@@ -35,4 +35,4 @@ homenv version
 
 ---
 
-[← homenv migrate](migrate.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Configuration →](../configuration/index.md)
+[← homenv destroy](destroy.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Configuration →](../configuration/index.md)

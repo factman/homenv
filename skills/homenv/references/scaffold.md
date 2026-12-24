@@ -91,7 +91,7 @@ install under `templates/`; the simplest way to make a new one is to copy the cl
 
 ```bash
 cd ~/code/existing-app
-homenv init --name existing-app        # 'adopt' is the same command
+homenv init --name existing-app
 ```
 
 `init` never overwrites a file. It adds `homenv.yaml`, starter compose

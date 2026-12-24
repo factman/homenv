@@ -118,7 +118,6 @@ t_templates() {
     if [ -f "$d/homenv.yaml" ] && [ -f "$d/compose.yaml" ] && [ -f "$d/compose.dev.yaml" ] && [ -f "$d/.homenv/homenv.schema.json" ] \
        && [ ! -d "$d/env" ] && ! grep -rq '__PROJECT__\|__NAME__\|__DB_SERVICE__' "$d" --exclude-dir=.git \
        && [ "$(fn y_get "$d/homenv.yaml" project)" = "p-$t" ] && grep -qx '.env' "$d/.gitignore" && [ -f "$d/.env.example" ] \
-       && ! grep -q '^env:' "$d/homenv.yaml" \
        && [ -n "$(git -C "$d" log --oneline -1 2>/dev/null)" ]; then pass "new --template $t"
     else fail "new --template $t" "files missing or placeholders left in $d"; fi
   done
@@ -207,7 +206,6 @@ t_envs() {
   is "other environments are kept" "main" "$(fn y_map "$d/homenv.yaml" branches demo)"
   is "other settings are kept" 'APP_MEM="512m" APP_CPUS="1"' "$(fn y_env "$d/homenv.yaml" qa | tr '\n' ' ' | sed 's/ $//')"
   refuses "dev cannot be removed" sh -c "cd '$d' && '$HOMENV' env remove dev --yes"
-  refuses "share was renamed" sh -c "cd '$d' && '$HOMENV' share"
   refuses "publish rejects an unknown provider" sh -c "cd '$d' && '$HOMENV' publish dev --via carrier-pigeon"
   refuses "deploy --push needs a registry" sh -c "cd '$d' && '$HOMENV' deploy prod --push"
 }
@@ -265,6 +263,7 @@ t_docker() {
   is "prod gets its own variables" "prod|prod" "$("$HOMENV" exec --env prod app sh -c 'echo "$HOMENV_ENV|$SHARED"' 2>&1)"
   is "prod gets its own settings" "268435456" "$(docker inspect -f '{{.HostConfig.Memory}}' live-prod-app-1 2>&1)"
   check "db copy prod dev" "$HOMENV" db copy prod dev --yes
+  has "logs returns when read by a program" "app" "$("$HOMENV" logs dev app --tail 5 2>&1)"
   # a third environment, built from its own branch
   check "env add staging" "$HOMENV" env add staging
   refuses "staging waits for its branch to have the files" "$HOMENV" up staging --timeout 60

@@ -66,4 +66,4 @@ After `destroy --data`, deleting the project folder leaves nothing behind on the
 
 ---
 
-[← homenv check](check.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv migrate →](migrate.md)
+[← homenv check](check.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv help →](help.md)

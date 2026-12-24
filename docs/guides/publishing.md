@@ -50,7 +50,7 @@ publish_via: ngrok
 
 ## Working with an existing ngrok setup
 
-If you already use ngrok, there is nothing to migrate.
+If you already use ngrok, it works as it is.
 
 | You have | What happens |
 |---|---|

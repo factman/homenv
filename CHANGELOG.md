@@ -3,6 +3,24 @@
 All notable changes to homenv. Versions follow [semantic versioning](https://semver.org);
 while homenv is below 1.0, a minor version may change behaviour.
 
+## Unreleased
+
+### Changed
+- `homenv logs` prints and returns when its output is read by a program, and follows only on a
+  terminal. New flags: `--tail N`, `--follow`, `--no-follow`.
+- The agent skill covers every command, add-on and setting, so an agent needs no other source.
+- The folder of starter files for `homenv init` is `addons/init`.
+- Tables are formatted by homenv itself, so the `column` program is no longer needed (it is
+  missing on minimal Linux systems).
+
+### Removed
+homenv has not been released yet, so nothing from earlier development versions is carried along.
+- `homenv migrate` and the `.homenv/config` project layout. A project is a folder with a `homenv.yaml`.
+- The `env/` folder: variables live in `.env` files at the project root.
+- `compose.db.yaml`: add-on services live in `compose.d/`.
+- `prod_branch` and `snapshot_envs`: use `branches:`.
+- `homenv adopt` (use `homenv init`) and `homenv share` (use `homenv publish`).
+
 ## 0.6.0 - 2026-12-24
 
 ### Added
@@ -37,11 +55,8 @@ while homenv is below 1.0, a minor version may change behaviour.
 - `LICENSE` and this changelog.
 
 ### Changed
-- The database add-on is now a file in `compose.d/` and its service is named after the engine
-  (`postgres`, not `db`). Its variables are `POSTGRES_*` / `MYSQL_*` instead of `DB_*`, each with a
-  working default. Projects created earlier keep working: `compose.db.yaml` is still loaded.
-- `prod_branch` is replaced by `branches: prod: main`. The old key still works.
-- `env/<env>.env` files from older projects are still read; `env_files: false` ignores all dotenv files.
+- The database add-on is a file in `compose.d/` and its service is named after the engine
+  (`postgres`, not `db`). Its variables are `POSTGRES_*` / `MYSQL_*`, each with a working default.
 
 ## 0.5.0 - 2026-12-24
 - Env files are passed into every container automatically (`inject_env`), and `homenv env` lists them.

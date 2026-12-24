@@ -10,10 +10,14 @@ Do not start services with bare `docker` or `npm run dev` on the host: use the c
 | Start the dev environment (waits until the app answers) | `homenv up dev` |
 | Start the local prod environment (built from the `main` branch) | `homenv up prod` |
 | See state and addresses (machine-readable) | `homenv status --json` |
-| Read logs | `homenv logs dev [service]` |
+| Read recent logs (returns at once for an agent) | `homenv logs dev [service] --tail 200` |
 | Run a one-off command in a service | `homenv run SERVICE CMD...` |
 | Add a database, cache, storage, mail catcher... | `homenv add` (lists them), `homenv add NAME` |
 | See the settings and which `.env` files supply variables | `homenv env dev` |
+| List the environments and the branch each is built from | `homenv env list` |
+| Add an environment such as staging | `homenv env add staging` |
+| Back up the database | `homenv db dump dev` |
+| Build images that run on any Docker host | `homenv deploy` (never `--push` without asking) |
 | Check the compose files and settings after editing them | `homenv validate` |
 | Run lint, tests and a production build | `homenv check` |
 | Stop and release memory | `homenv stop dev` |
@@ -29,7 +33,11 @@ Do not start services with bare `docker` or `npm run dev` on the host: use the c
   or read `HOMENV_URL_<SERVICE>` / `HOMENV_ORIGINS_<SERVICE>` inside compose files.
 - Inside the project network, services reach each other by service name (`http://api:4000`).
 - All runtime data (databases, uploads) is in `.homenv/data/<env>/` and is not in git.
-- `dev` runs the working tree with live reload. `prod` runs images built from the committed `main` branch.
+- `dev` runs the working tree with live reload. Every other environment is built from the committed
+  branch named for it under `branches:` in `homenv.yaml` (`prod` from `main`), so a change reaches it
+  only after it is merged into that branch.
+- After changing a compose file, a `.env` file or `homenv.yaml`, run `homenv up` again; `restart` does
+  not apply such changes.
 - In a git worktree, the environment gets its own name, addresses and data automatically.
 
 ## Rules when editing compose files

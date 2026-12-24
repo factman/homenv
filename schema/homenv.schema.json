@@ -158,8 +158,12 @@
     "branches": {
       "description": "Which git branch each environment is built from, as environment: branch. An environment not listed runs the working tree with live reload.",
       "type": "object",
-      "propertyNames": { "pattern": "^[a-z][a-z0-9]*$" },
-      "additionalProperties": { "type": "string" }
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9]*$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
     },
     "registry": {
       "description": "Where 'homenv deploy --push' sends images, for example docker.io/yourname or ghcr.io/yourname.",
@@ -167,20 +171,9 @@
     },
     "publish_via": {
       "description": "The tunnel 'homenv publish' uses by default.",
-      "enum": ["cloudflare", "ngrok"]
-    },
-    "prod_branch": {
-      "description": "Git branch the prod environment is built from.",
-      "type": "string",
-      "default": "main"
-    },
-    "snapshot_envs": {
-      "description": "Environments built from the committed prod_branch instead of the working tree, separated by spaces.",
-      "type": "string",
-      "default": "prod",
-      "examples": [
-        "prod",
-        "prod staging"
+      "enum": [
+        "cloudflare",
+        "ngrok"
       ]
     },
     "check": {

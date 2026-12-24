@@ -70,8 +70,7 @@ Only `project` is required.
 | `publish_via` | `cloudflare`, `ngrok` | `cloudflare` | The tunnel [`homenv publish`](../commands/publish.md) uses |
 | `check` | list | none | Commands for [`homenv check`](../commands/check.md), run in order |
 
-Sizes are written like `512m` or `2g`. Files written before 0.6 may use `prod_branch` and
-`snapshot_envs` instead of `branches`; they still work.
+Sizes are written like `512m` or `2g`.
 
 ## Format
 

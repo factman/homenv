@@ -18,6 +18,9 @@
       "Bash(homenv check:*)",
       "Bash(homenv list:*)",
       "Bash(homenv doctor:*)"
+    ],
+    "ask": [
+      "Bash(homenv env remove:*)"
     ]
   }
 }

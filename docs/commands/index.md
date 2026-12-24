@@ -41,7 +41,7 @@ Commands marked with * ask questions when run on a terminal. Every answer also h
 | [`homenv open`](open.md) | Open the app in your browser. |
 | [`homenv publish`](publish.md) | Put a running service on the internet behind a temporary public link. |
 | [`homenv env`](env.md) * | Show an environment's settings; add, list and remove environments. |
-| [`homenv logs`](logs.md) | Follow the logs of an environment. |
+| [`homenv logs`](logs.md) | Show the logs of an environment, and follow them on a terminal. |
 | [`homenv run`](run.md) | Run a one-off command in a fresh container of a service. |
 | [`homenv exec`](exec.md) | Run a command in a running container. |
 | [`homenv build`](build.md) | Build an environment's images without starting it. |
@@ -52,7 +52,6 @@ Commands marked with * ask questions when run on a terminal. Every answer also h
 | [`homenv validate`](validate.md) | Check the compose files and homenv.yaml against the rules. |
 | [`homenv check`](check.md) | Run the project's checks: tests, lint, a production build. |
 | [`homenv destroy`](destroy.md) * | Remove everything homenv created for a project. |
-| [`homenv migrate`](migrate.md) | Convert a project from the old settings layout to homenv.yaml. |
 
 Inside a project, `ENV` defaults to `dev`.
 

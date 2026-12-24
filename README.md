@@ -131,9 +131,6 @@ Only `project` is required. `routing`, `domain`, `memory` and `default_memory` f
 machine-wide values from `homenv setup`. The file is a plain subset of YAML: top-level keys and
 simple lists.
 
-Projects created with an older homenv keep their settings in `.homenv/config`; run
-`homenv migrate` in them once.
-
 ## Reaching your services
 
 A service listed under `routes` is reachable in up to two ways. `routing` picks which.
@@ -279,7 +276,6 @@ Run `homenv help` for the full list.
 | `homenv prune [--cache]` | Clear orphaned environments and leftover image layers |
 | `homenv proxy up\|down\|status` | The shared proxy (domain names only) |
 | `homenv update` / `completion` | Update homenv; print the tab-completion script |
-| `homenv migrate` | Convert an old `.homenv/config` project to `homenv.yaml` |
 | `homenv skill install` | Link the agent skill into `~/.claude/skills` |
 
 ## How a project is laid out

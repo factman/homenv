@@ -16,15 +16,21 @@
 | Rust or Go change not picked up | Go templates rebuild automatically (`air`). Rust has no reloader: `homenv restart dev`. |
 | `validate` reports a named volume | Replace it with a `${HOMENV_DATA}/...` bind mount, or, if the user wants named volumes, set `named_volumes: true`. |
 | `HTTPS is on but mkcert is missing` | Ask the user to run `homenv setup --https`, which downloads it. Do not install or trust anything yourself. |
-| `uses the old .homenv/config layout` | Run `homenv migrate` in that folder, review `homenv.yaml`, delete the old files. |
 | `over the project budget` | The service limits add up to more than `memory`. Lower the limits under `config:` in `homenv.yaml`, or raise `memory` in `homenv.yaml` with the user's agreement. |
 | Port is not the one expected | Another environment or program held it, so homenv moved to the next free one. Read `homenv url`. To pin one, write it as the third part of the route. |
 | Vite or Angular says the host is not allowed | The dev server checks the Host header. Allow `.localhost` (or the custom domain) in its config; the templates read `ALLOWED_HOST`. |
 | Database will not start after an image upgrade | Data on disk is from another major version. Ask the user before touching `.homenv/data`. |
 | Host name does not resolve from a script on the host | Not every program resolves `*.localhost`. Run the script in a container with `homenv run`, or use a custom domain. |
 | Changes not visible in prod | Prod runs `main`. Merge, then `homenv up prod`. |
+| `is built from the 'staging' branch, which does not have compose.staging.yaml yet` | The environment was added but its files are not on its branch. Commit them and merge into that branch, or use `--working-tree`. |
+| Changes not visible in an added environment | It runs its branch (`homenv env list` shows which). Merge into that branch, then `homenv up ENV`. |
+| `no service of 'prod' is built from a Dockerfile` on deploy | Every service uses a public image, so there is nothing to build. Deploy needs a service with `build:`. |
+| Deployed image fails with `exec format error` | It was built for another processor. Rebuild with `--platform linux/amd64` (or `arm64`). |
+| Push refused: `denied` or `unauthorized` | The user is not signed in to the registry or does not own that name. They run `docker login`; never handle their password. |
+| `ngrok needs your own token` | The user sets `NGROK_AUTHTOKEN` or runs `ngrok config add-authtoken`. Or use the default: `homenv publish --via cloudflare`. |
+| `the tunnel stopped before giving a link` | No internet, a blocked outbound connection, or an invalid ngrok token. |
 
-Useful inspection commands: `homenv status --json`, `homenv logs ENV SERVICE`, `homenv list`,
+Useful inspection commands: `homenv status --json`, `homenv logs ENV SERVICE --tail 200`, `homenv env list`, `homenv list`,
 `homenv proxy logs`, `homenv doctor`.
 
 Retiring a project: `homenv destroy` (ask first), then delete the folder. Shared base images

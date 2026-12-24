@@ -154,6 +154,13 @@ to_bytes() { # 512m, 2g, 1.5g, 1073741824 -> bytes
 }
 human_bytes() { awk -v b="$1" 'BEGIN { if (b >= 1073741824) printf "%.1fg", b / 1073741824; else printf "%dm", b / 1048576 }'; }
 
+# Lines of fields separated by | on stdin, printed as aligned columns.
+table() {
+  awk -F'|' '{ rows[NR] = $0; for (i = 1; i <= NF; i++) if (length($i) > w[i]) w[i] = length($i) }
+    END { for (r = 1; r <= NR; r++) { n = split(rows[r], f, "|"); line = ""
+            for (i = 1; i <= n; i++) line = line (i < n ? sprintf("%-" (w[i] + 2) "s", f[i]) : f[i])
+            print line } }'
+}
 need_docker() {
   command -v docker >/dev/null 2>&1 || die "docker is not installed or not on PATH"
   docker compose version >/dev/null 2>&1 || die "the 'docker compose' plugin is missing"
@@ -187,16 +194,14 @@ sync_schema() {
 
 # --- project discovery --------------------------------------------------------
 find_root() {
-  local d="$PWD" old=""
+  local d="$PWD"
   while [ "$d" != "/" ]; do
     case "$d" in
       */.homenv/build/*) ;;
-      *) if [ -f "$d/$PCONF" ]; then printf '%s' "$d"; return 0; fi
-         if [ -z "$old" ] && [ -f "$d/.homenv/config" ]; then old="$d"; fi ;;
+      *) if [ -f "$d/$PCONF" ]; then printf '%s' "$d"; return 0; fi ;;
     esac
     d="$(dirname "$d")"
   done
-  [ -z "$old" ] || { printf '%s' "$old"; return 2; }
   return 1
 }
 
@@ -223,10 +228,7 @@ worktree_suffix() {
 load_project() {
   ENV_NAME="${1:-dev}"
   printf '%s' "$ENV_NAME" | grep -Eq '^[a-z][a-z0-9]*$' || die "invalid environment name '$ENV_NAME'"
-  local frc=0
-  ROOT="$(find_root)" || frc=$?
-  [ $frc -ne 2 ] || die "$ROOT uses the old .homenv/config layout. Run 'homenv migrate' there to create $PCONF."
-  [ $frc -eq 0 ] || die "no homenv project here (no $PCONF in this folder or above). Run 'homenv new' or 'homenv init'."
+  ROOT="$(find_root)" || die "no homenv project here (no $PCONF in this folder or above). Run 'homenv new' or 'homenv init'."
   local cfg="$ROOT/$PCONF" fmt n
   sync_schema "$ROOT"
   fmt="$(y_get "$cfg" version 1)"
@@ -235,15 +237,9 @@ load_project() {
   PROJECT="$(y_get "$cfg" project)"
   valid_name "$PROJECT" || die "'project' in $cfg must be lowercase letters, digits and dashes"
   ROUTES="$(y_list "$cfg" routes | tr '\n' ' ')"
-  PROD_BRANCH="$(y_get "$cfg" prod_branch main)"
-  SNAPSHOT_ENVS="$(y_get "$cfg" snapshot_envs prod)"
-  # The branch this environment is built from; empty means it runs the working tree.
-  # 'branches:' is the map; prod_branch / snapshot_envs are the older spelling for prod.
+  # The branch this environment is built from ('branches:' in homenv.yaml); empty means it
+  # runs the working tree.
   ENV_BRANCH="$(y_map "$cfg" branches "$ENV_NAME")"
-  if [ -z "$ENV_BRANCH" ]; then
-    for _e in $SNAPSHOT_ENVS; do [ "$_e" != "$ENV_NAME" ] || ENV_BRANCH="$PROD_BRANCH"; done
-  fi
-  case "$ENV_BRANCH" in live|none|-) ENV_BRANCH="" ;; esac
   DOMAIN="$(y_get "$cfg" domain "$(global_domain)")"
   ROUTING="$(y_get "$cfg" routing "$(global_routing)")"
   case "$ROUTING" in
@@ -335,9 +331,9 @@ domain_url() { # the name a service answers on: the root name for the main servi
 local_url() { printf 'http://localhost:%s' "$(port_of "$1")"; }
 svc_url()   { if [ "$USE_DOMAINS" -eq 1 ]; then domain_url "$1"; else local_url "$1"; fi; }
 
-# Environments a project defines: one per compose.<env>.yaml (compose.db.yaml is an add-on).
+# Environments a project defines: one per compose.<env>.yaml.
 project_envs() {
-  ( cd "$ROOT" && ls compose.*.yaml 2>/dev/null | sed -n 's/^compose\.\(.*\)\.yaml$/\1/p' | grep -vx db || true )
+  ( cd "$ROOT" && ls compose.*.yaml 2>/dev/null | sed -n 's/^compose\.\(.*\)\.yaml$/\1/p' || true )
 }
 
 is_snapshot_env() { [ -n "$ENV_BRANCH" ]; }
@@ -443,8 +439,7 @@ env_files() {
   CONFFILE="$ROOT/.homenv/run/$NAME.config"
   { y_env "$SRC/$PCONF" default; y_env "$SRC/$PCONF" "$ENV_NAME"; } > "$CONFFILE"
   [ "$ENV_DOTFILES" -eq 1 ] || return 0
-  # env/<env>.env and env/<env>.local.env are the pre-0.6 locations, still honoured.
-  for f in .env "env/$ENV_NAME.env" ".env.$ENV_NAME" .env.local ".env.$ENV_NAME.local" "env/$ENV_NAME.local.env"; do
+  for f in .env ".env.$ENV_NAME" .env.local ".env.$ENV_NAME.local"; do
     if [ -f "$ROOT/$f" ]; then env_add "$ROOT/$f" "$f"; fi
   done
 }
@@ -482,7 +477,6 @@ prepare_compose() {
   for f in ${ENVFILES[@]+"${ENVFILES[@]}"}; do FILES+=(--env-file "$f"); done
   if [ -s "$CONFFILE" ]; then FILES+=(--env-file "$CONFFILE"); fi   # settings win over a same-named variable
   FILES+=(-f "$SRC/compose.yaml" -f "$SRC/compose.$ENV_NAME.yaml")
-  [ -f "$SRC/compose.db.yaml" ] && FILES+=(-f "$SRC/compose.db.yaml")   # pre-0.6 database add-on
   for f in "$SRC"/compose.d/*.yaml; do if [ -f "$f" ]; then FILES+=(-f "$f"); fi; done   # services from 'homenv add'
 
   # The project's own config, before homenv adds anything: used for the rule checks.
@@ -613,9 +607,6 @@ run_validate() {
   if grep -Eiq '^[a-z_]*(password|secret|token|api_?key)[a-z_]*:' "$ROOT/$PCONF"; then
     info "  error: $PCONF looks like it holds a secret. It is tracked in git: put secrets in .env.local"; rc=1
   fi
-  if grep -Eq '^env:[[:space:]]*(#.*)?$' "$SRC/$PCONF"; then
-    info "  error: $PCONF has an 'env:' section. Settings for compose files go under 'config:'; variables for the app go in .env files"; rc=1
-  fi
   for sec in $(y_env_sections "$SRC/$PCONF"); do
     names="$(y_env "$SRC/$PCONF" "$sec" | secret_names)"
     if [ -n "$names" ]; then
@@ -627,7 +618,7 @@ run_validate() {
     esac
   done
   if [ "$ENV_DOTFILES" -eq 1 ] && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
-    for f in .env ".env.$ENV_NAME" "env/$ENV_NAME.env"; do
+    for f in .env ".env.$ENV_NAME"; do
       [ -f "$ROOT/$f" ] || continue
       git -C "$ROOT" check-ignore -q "$ROOT/$f" 2>/dev/null && continue
       names="$(sed 's/^[[:space:]]*export[[:space:]]\{1,\}//' "$ROOT/$f" | grep -E '^[A-Za-z_][A-Za-z0-9_]*=' | secret_names || true)"
@@ -676,6 +667,7 @@ print_urls() {
 # parse_env_args: fills ENV_ARG, WORKTREE_MODE, FROM_REF, ALL, ATTACH, YES, JSON, REST[]
 parse_env_args() {
   ENV_ARG=""; WORKTREE_MODE=0; FROM_REF=""; ALL=0; ATTACH=0; YES=0; JSON=0; WITH_DATA=0; REST=()
+  FOLLOW=""; TAIL=100
   OPEN=0; WAIT=1; WAIT_TIMEOUT=120; GLOBAL=0; CACHE=0; KEEP_HOST=0; SERVICE_ARG=""; OUT_ARG=""
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -688,6 +680,9 @@ parse_env_args() {
       --data) WITH_DATA=1 ;;
       --open|-o) OPEN=1 ;;
       --no-wait) WAIT=0 ;;
+      --follow|-f) FOLLOW=1 ;;
+      --no-follow) FOLLOW=0 ;;
+      --tail) shift; TAIL="${1:-}"; printf '%s' "$TAIL" | grep -Eq '^[0-9]+$' || die "--tail needs a number of lines" ;;
       --timeout) shift; WAIT_TIMEOUT="${1:-}"; printf '%s' "$WAIT_TIMEOUT" | grep -Eq '^[0-9]+$' || die "--timeout needs a number of seconds" ;;
       --global|-g) GLOBAL=1 ;;
       --cache) CACHE=1 ;;
@@ -853,7 +848,11 @@ cmd_simple() { # stop | down | restart
 
 cmd_logs() {
   parse_env_args "$@"; need_docker; load_project "${ENV_ARG:-dev}"
-  docker compose -p "$NAME" logs --tail 100 -f ${REST[@]+"${REST[@]}"}
+  # Follow on a terminal; print and return when the output is read by a program.
+  local follow="$FOLLOW"
+  if [ -z "$follow" ]; then if [ -t 1 ]; then follow=1; else follow=0; fi; fi
+  if [ "$follow" -eq 1 ]; then docker compose -p "$NAME" logs --tail "$TAIL" -f ${REST[@]+"${REST[@]}"}
+  else docker compose -p "$NAME" logs --tail "$TAIL" ${REST[@]+"${REST[@]}"}; fi
 }
 
 cmd_build() {
@@ -1031,7 +1030,7 @@ cmd_list() {
       [ "$lurl" != "$url" ] || lurl=""
       printf '%s|%s|%s|%s|%s\n' "$proj" "$svc" "$state" "${mem:--}" "$(printf '%s %s' "$lurl" "$url" | sed 's/^ *//; s/ *$//; s/^$/-/')"
     done
-  } | column -t -s'|'
+  } | table
 }
 
 cmd_setup() {
@@ -1187,7 +1186,7 @@ cmd_templates() {
         "$( [ -n "$(cfg_get "$p/template.conf" DB_SERVICE)" ] && echo yes || echo no )" \
         "$(cfg_get "$p/template.conf" DESCRIPTION)"
     done
-  } | column -t -s'|'
+  } | table
   info ""
   info "Use one with: homenv new NAME --template TEMPLATE   (default: $DEFAULT_TEMPLATE)"
   info "Your own templates go in $USER_TEMPLATES/<name>/ with a template.conf."
@@ -1287,7 +1286,7 @@ cmd_new() {
   sync_schema "$path"
   if git -C "$path" rev-parse --show-toplevel >/dev/null 2>&1; then
     info "Inside an existing git repository: files created, nothing committed."
-    info "Commit them to '$(v="$(y_map "$path/$PCONF" branches prod)"; printf '%s' "${v:-main}")' before running the prod environment."
+    info "Commit them to '$(y_map "$path/$PCONF" branches prod)' before running the prod environment."
   else
     git -C "$path" init -q -b main
     git -C "$path" add -A
@@ -1301,7 +1300,7 @@ cmd_new() {
   info "Next:  cd $path && homenv up dev"
 }
 
-cmd_adopt() { # also 'homenv init'
+cmd_init() {
   local path="" name="" yes=0 guess line
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -1325,8 +1324,8 @@ cmd_adopt() { # also 'homenv init'
   valid_name "$name" || die "could not derive a valid name; pass --name"
   info "Adopting $path as '$name' (existing files are never overwritten):"
   # Stage the starter files, stamp the name there, then copy in only what is missing.
-  local stage; stage="$(mktemp -d "${TMPDIR:-/tmp}/homenv-adopt.XXXXXX")"
-  copy_tree "$HOMENV_DIR/addons/adopt" "$stage" quiet
+  local stage; stage="$(mktemp -d "${TMPDIR:-/tmp}/homenv-init.XXXXXX")"
+  copy_tree "$HOMENV_DIR/addons/init" "$stage" quiet
   copy_tree "$HOMENV_DIR/templates/_common" "$stage" quiet
   rm -f "${stage:?}/.gitignore" "${stage:?}/.dockerignore"   # merged line by line below instead
   stamp "$stage" "__PROJECT__" "$name"
@@ -1338,33 +1337,7 @@ cmd_adopt() { # also 'homenv init'
   sync_schema "$path"
   grep -qxF '.homenv' "$path/.dockerignore" 2>/dev/null || printf '.homenv\n' >> "$path/.dockerignore"
   install_hook "$path"
-  ok "Adopted. Now describe your services in compose.yaml, list the routes in $PCONF, then run 'homenv validate'."
-}
-
-# Convert a project from the 0.1/0.2 layout (.homenv/config + .homenv/check.sh) to homenv.yaml.
-cmd_migrate() {
-  local d="$PWD" old r v
-  while [ "$d" != "/" ] && [ ! -f "$d/.homenv/config" ]; do d="$(dirname "$d")"; done
-  [ -f "$d/.homenv/config" ] || die "no .homenv/config found in this folder or above - nothing to migrate"
-  [ ! -f "$d/$PCONF" ] || die "$d/$PCONF already exists"
-  old="$d/.homenv/config"
-  {
-    echo "# yaml-language-server: \$schema=.homenv/homenv.schema.json"
-    echo "# homenv project settings. Tracked in git: no secrets here (use .env.local)."
-    echo "version: 1"
-    echo "project: $(cfg_get "$old" PROJECT)"
-    echo ""
-    echo "routes:"
-    for r in $(cfg_get "$old" ROUTES); do echo "  - $r"; done
-    v="$(cfg_get "$old" PROD_BRANCH main)"; [ "$v" = "main" ] || printf 'branches:\n  prod: %s\n' "$v"
-    v="$(cfg_get "$old" DOMAIN)"; [ -z "$v" ] || echo "domain: $v"
-    echo ""
-    echo "check:"
-    if [ -f "$d/.homenv/check.sh" ]; then grep -Ev '^[[:space:]]*(#|$)' "$d/.homenv/check.sh" | sed 's/^/  - /'; fi
-  } > "$d/$PCONF"
-  sync_schema "$d"
-  ok "Wrote $d/$PCONF"
-  info "Review it, then delete .homenv/config and .homenv/check.sh, and replace the .homenv lines in .gitignore with a single '.homenv/'."
+  ok "homenv is set up here. Now describe your services in compose.yaml, list the routes in $PCONF, then run 'homenv validate'."
 }
 
 # --- add-on services (homenv add) -------------------------------------------------
@@ -1445,7 +1418,7 @@ cmd_add() {
         printf '%s|%s|%s|%s\n' "$t" "$(cfg_get "$dir/addon.conf" KIND)" \
           "$( [ -n "$(cfg_get "$dir/addon.conf" ROUTE)" ] && echo yes || echo no )" "$(cfg_get "$dir/addon.conf" DESCRIPTION)"
       done | sort -t'|' -k2,2 -k1,1
-    } | column -t -s'|'
+    } | table
     info ""
     info "Add one with: homenv add NAME [--to SERVICE[,SERVICE]] [--as SERVICE_NAME] [--no-route]"
     return
@@ -1581,7 +1554,7 @@ cmd_env_list() {
       fi
       printf '%s|%s|%s|%s\n' "$e" "$(env_source)" "$HOST" "$state"
     done
-  } | column -t -s'|'
+  } | table
 }
 
 cmd_env_add() {
@@ -1597,7 +1570,7 @@ cmd_env_add() {
   done
   [ -n "$name" ] || die "usage: homenv env add NAME [--like ENV] [--branch BRANCH | --live]"
   printf '%s' "$name" | grep -Eq '^[a-z][a-z0-9]*$' || die "an environment name is lowercase letters and digits, starting with a letter (got '$name')"
-  case "$name" in add|remove|rm|list|ls|default|db) die "'$name' cannot be used as an environment name" ;; esac
+  case "$name" in add|remove|rm|list|ls|default) die "'$name' cannot be used as an environment name" ;; esac
   [ "$live" -eq 0 ] || [ -z "$branch" ] || die "--live and --branch do not go together: a live environment runs your working tree"
   load_project dev
   cfg="$ROOT/$PCONF"
@@ -1616,17 +1589,6 @@ cmd_env_add() {
   fi
   if [ "$live" -eq 0 ]; then
     [ -n "$branch" ] || branch="$name"
-    # Keep prod on its branch once the map exists.
-    if ! grep -Eq '^branches:[[:space:]]*(#.*)?$' "$cfg"; then
-      { echo "# Which git branch each environment is built from. An environment not listed here (dev)"
-        echo "# runs your working tree, with live reload."
-        echo "branches:"; } > "$tmp.h"
-      : > "$tmp"
-      for base in $SNAPSHOT_ENVS; do
-        if [ -f "$ROOT/compose.$base.yaml" ]; then echo "  $base: $PROD_BRANCH" >> "$tmp"; fi
-      done
-      { echo ""; cat "$tmp.h" "$tmp"; } >> "$cfg"; rm -f "${tmp:?}.h"
-    fi
     printf '  %s: %s\n' "$name" "$branch" > "$tmp"
     yaml_block_append "$cfg" branches "$tmp"
     if top="$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null)"; then
@@ -1696,7 +1658,7 @@ dotenv_value() { # dotenv_value NAME - last value of NAME in the environment's d
 ngrok_token() {
   local f t=""
   if [ -n "${NGROK_AUTHTOKEN:-}" ]; then printf '%s' "$NGROK_AUTHTOKEN"; return 0; fi
-  for f in "${NGROK_CONFIG:-}" "$HOME/Library/Application Support/ngrok/ngrok.yml" "${XDG_CONFIG_HOME:-$HOME/.config}/ngrok/ngrok.yml" "$HOME/.ngrok2/ngrok.yml"; do
+  for f in "${NGROK_CONFIG:-}" "$HOME/Library/Application Support/ngrok/ngrok.yml" "${XDG_CONFIG_HOME:-$HOME/.config}/ngrok/ngrok.yml"; do
     if [ -n "$f" ] && [ -f "$f" ]; then
       t="$(sed -n 's/^[[:space:]]*authtoken:[[:space:]]*//p' "$f" | head -1 | tr -d "\"'[:space:]")"
       if [ -n "$t" ]; then printf '%s' "$t"; return 0; fi
@@ -2106,7 +2068,7 @@ complete_words() { # hidden helper behind the completion script
     templates) tpl_names ;;
     addons) addon_names ;;
     envs) root="$(find_root 2>/dev/null)" || return 0
-          ( cd "$root" && ls compose.*.yaml 2>/dev/null | sed -n 's/^compose\.\(.*\)\.yaml$/\1/p' | grep -vx db ) || true ;;
+          ( cd "$root" && ls compose.*.yaml 2>/dev/null | sed -n 's/^compose\.\(.*\)\.yaml$/\1/p' ) || true ;;
     added) root="$(find_root 2>/dev/null)" || return 0
            ( cd "$root/compose.d" 2>/dev/null && ls *.yaml 2>/dev/null | sed 's/\.yaml$//' ) || true ;;
     services) root="$(find_root 2>/dev/null)" || return 0
@@ -2124,7 +2086,7 @@ _homenv() {
   local cur prev cmd words=""
   cur="${COMP_WORDS[COMP_CWORD]}"; prev="${COMP_WORDS[COMP_CWORD-1]}"; cmd="${COMP_WORDS[1]}"
   if [ "$COMP_CWORD" -eq 1 ]; then
-    words="setup new init templates list proxy skill doctor update completion up stop down restart status url open env logs run exec build validate check add remove publish deploy db prune destroy migrate help version"
+    words="setup new init templates list proxy skill doctor update completion up stop down restart status url open env logs run exec build validate check add remove publish deploy db prune destroy help version"
   else
     case "$prev" in
       --template|-t) words="$(homenv __complete templates)" ;;
@@ -2136,11 +2098,12 @@ _homenv() {
       --like) words="$(homenv __complete envs)" ;;
       --platform) words="linux/amd64 linux/arm64 linux/amd64,linux/arm64" ;;
       --env) words="$(homenv __complete envs)" ;;
-      --from|--timeout|--as|--out|--domain|--tag|--registry|--branch|--http-port|--https-port|--default-memory|--project-memory|--name|--target) words="" ;;
+      --from|--timeout|--tail|--as|--out|--domain|--tag|--registry|--branch|--http-port|--https-port|--default-memory|--project-memory|--name|--target) words="" ;;
       *) case "$cmd" in
         up) words="$(homenv __complete envs) --open --attach --no-wait --timeout --working-tree --from --all" ;;
         stop|down) words="$(homenv __complete envs) --all --global" ;;
-        restart|logs) words="$(homenv __complete envs) $(homenv __complete services)" ;;
+        restart) words="$(homenv __complete envs) $(homenv __complete services)" ;;
+        logs) words="$(homenv __complete envs) $(homenv __complete services) --tail --follow --no-follow" ;;
         status) words="$(homenv __complete envs) --json --all" ;;
         url) words="$(homenv __complete envs)" ;;
         env) if [ "$COMP_CWORD" -eq 2 ]; then words="add remove list $(homenv __complete envs)"; else words="$(homenv __complete envs) --like --branch --live --yes"; fi ;;
@@ -2154,7 +2117,7 @@ _homenv() {
         remove) words="$(homenv __complete added)" ;;
         db) if [ "$COMP_CWORD" -eq 2 ]; then words="dump restore copy"; else words="$(homenv __complete envs) --service --out --yes"; fi ;;
         new) words="--template --db --with --yes" ;;
-        init|adopt) words="--name --yes" ;;
+        init) words="--name --yes" ;;
         setup) words="--routing --domain --http-port --https --no-https --https-port --default-memory --project-memory --yes" ;;
         proxy) words="up down status logs" ;;
         skill) words="install --target" ;;
@@ -2166,7 +2129,7 @@ _homenv() {
     esac
   fi
   COMPREPLY=($(compgen -W "$words" -- "$cur"))
-  if [ ${#COMPREPLY[@]} -eq 0 ]; then case "$cmd:$prev" in new:*|init:*|adopt:*|*:--out|*:--target|db:*) COMPREPLY=($(compgen -f -- "$cur")) ;; esac; fi
+  if [ ${#COMPREPLY[@]} -eq 0 ]; then case "$cmd:$prev" in new:*|init:*|*:--out|*:--target|db:*) COMPREPLY=($(compgen -f -- "$cur")) ;; esac; fi
 }
 complete -F _homenv homenv
 EOF
@@ -2194,7 +2157,7 @@ Machine-wide:
 * homenv setup [--routing ports|domains|both] [--domain D] [--http-port N]
                [--https|--no-https] [--https-port N] [--default-memory 1g] [--project-memory 4g]
 * homenv new [NAME] [PATH] [--template T] [--db postgres|mysql|mariadb|mongo] [--with ADDON,...]
-* homenv init [PATH] [--name NAME]            add homenv to an existing project (alias: adopt)
+* homenv init [PATH] [--name NAME]            add homenv to an existing project
   homenv templates                            list the project templates
   homenv list                                 every environment, with memory use
   homenv stop|down --global                   stop or remove every environment on this machine
@@ -2220,7 +2183,8 @@ Inside a project (settings live in $PCONF; ENV defaults to dev):
   homenv env list                             the project's environments and their branches
   homenv env add NAME [--like ENV] [--branch B | --live]   add an environment (staging, testing, ...)
 * homenv env remove NAME                      take an environment out again
-  homenv logs [ENV] [SERVICE]
+  homenv logs [ENV] [SERVICE] [--tail N] [--follow | --no-follow]
+                                              recent logs; follows on a terminal
   homenv run [--env ENV] SERVICE [CMD...]     one-off command in a fresh container
   homenv exec [--env ENV] SERVICE CMD...      command in a running container
   homenv build [ENV] [--working-tree]
@@ -2232,7 +2196,6 @@ Inside a project (settings live in $PCONF; ENV defaults to dev):
   homenv validate [ENV] [--all]               check the compose files against the homenv rules
   homenv check                                run the 'check' commands from $PCONF
 * homenv destroy [--yes] [--data]             remove containers, images and build files
-  homenv migrate                              convert an old .homenv/config project to $PCONF
 EOF
 }
 
@@ -2256,7 +2219,6 @@ main() {
          esac ;;
     open) cmd_open "$@" ;;
     publish) cmd_publish "$@" ;;
-    share) die "'homenv share' is now 'homenv publish'" ;;
     deploy) cmd_deploy "$@" ;;
     add) cmd_add "$@" ;;
     remove|rm) cmd_remove "$@" ;;
@@ -2273,8 +2235,7 @@ main() {
     doctor) cmd_doctor "$@" ;;
     new) cmd_new "$@" ;;
     templates) cmd_templates "$@" ;;
-    adopt|init) cmd_adopt "$@" ;;
-    migrate) cmd_migrate "$@" ;;
+    init) cmd_init "$@" ;;
     skill) cmd_skill "$@" ;;
     version|--version|-v) echo "homenv $HOMENV_VERSION" ;;
     help|--help|-h) usage ;;

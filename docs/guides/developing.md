@@ -15,7 +15,7 @@ Notes for working on homenv itself.
 | `bin/homenv` | The whole command: one bash script, written for bash 3.2 and later |
 | `templates/` | Project templates. `_common/` is copied into every new project |
 | `addons/services/` | The services offered by [`homenv add`](../commands/add.md) |
-| `addons/adopt/` | The starter files for [`homenv init`](../commands/init.md) |
+| `addons/init/` | The starter files for [`homenv init`](../commands/init.md) |
 | `proxy/` | The shared proxy's compose files |
 | `schema/` | Editor schema for `homenv.yaml` |
 | `skills/homenv/` | The agent skill |

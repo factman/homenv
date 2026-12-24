@@ -12,7 +12,6 @@ Add homenv to an existing project without overwriting anything.
 
 ```text
 homenv init [PATH] [--name NAME] [--yes]
-homenv adopt ...        (same command)
 ```
 
 ## Description
@@ -53,7 +52,7 @@ homenv init ~/code/legacy-app --name legacy
    the folder name in lowercase, with spaces and underscores turned into dashes and other
    characters dropped.
 2. It copies the starter files into a temporary folder: `homenv.yaml` and the three compose
-   files from `addons/adopt` in the homenv install, and the shared files from
+   files from `addons/init` in the homenv install, and the shared files from
    `templates/_common`. There it replaces the placeholder `__PROJECT__` with the name.
 3. It copies from the temporary folder into your project only the files that do not exist yet.
 4. It appends `.homenv/`, `.env`, `.env.*` and `!.env.example` to `.gitignore`, and `.homenv` to
