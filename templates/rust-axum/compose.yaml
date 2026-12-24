@@ -1,6 +1,6 @@
 # Shared by every environment. homenv supplies HOMENV_DATA (bind-mount data under it),
 # HOMENV_ENV and HOMENV_URL_<SERVICE>. Rules, checked by `homenv validate`:
-# every service has mem_limit, no named volumes, no published ports (use ROUTES instead).
+# data is bind-mounted under HOMENV_DATA (no named volumes), no `ports:` (list routes in homenv.yaml).
 services:
   app:
     build:

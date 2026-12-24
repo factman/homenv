@@ -1,11 +1,14 @@
-# homenv: everything generated stays in .homenv/, only the settings are tracked
-.homenv/*
-!.homenv/config
-!.homenv/check.sh
+# homenv: everything it generates (data, builds, run files) stays in .homenv/
+.homenv/
 env/*.local.env
 
 node_modules/
 .next/
+.nuxt/
+.output/
+.svelte-kit/
+.angular/
+.astro/
 dist/
 target/
 tmp/

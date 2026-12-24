@@ -1,0 +1,5 @@
+# Local prod: a self-contained image built from the main branch, no source mounts.
+services:
+  app:
+    build:
+      target: prod

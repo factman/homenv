@@ -1,7 +1,8 @@
 # Editing compose files
 
 homenv runs: `compose.yaml` + `compose.<env>.yaml` + `compose.db.yaml` (if present) + a generated
-override that adds labels and proxy routing. Do not write Traefik labels or networks yourself.
+override that adds labels, default memory limits, published ports and proxy routing. Do not
+write Traefik labels, `ports:` or proxy networks yourself.
 
 ## Variables homenv provides
 
@@ -12,7 +13,10 @@ override that adds labels and proxy routing. Do not write Traefik labels or netw
 | `HOMENV_PROJECT` | `myapp` | Project name |
 | `HOMENV_NAME` | `myapp-dev` | Compose project name (has a suffix in a git worktree) |
 | `HOMENV_HOST` | `myapp-dev.localhost` | Host suffix |
-| `HOMENV_URL_<SVC>` | `http://api.myapp-dev.localhost` | Public URL of each routed service (`https://` when HTTPS is on) |
+| `HOMENV_DOMAIN` | `localhost` | Domain suffix |
+| `HOMENV_URL_<SVC>` | `http://api.myapp-dev.localhost` | Address of each routed service (the localhost port in `ports` mode) |
+| `HOMENV_ORIGINS_<SVC>` | `http://myapp-dev.localhost,http://localhost:3000` | Every address it answers on, for CORS |
+| `HOMENV_PORT_<SVC>` | `3000` | Its localhost port |
 | `HOMENV_CAROOT` | mkcert's folder, empty when HTTPS is off | Mount `rootCA.pem` from it if a container must trust homenv certificates |
 
 Values from `env/<env>.env` and `env/<env>.local.env` are available for `${VAR}` substitution in
@@ -40,7 +44,7 @@ services:
 ```
 
 Then: add dev/prod differences to the override files, add `WORKER_MEM` to the env files if it
-should be tunable, add a `ROUTES` entry only if a browser must reach it, run `homenv validate`.
+should be tunable, add a `routes` entry in `homenv.yaml` only if a browser must reach it, run `homenv validate`.
 
 ## Common local stand-ins for cloud services
 
@@ -69,3 +73,7 @@ Give databases a `healthcheck` and make dependants wait with
 The Docker VM is shared by everything. Typical caps: frontend dev server 1–1.5 GB, production
 frontend 256–384 MB, API 256–384 MB, Postgres 384 MB, MySQL 640 MB. Check real use with
 `homenv list`.
+
+A service with no `mem_limit` gets `default_memory`. The limits of one environment must add up
+to no more than the `memory` budget in `homenv.yaml` (machine default from `homenv setup`); if
+`homenv validate` says the budget is exceeded, lower a limit or ask the user before raising it.

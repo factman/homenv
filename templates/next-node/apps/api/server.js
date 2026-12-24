@@ -23,7 +23,12 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT ?? 4000);
 
   createServer((req, res) => {
-    res.setHeader("Access-Control-Allow-Origin", process.env.WEB_ORIGIN ?? "*");
+    // WEB_ORIGINS lists every address the web app answers on (localhost port and domain name).
+    const allowed = (process.env.WEB_ORIGINS ?? "").split(",").filter(Boolean);
+    const origin = req.headers.origin;
+    if (allowed.length === 0) res.setHeader("Access-Control-Allow-Origin", "*");
+    else if (allowed.includes(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
     if (req.url === "/health") {
       res.writeHead(200, { "Content-Type": "application/json" });
       return res.end(JSON.stringify({ ok: true, env }));

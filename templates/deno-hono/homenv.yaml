@@ -1,0 +1,23 @@
+# homenv project settings. Tracked in git, so no secrets here: those go in env/<env>.local.env.
+# Machine-wide defaults come from 'homenv setup'; anything set here overrides them.
+version: 1
+project: __PROJECT__
+
+# service:port the service listens on inside its container. Add a third part to ask for
+# a different localhost port (web:3000:8000). The single routed service, or 'main', also
+# answers on the bare project name: __PROJECT__-dev.localhost
+routes:
+  - app:3000
+
+# Optional overrides (uncomment to use):
+# routing: both          # ports | domains | both
+# domain: localhost
+# memory: 4g             # budget for the sum of this project's service limits
+# default_memory: 1g     # limit for a service that sets no mem_limit
+# named_volumes: false   # true allows Docker named volumes (data then lives outside this folder)
+# prod_branch: main
+
+# Commands run by 'homenv check' (and the pre-push hook), in order.
+check:
+  - 'homenv run app sh -c "deno check main.ts && deno task test"'
+  - 'homenv build prod --working-tree'

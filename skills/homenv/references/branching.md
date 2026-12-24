@@ -5,7 +5,7 @@
 | Environment | Runs | Source |
 |---|---|---|
 | `dev` | live-reloading containers | the working tree, whatever branch is checked out |
-| `prod` | self-contained images | the last commit on `main` (`PROD_BRANCH` in `.homenv/config`) |
+| `prod` | self-contained images | the last commit on `main` (`prod_branch` in `homenv.yaml`) |
 
 Both run at the same time with separate containers, hostnames and data
 (`.homenv/data/dev`, `.homenv/data/prod`).
@@ -46,6 +46,6 @@ affects that worktree's environment, and removes its containers and images.
 
 ## The check
 
-`homenv check` runs `.homenv/check.sh`. Keep it as the single definition of "ready to ship":
+`homenv check` runs the `check` commands in `homenv.yaml`, in order. Keep it as the single definition of "ready to ship":
 lint, tests (`homenv run SERVICE ...`) and `homenv build prod --working-tree`. This replaces a
 cloud pipeline as the gate; a cloud pipeline can still exist as a second opinion.

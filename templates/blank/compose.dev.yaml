@@ -1,0 +1,18 @@
+# Dev: the whole project folder is mounted at /app. Until there is a package.json the
+# container just idles, so you can scaffold inside it (see README.md).
+services:
+  app:
+    build:
+      target: dev
+    volumes:
+      - .:/app
+    command:
+      - sh
+      - -c
+      - |
+        if [ -f package.json ]; then
+          npm install && ${DEV_COMMAND:-npm run dev}
+        else
+          echo "No package.json yet. Scaffold with: homenv run app <command>, then: homenv restart dev"
+          sleep infinity
+        fi

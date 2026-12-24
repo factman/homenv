@@ -1,5 +1,5 @@
 # A toolchain container for this project: nothing is routed. Rules, checked by
-# `homenv validate`: every service has mem_limit, no named volumes, no published ports.
+# `homenv validate`: data is bind-mounted under HOMENV_DATA (no named volumes), no `ports:` (list routes in homenv.yaml).
 services:
   app:
     build:

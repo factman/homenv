@@ -1,7 +1,7 @@
 # Working in this project
 
 This project runs entirely on the local machine through **homenv** (Docker Compose under the hood).
-Do not start services with bare `docker`, `npm run dev` on the host, or ad-hoc ports: use the commands below.
+Do not start services with bare `docker` or `npm run dev` on the host: use the commands below.
 
 ## Commands
 
@@ -9,29 +9,34 @@ Do not start services with bare `docker`, `npm run dev` on the host, or ad-hoc p
 |---|---|
 | Start the dev environment | `homenv up dev` |
 | Start the local prod environment (built from the `main` branch) | `homenv up prod` |
-| See state and URLs (machine-readable) | `homenv status --json` |
+| See state and addresses (machine-readable) | `homenv status --json` |
 | Read logs | `homenv logs dev [service]` |
 | Run a one-off command in a service | `homenv run SERVICE CMD...` |
-| Check the compose files after editing them | `homenv validate` |
+| Check the compose files and settings after editing them | `homenv validate` |
 | Run lint, tests and a production build | `homenv check` |
 | Stop and release memory | `homenv stop dev` |
 
 ## Facts
 
-- Project name: `__PROJECT__`. Settings live in `.homenv/config`. Environments are the `compose.<env>.yaml` files present (libraries have `dev` only).
-- URLs follow `http://<service>.__PROJECT__-<env>.<domain>` (domain is `localhost` unless changed).
-  Never hardcode them; read `HOMENV_URL_<SERVICE>` or run `homenv url`.
+- Project name: `__PROJECT__`. Settings live in `homenv.yaml` at the project root (tracked in git, never secrets).
+- Environments are the `compose.<env>.yaml` files present (libraries have `dev` only).
+- Each service listed under `routes` in `homenv.yaml` is reachable at a localhost port (`http://localhost:3000`),
+  at a domain name (`http://<service>.__PROJECT__-<env>.localhost`), or both, depending on the `routing` setting.
+  The `main` service (or the only routed one) also answers on `http://__PROJECT__-<env>.localhost`.
+- Ports can shift when another environment holds them. Never hardcode addresses: run `homenv url`,
+  or read `HOMENV_URL_<SERVICE>` / `HOMENV_ORIGINS_<SERVICE>` inside compose files.
 - Inside the project network, services reach each other by service name (`http://api:4000`).
 - All runtime data (databases, uploads) is in `.homenv/data/<env>/` and is not in git.
 - `dev` runs the working tree with live reload. `prod` runs images built from the committed `main` branch.
-- In a git worktree, the environment gets its own name, URLs and data automatically.
+- In a git worktree, the environment gets its own name, addresses and data automatically.
 
 ## Rules when editing compose files
 
-1. Every service needs `mem_limit` (and ideally `cpus`).
-2. No named volumes. Persist data with `${HOMENV_DATA}/<name>:/path` bind mounts.
-3. No `ports:`. To expose a service, add `service:port` to `ROUTES` in `.homenv/config`.
-4. Run `homenv validate` after every change.
+1. Give each service a `mem_limit` (one without it gets the default). The limits must fit the project's `memory` budget.
+2. Persist data with `${HOMENV_DATA}/<name>:/path` bind mounts. Named volumes are refused unless `homenv.yaml` sets `named_volumes: true`.
+3. No `ports:`. To expose a service, add `service:port` under `routes` in `homenv.yaml`; homenv publishes it.
+4. Secrets go in `env/<env>.local.env` (git-ignored), never in `homenv.yaml` or `env/<env>.env`.
+5. Run `homenv validate` after every change.
 
 ## Ask the user first
 

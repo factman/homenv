@@ -11,13 +11,13 @@ homenv up dev
 
 Always pass the name, `--template` and (if wanted) `--db`. Without them `homenv new` asks
 questions on a terminal; agents and scripts have no terminal, so missing values fall back to the
-defaults (`next-node`, no database, `./NAME`). `--yes` forces the defaults.
+defaults (`blank`, no database, `./NAME`). `--yes` forces the defaults.
 
 `homenv new`:
 
 1. Copies the chosen template, then the shared files every project gets (`AGENTS.md`,
    `CLAUDE.md`, `.claude/settings.json`, `.gitignore`, `.dockerignore`).
-2. Writes the project name into `.homenv/config` and the source files.
+2. Writes the project name into `homenv.yaml` and the source files.
 3. For `--db postgres|mysql`, adds `compose.db.yaml`, wires `DATABASE_URL` into the template's
    main service, and appends the `DB_*` settings to the env files.
 4. Runs `git init` with a first commit on `main`, switches to `dev`, and installs a pre-push
@@ -30,7 +30,13 @@ container names and hostnames, so keep it short.
 
 | Template | Kind | What you get |
 |---|---|---|
-| `next-node` (default) | service | Next.js frontend + Node API, two services (`web`, `api`) |
+| `blank` (default) | service | Compose files and a general Node.js container, no imposed structure |
+| `vite` | service | Vanilla JavaScript front end with Vite |
+| `react`, `vue`, `svelte`, `angular` | service | Single-page app; `prod` serves the built files with nginx |
+| `astro` | service | Astro content site, static build served with nginx |
+| `nuxt`, `sveltekit` | service | Server-rendered full-stack app on Node |
+| `htmx`, `htmx-express` | service | htmx pages from a plain Node.js or an Express server |
+| `next-node` | service | Next.js frontend + Node API, two services (`web`, `api`) |
 | `node` | service | Node.js HTTP server, vanilla JavaScript |
 | `node-ts` | service | Node.js HTTP server, vanilla TypeScript run natively by Node |
 | `express` | service | Express 5 API in TypeScript |
@@ -48,6 +54,12 @@ container names and hostnames, so keep it short.
 Kinds behave differently:
 
 - **service**: one routed service named `app` (except `next-node`). `homenv up dev` serves it.
+- **blank**: the dev container idles until a `package.json` exists. Scaffold inside it with
+  `homenv run app <command>` (for example `npm create vite@latest .`), then `homenv restart dev`.
+  The dev server must listen on `0.0.0.0:3000`; `DEV_COMMAND` in `env/dev.env` sets what runs.
+  Use it whenever no template matches what the user wants.
+- The database add-on is offered only where a server process exists (not for the static
+  front ends).
 - **cli**: nothing is routed. `homenv up dev` starts a toolchain container; work with
   `homenv exec app <tool> ...`. `homenv run --env prod app ARGS` runs the release binary.
 - **library**: `dev` only, no `prod`, no database add-on. Use `homenv exec app ...` and
@@ -65,8 +77,7 @@ A template is a folder containing a `template.conf` plus the project files:
 ```
 ~/.config/homenv/templates/my-stack/
 ├── template.conf       DESCRIPTION="..."  KIND=service|cli|library  DB_SERVICE=app
-├── .homenv/config      PROJECT=__PROJECT__  ROUTES="app:3000"
-├── .homenv/check.sh
+├── homenv.yaml         project: __PROJECT__, routes, check commands
 ├── compose.yaml  compose.dev.yaml  compose.prod.yaml
 ├── env/dev.env  env/prod.env
 └── Dockerfile and source
@@ -84,13 +95,13 @@ cd ~/code/existing-app
 homenv init --name existing-app        # 'adopt' is the same command
 ```
 
-`init` never overwrites a file. It adds `.homenv/config`, `.homenv/check.sh`, starter compose
+`init` never overwrites a file. It adds `homenv.yaml`, starter compose
 files (only if absent), env files, `AGENTS.md`, `CLAUDE.md`, and ignore entries. Afterwards:
 
 1. Describe each service in `compose.yaml` (see `compose.md`).
 2. Put dev-only settings in `compose.dev.yaml` (source bind mounts, `target: dev`) and prod-only
    settings in `compose.prod.yaml`.
-3. Set `ROUTES` in `.homenv/config`.
+3. List the routed services under `routes` in `homenv.yaml`.
 4. `homenv validate`, then `homenv up dev`.
 5. Commit to `main` before the first `homenv up prod`.
 
@@ -98,12 +109,11 @@ files (only if absent), env files, `AGENTS.md`, `CLAUDE.md`, and ignore entries.
 
 ```
 myapp/
-├── .homenv/
-│   ├── config        tracked: PROJECT, ROUTES, PROD_BRANCH, optional DOMAIN
-│   ├── check.sh      tracked: what `homenv check` runs
-│   ├── data/<env>/   ignored: databases, uploads, language caches
-│   ├── build/        ignored: source snapshot used for prod
-│   └── run/          ignored: generated compose override
+├── homenv.yaml           tracked: project, routes, routing, memory, check commands
+├── .homenv/              ignored entirely, all generated
+│   ├── data/<env>/       databases, uploads, language caches
+│   ├── build/            source snapshot used for prod
+│   └── run/              generated compose override, remembered ports
 ├── compose.yaml          services shared by all environments
 ├── compose.dev.yaml      dev overrides
 ├── compose.prod.yaml     prod overrides

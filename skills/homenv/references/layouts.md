@@ -1,19 +1,19 @@
 # Repository layouts
 
-The rule: a homenv project is a folder with `.homenv/config`. Commands use the nearest one above
+The rule: a homenv project is a folder with `homenv.yaml`. Commands use the nearest one above
 the current folder. Each project has its own containers, private network, hostnames and data.
 
 ## Standalone repo
 
-One `.homenv/config` at the repo root. Services live anywhere inside the repo.
+One `homenv.yaml` at the repo root. Services live anywhere inside the repo.
 
 ## Monorepo, one product
 
-One `.homenv/config` at the root; each app is a service.
+One `homenv.yaml` at the root; each app is a service.
 
 ```
 repo/
-├── .homenv/config      PROJECT=shop  ROUTES="web:3000 api:4000"
+├── homenv.yaml         project: shop, routes: web:3000 and api:4000
 ├── compose.yaml
 ├── apps/web  apps/api
 └── packages/ui
@@ -33,12 +33,12 @@ Keep a root `.dockerignore` that excludes `.homenv`, `.git` and `node_modules`.
 
 ## Monorepo, several independent products
 
-One `.homenv/config` per product folder. Each product is a separate project.
+One `homenv.yaml` per product folder. Each product is a separate project.
 
 ```
 repo/
-├── products/billing/.homenv/config    PROJECT=billing
-├── products/portal/.homenv/config     PROJECT=portal
+├── products/billing/homenv.yaml    project: billing
+├── products/portal/homenv.yaml     project: portal
 └── packages/shared
 ```
 

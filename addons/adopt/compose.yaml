@@ -1,6 +1,7 @@
 # Describe your services here. homenv supplies HOMENV_DATA, HOMENV_ENV and HOMENV_URL_<SVC>.
-# Rules (checked by `homenv validate`): every service has mem_limit, no named volumes,
-# no published ports - list routed services in .homenv/config ROUTES instead.
+# Rules (checked by `homenv validate`): bind-mount data under HOMENV_DATA (no named volumes),
+# and no `ports:` - list routed services under `routes` in homenv.yaml instead.
+# A service without mem_limit gets the default limit.
 #
 # services:
 #   web:
