@@ -15,6 +15,7 @@ routes:
 # memory: 4g             # budget for the sum of this project's service limits
 # default_memory: 1g     # limit for a service that sets no mem_limit
 # named_volumes: false   # true allows Docker named volumes (data then lives outside this folder)
+# inject_env: true       # false stops passing the env files into containers
 # prod_branch: main
 
 # Commands run by 'homenv check' (and the pre-push hook), in order.

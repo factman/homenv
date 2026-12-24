@@ -1,0 +1,79 @@
+---
+title: homenv.yaml
+parent: Configuration
+nav_order: 1
+---
+
+# homenv.yaml
+
+The project's settings file. It sits at the project root and is tracked in git, so **it holds
+no secrets**: those go in `env/<env>.local.env`. [`homenv validate`](../commands/validate.md)
+refuses keys that look like secrets.
+
+## Example
+
+```yaml
+# yaml-language-server: $schema=.homenv/homenv.schema.json
+version: 1
+project: myapp
+
+routes:
+  - web:3000
+  - api:4000:4100
+main: web
+
+routing: both
+domain: localhost
+memory: 4g
+default_memory: 1g
+named_volumes: false
+inject_env: true
+prod_branch: main
+
+check:
+  - homenv run api npm test
+  - homenv build prod --working-tree
+```
+
+Only `project` is required.
+
+## Keys
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `version` | number | `1` | Format version of the file |
+| `project` | text | required | Project name: lowercase letters, digits, dashes. Part of container names, hostnames and paths |
+| `routes` | list | none | Services reachable from your machine, as `service:port`. The port is what the process listens on inside its container. A third part asks for a specific localhost port: `web:3000:8000` |
+| `main` | text | the only route | The routed service that also answers on the bare name `myapp-dev.localhost` |
+| `routing` | `ports`, `domains`, `both` | machine setting | How routed services are reached. See [Routing](../guides/routing.md) |
+| `domain` | text | machine setting | Domain suffix for hostnames |
+| `memory` | size | machine setting | Budget for the sum of one environment's service limits. `0` for none |
+| `default_memory` | size | machine setting | Limit for a service with no `mem_limit` |
+| `named_volumes` | true/false | `false` | Allow Docker named volumes. See [Data and volumes](../guides/data-and-volumes.md) |
+| `inject_env` | true/false | `true` | Pass the env files into every container. See [Environment variables](environment-variables.md) |
+| `prod_branch` | text | `main` | Branch that `prod` is built from |
+| `snapshot_envs` | text | `prod` | Environments built from the committed branch, separated by spaces |
+| `check` | list | none | Commands for [`homenv check`](../commands/check.md), run in order |
+
+Sizes are written like `512m` or `2g`.
+
+## Format
+
+The file is a small subset of YAML: top-level `key: value` pairs and simple lists. There is no
+nesting. Quote a list item that contains a colon followed by a space.
+
+## Editor help
+
+The first line points at a schema, so editors complete the keys, show this documentation on
+hover and flag mistakes. In VS Code, install the Red Hat YAML extension. homenv keeps the schema
+at `.homenv/homenv.schema.json` and refreshes it on every command, so it works offline and
+always matches the installed version.
+
+## Where defaults come from
+
+A key left out of `homenv.yaml` takes the machine-wide value from
+[`homenv setup`](../commands/setup.md), and failing that the built-in default.
+
+---
+
+[← Configuration](index.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Environment variables →](environment-variables.md)

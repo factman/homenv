@@ -5,27 +5,39 @@
   "description": "Settings for one homenv project. This file is tracked in git: never put secrets here, they go in env/<env>.local.env.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["project"],
+  "required": [
+    "project"
+  ],
   "properties": {
     "version": {
       "description": "Format version of this file. Currently 1.",
       "type": "integer",
-      "enum": [1],
+      "enum": [
+        1
+      ],
       "default": 1
     },
     "project": {
       "description": "Project name. Becomes part of container names, hostnames and data paths, so keep it short. Lowercase letters, digits and dashes, starting with a letter.",
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]*$",
-      "examples": ["myapp"]
+      "examples": [
+        "myapp"
+      ]
     },
     "routes": {
       "description": "Services reachable from your machine. Each entry is service:port, where port is what the process listens on inside its container. Add a third part to ask for a specific localhost port (web:3000:8000). Services not listed here stay private to the project.",
-      "type": ["array", "null"],
+      "type": [
+        "array",
+        "null"
+      ],
       "items": {
         "type": "string",
         "pattern": "^[a-z0-9][a-z0-9_-]*:[0-9]+(:[0-9]+)?$",
-        "examples": ["web:3000", "api:4000:4100"]
+        "examples": [
+          "web:3000",
+          "api:4000:4100"
+        ]
       },
       "uniqueItems": true
     },
@@ -33,15 +45,26 @@
       "description": "The routed service that also answers on the bare project name, e.g. myapp-dev.localhost. Not needed when there is only one route.",
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9_-]*$",
-      "examples": ["web"]
+      "examples": [
+        "web"
+      ]
     },
     "routing": {
       "description": "How routed services are reached. Defaults to the machine-wide value from 'homenv setup'.",
       "type": "string",
       "oneOf": [
-        { "const": "both", "description": "localhost ports and domain names (the usual default)" },
-        { "const": "ports", "description": "http://localhost:<port> only; the shared proxy is not used" },
-        { "const": "domains", "description": "names like myapp-dev.localhost only; no localhost ports" }
+        {
+          "const": "both",
+          "description": "localhost ports and domain names (the usual default)"
+        },
+        {
+          "const": "ports",
+          "description": "http://localhost:<port> only; the shared proxy is not used"
+        },
+        {
+          "const": "domains",
+          "description": "names like myapp-dev.localhost only; no localhost ports"
+        }
       ]
     },
     "domain": {
@@ -49,24 +72,42 @@
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9.-]*$",
       "default": "localhost",
-      "examples": ["localhost", "test"]
+      "examples": [
+        "localhost",
+        "test"
+      ]
     },
     "memory": {
       "description": "Memory budget for one environment of this project: the service limits must add up to no more than this. Forms like 512m or 4g; 0 means no budget. Defaults to the machine-wide value.",
-      "type": ["string", "integer"],
+      "type": [
+        "string",
+        "integer"
+      ],
       "pattern": "^(0|[0-9.]+[kKmMgG][bB]?)$",
-      "examples": ["4g", "2g", "0"]
+      "examples": [
+        "4g",
+        "2g",
+        "0"
+      ]
     },
     "default_memory": {
       "description": "Limit given to a service that sets no mem_limit in the compose files. Forms like 512m or 1g. Defaults to the machine-wide value.",
       "type": "string",
       "pattern": "^[0-9.]+[kKmMgG][bB]?$",
-      "examples": ["1g", "512m"]
+      "examples": [
+        "1g",
+        "512m"
+      ]
     },
     "named_volumes": {
       "description": "Allow Docker named volumes. They are faster on macOS, but the data then lives inside Docker rather than in the project folder: run 'homenv destroy --data' before deleting the folder.",
       "type": "boolean",
       "default": false
+    },
+    "inject_env": {
+      "description": "Pass every variable from the env files (env/<env>.env, env/<env>.local.env, .env, .env.local and friends) into each service's container, so apps need no dotenv loader. Set false to use them only for ${VAR} substitution in compose files.",
+      "type": "boolean",
+      "default": true
     },
     "prod_branch": {
       "description": "Git branch the prod environment is built from.",
@@ -77,12 +118,24 @@
       "description": "Environments built from the committed prod_branch instead of the working tree, separated by spaces.",
       "type": "string",
       "default": "prod",
-      "examples": ["prod", "prod staging"]
+      "examples": [
+        "prod",
+        "prod staging"
+      ]
     },
     "check": {
       "description": "Commands run in order by 'homenv check' and the pre-push hook. The first failure stops the run. Quote a command that contains a colon followed by a space.",
-      "type": ["array", "null"],
-      "items": { "type": "string", "examples": ["homenv run app npm test", "homenv build prod --working-tree"] }
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string",
+        "examples": [
+          "homenv run app npm test",
+          "homenv build prod --working-tree"
+        ]
+      }
     }
   }
 }

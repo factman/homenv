@@ -1,0 +1,64 @@
+---
+title: homenv new
+parent: Commands
+nav_order: 2
+---
+
+# homenv new
+
+Create a new project from a template.
+
+## Synopsis
+
+```text
+homenv new [NAME] [PATH] [--template TEMPLATE] [--db none|postgres|mysql] [--yes]
+```
+
+## Description
+
+Copies a template into a new folder, writes the project name into its files, and sets up git
+with a `main` branch (for prod), a `dev` branch (checked out) and a pre-push hook that runs
+[`homenv check`](check.md). Inside an existing git repository it only creates the files and
+commits nothing.
+
+On a terminal, anything you leave out is asked for. Without a terminal, `NAME` is required and
+the rest take their defaults.
+
+## Arguments and options
+
+| Name | Meaning |
+|---|---|
+| `NAME` | Project name: lowercase letters, digits and dashes, starting with a letter |
+| `PATH` | Folder to create. Default `./NAME`. Must not exist or must be empty |
+| `--template, -t TEMPLATE` | Template to use. Default `blank`. List them with [`homenv templates`](templates.md) |
+| `--db KIND` | Add a database service: `none` (default), `postgres` or `mysql`. Only for templates with a server process |
+| `--yes, -y` | Do not ask; use defaults for anything not given |
+
+## Examples
+
+Answer the questions interactively:
+
+```bash
+homenv new
+```
+
+A React app:
+
+```bash
+homenv new shop --template react
+```
+
+A Fastify API with Postgres, in a chosen folder:
+
+```bash
+homenv new api ~/code/api --template fastify --db postgres
+```
+
+## See also
+
+- [Templates](../guides/templates.md)
+- [`homenv init`](init.md) for existing projects
+
+---
+
+[← homenv setup](setup.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv init →](init.md)

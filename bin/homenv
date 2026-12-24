@@ -3,7 +3,7 @@
 # Written for bash 3.2+ (the macOS default); needs only docker and git (mkcert for HTTPS).
 set -euo pipefail
 
-HOMENV_VERSION="0.4.0"
+HOMENV_VERSION="0.5.0"
 HOMENV_FORMAT_SUPPORTED=1
 PROXY_NETWORK="homenv-proxy"
 DEFAULT_TEMPLATE="blank"
@@ -200,6 +200,7 @@ load_project() {
   DEFAULT_MEM="$(y_get "$cfg" default_memory "$(global_default_mem)")"
   BUDGET="$(y_get "$cfg" memory "$(global_budget)")"
   NAMED_VOLUMES=0; if y_true "$cfg" named_volumes; then NAMED_VOLUMES=1; fi
+  INJECT_ENV=0; if y_true "$cfg" inject_env true; then INJECT_ENV=1; fi
   WT="$(worktree_suffix "$ROOT")"
   WT="${WT#"$PROJECT"-}"   # a worktree folder named myapp-fix-login becomes just fix-login
   NAME="$PROJECT-$ENV_NAME${WT:+-$WT}"
@@ -370,9 +371,20 @@ services_without_limit() {
     END { if (insvc) flush() }'
 }
 
+# The env files of this environment, lowest priority first. Tracked settings come from the
+# source being run (the snapshot for prod); untracked and dotenv-style files from the project folder.
+env_files() {
+  local f
+  ENVFILES=()
+  for f in "$ROOT/.env" "$SRC/env/$ENV_NAME.env" "$ROOT/.env.$ENV_NAME" "$ROOT/.env.local" \
+           "$ROOT/.env.$ENV_NAME.local" "$ROOT/env/$ENV_NAME.local.env"; do
+    if [ -f "$f" ]; then ENVFILES+=("$f"); fi
+  done
+}
+
 # Build the compose argument list (FILES) and export the variables compose files may use.
 prepare_compose() {
-  local svc r rule cport hp origins mkbin allports=""
+  local svc r rule cport hp origins mkbin f allports=""
   [ -f "$SRC/compose.yaml" ] || die "missing $SRC/compose.yaml"
   [ -f "$SRC/compose.$ENV_NAME.yaml" ] || die "this project has no '$ENV_NAME' environment (no compose.$ENV_NAME.yaml). It has: $(project_envs | tr '\n' ' ')"
   mkdir -p "$DATA" "$ROOT/.homenv/run"
@@ -396,8 +408,8 @@ prepare_compose() {
   done
 
   FILES=()
-  [ -f "$SRC/env/$ENV_NAME.env" ] && FILES+=(--env-file "$SRC/env/$ENV_NAME.env")
-  [ -f "$ROOT/env/$ENV_NAME.local.env" ] && FILES+=(--env-file "$ROOT/env/$ENV_NAME.local.env")
+  env_files
+  for f in ${ENVFILES[@]+"${ENVFILES[@]}"}; do FILES+=(--env-file "$f"); done
   FILES+=(-f "$SRC/compose.yaml" -f "$SRC/compose.$ENV_NAME.yaml")
   [ -f "$SRC/compose.db.yaml" ] && FILES+=(-f "$SRC/compose.db.yaml")
 
@@ -416,6 +428,19 @@ prepare_compose() {
     for svc in $SERVICES; do
       echo "  $svc:"
       case " $NOLIMIT " in *" $svc "*) echo "    mem_limit: $DEFAULT_MEM" ;; esac
+      if [ "$INJECT_ENV" -eq 1 ]; then
+        # Every variable from the env files reaches the process, so apps need no dotenv loader.
+        if [ ${#ENVFILES[@]} -gt 0 ]; then
+          echo "    env_file:"
+          for f in "${ENVFILES[@]}"; do echo "      - \"$f\""; done
+        fi
+        echo "    environment:"
+        echo "      HOMENV_ENV: \"$ENV_NAME\""
+        echo "      HOMENV_PROJECT: \"$PROJECT\""
+        for r in $ROUTES; do
+          echo "      HOMENV_URL_$(upper "$(route_svc "$r")"): \"$(svc_url "$(route_svc "$r")")\""
+        done
+      fi
       echo "    labels:"
       echo "      homenv.project: \"$PROJECT\""
       echo "      homenv.env: \"$ENV_NAME\""
@@ -765,6 +790,24 @@ cmd_url() {
   done
 }
 
+# Show which env files an environment loads and the variable names in each (never the values).
+cmd_env() {
+  parse_env_args "$@"
+  load_project "${ENV_ARG:-dev}"
+  env_files
+  local f
+  info "${C_B}$NAME${C_0} loads these files, later ones winning:"
+  if [ ${#ENVFILES[@]} -eq 0 ]; then info "  (none found)"; fi
+  for f in ${ENVFILES[@]+"${ENVFILES[@]}"}; do
+    printf '  %s\n' "${f#"$ROOT"/}"
+    sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\2/p' "$f" | tr '\n' ' ' | fold -s -w 90 | sed 's/^/      /'
+    echo
+  done
+  if [ "$INJECT_ENV" -eq 1 ]; then info "They are passed into every service's container, and are usable as \${VAR} in compose files."
+  else info "inject_env is false: they are usable as \${VAR} in compose files only."; fi
+  info "A value set under 'environment:' in a compose file wins over the files."
+}
+
 # --- machine-wide commands ----------------------------------------------------
 cmd_list() {
   need_docker
@@ -1080,7 +1123,7 @@ cmd_adopt() { # also 'homenv init'
   stamp "$stage" "__PROJECT__" "$name"
   copy_tree "$stage" "$path"
   rm -rf "${stage:?}"
-  for line in '.homenv/' 'env/*.local.env'; do
+  for line in '.homenv/' 'env/*.local.env' '.env.local' '.env.*.local'; do
     grep -qxF "$line" "$path/.gitignore" 2>/dev/null || printf '%s\n' "$line" >> "$path/.gitignore"
   done
   sync_schema "$path"
@@ -1150,6 +1193,7 @@ Inside a project (settings live in $PCONF; ENV defaults to dev):
   homenv stop|down|restart [ENV] [--all]      stop keeps containers, down removes them
   homenv status [ENV] [--json]                state and URLs
   homenv url [ENV]                            just the URLs
+  homenv env [ENV]                            which env files load, and the variable names in them
   homenv logs [ENV] [SERVICE]
   homenv run [--env ENV] SERVICE [CMD...]     one-off command in a fresh container
   homenv exec [--env ENV] SERVICE CMD...      command in a running container
@@ -1173,6 +1217,7 @@ main() {
     validate) cmd_validate "$@" ;;
     status|ps) cmd_status "$@" ;;
     url) cmd_url "$@" ;;
+    env) cmd_env "$@" ;;
     check) cmd_check "$@" ;;
     destroy) cmd_destroy "$@" ;;
     list|ls) cmd_list "$@" ;;

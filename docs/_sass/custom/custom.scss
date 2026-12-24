@@ -1,0 +1,25 @@
+.site-logo { background-size: auto 2rem; }
+
+.hv-hero {
+  background: #0f172a;
+  color: #f8fafc;
+  border-radius: 14px;
+  padding: 2.5rem 2rem;
+  margin-bottom: 2rem;
+}
+.hv-hero img { height: 3.5rem; width: auto; display: block; margin-bottom: 1.25rem; }
+.hv-hero p.hv-tag { font-size: 1.35rem; line-height: 1.35; font-weight: 600; margin: 0 0 0.75rem; color: #f8fafc; text-wrap: balance; }
+.hv-hero p.hv-sub { margin: 0 0 1.5rem; color: #cbd5e1; max-width: 38rem; }
+.hv-hero .hv-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.hv-hero a.hv-btn {
+  display: inline-block; padding: 0.55rem 1.1rem; border-radius: 8px; font-weight: 600;
+  text-decoration: none; background: #f59e0b; color: #0f172a;
+}
+.hv-hero a.hv-btn:hover { background: #fbbf24; }
+.hv-hero a.hv-btn.hv-ghost { background: transparent; color: #f8fafc; border: 1px solid #475569; }
+.hv-hero a.hv-btn.hv-ghost:hover { border-color: #f59e0b; }
+
+.hv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; margin: 1.5rem 0 2rem; }
+.hv-card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 1rem 1.1rem; border-top: 3px solid #f59e0b; }
+.hv-card h3 { margin: 0 0 0.35rem; font-size: 1rem; }
+.hv-card p { margin: 0; font-size: 0.9rem; color: #475569; }

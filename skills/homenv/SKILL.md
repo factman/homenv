@@ -30,6 +30,7 @@ project: the command injects the project name, ports, hostnames, memory defaults
 | Start every project below the current folder | `homenv up dev --all` |
 | Stop (keep containers) / remove containers | `homenv stop [ENV]` / `homenv down [ENV]` |
 | State and addresses | `homenv status [ENV] --json`, `homenv url [ENV]` |
+| Which env files load (names only) | `homenv env [ENV]` |
 | Logs | `homenv logs [ENV] [SERVICE]` (follows; interrupt to stop) |
 | One-off command | `homenv run [--env ENV] SERVICE CMD...` |
 | Command in a running container | `homenv exec [--env ENV] SERVICE CMD...` |
@@ -71,6 +72,9 @@ It is a small YAML subset: top-level `key: value` pairs and simple lists only. N
    for example `${HOMENV_DATA}/db:/var/lib/postgresql/data`.
 3. **No `ports:`.** To expose a service, add `service:port` under `routes`; homenv publishes it.
 4. **No secrets in `homenv.yaml`** or `env/<env>.env`. They go in `env/<env>.local.env`.
+   homenv passes every env file into every container, so do not add a dotenv package or
+   loading code, and do not copy env values into `environment:` unless a service needs a
+   different value.
 5. **Never hardcode addresses or ports.** Ports shift when taken. Use `HOMENV_URL_<SERVICE>`,
    `homenv url`, and the service name (`http://api:4000`) for calls inside the project.
 

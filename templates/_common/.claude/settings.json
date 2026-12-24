@@ -7,6 +7,7 @@
       "Bash(homenv restart:*)",
       "Bash(homenv status:*)",
       "Bash(homenv url:*)",
+      "Bash(homenv env:*)",
       "Bash(homenv logs:*)",
       "Bash(homenv run:*)",
       "Bash(homenv exec:*)",

@@ -36,6 +36,7 @@ Do not start services with bare `docker` or `npm run dev` on the host: use the c
 2. Persist data with `${HOMENV_DATA}/<name>:/path` bind mounts. Named volumes are refused unless `homenv.yaml` sets `named_volumes: true`.
 3. No `ports:`. To expose a service, add `service:port` under `routes` in `homenv.yaml`; homenv publishes it.
 4. Secrets go in `env/<env>.local.env` (git-ignored), never in `homenv.yaml` or `env/<env>.env`.
+   Env files are passed into every container automatically: do not add a dotenv package.
 5. Run `homenv validate` after every change.
 
 ## Ask the user first

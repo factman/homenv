@@ -1,3 +1,5 @@
+<p><img src="docs/assets/images/logo.svg" alt="homenv" height="56"></p>
+
 # homenv
 
 Self-contained local dev environments on Docker Compose. Build, test and run whole projects
@@ -8,10 +10,15 @@ choose to.
 - **Isolated.** Each project has its own containers, private network, addresses and memory caps.
 - **Nothing hidden.** All data lives in the project's `.homenv/` folder. Delete the folder and it is gone.
 - **Ports, names, or both.** `http://localhost:3000` as usual, and `http://myapp-dev.localhost` on top.
+- **Env files handled.** Variables from your env files are loaded into the containers. No dotenv package.
 - **One settings file.** `homenv.yaml` at the project root, safe to commit.
 - **Agent-ready.** Ships a skill so coding agents can scaffold and operate environments.
 
 Status: early, built for personal use.
+
+**Documentation:** the [docs](docs/index.md) folder has a page for every command, the settings
+files and the guides. It is also a ready GitHub Pages site (Settings → Pages → branch `main`,
+folder `/docs`).
 
 ## Requirements
 
@@ -177,6 +184,18 @@ addresses need the authority passed in (`HOMENV_CAROOT`). `homenv setup --no-htt
 
 Avoid `.local` (clashes with macOS network discovery). `.dev` works only with HTTPS on, because browsers force it.
 
+## Environment variables
+
+homenv passes your env files into every container, so apps read their environment directly and
+need no dotenv loader. Later files win:
+
+`.env` → `env/<env>.env` → `.env.<env>` → `.env.local` → `.env.<env>.local` → `env/<env>.local.env`
+
+Keep settings in `env/<env>.env` (tracked) and secrets in `env/<env>.local.env` (git-ignored).
+The same variables work as `${VAR}` in compose files, and a value under `environment:` in a
+compose file wins. `homenv env` shows which files load. Set `inject_env: false` in
+`homenv.yaml` to pass variables by hand instead.
+
 ## Memory
 
 - Give a service its own cap with `mem_limit` in the compose file (the templates read it from
@@ -214,6 +233,7 @@ Run `homenv help` for the full list.
 | `homenv up [ENV]` | Build and start (`dev` by default). `--all` starts every project below the current folder |
 | `homenv stop` / `down [ENV]` | Stop, or stop and remove containers. Data is kept |
 | `homenv status [--json]` / `url` | State and addresses |
+| `homenv env [ENV]` | Which env files load, and the variable names in them |
 | `homenv logs`, `run`, `exec`, `build` | Day-to-day work inside the environment |
 | `homenv validate` | Check the compose files and `homenv.yaml` against the rules |
 | `homenv check` | Run the `check` commands from `homenv.yaml` |

@@ -1,6 +1,8 @@
 # homenv: everything it generates (data, builds, run files) stays in .homenv/
 .homenv/
 env/*.local.env
+.env.local
+.env.*.local
 
 node_modules/
 .next/

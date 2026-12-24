@@ -19,8 +19,13 @@ write Traefik labels, `ports:` or proxy networks yourself.
 | `HOMENV_PORT_<SVC>` | `3000` | Its localhost port |
 | `HOMENV_CAROOT` | mkcert's folder, empty when HTTPS is off | Mount `rootCA.pem` from it if a container must trust homenv certificates |
 
-Values from `env/<env>.env` and `env/<env>.local.env` are available for `${VAR}` substitution in
-compose files. They are not passed into containers unless listed under `environment:`.
+Env files are loaded in this order, later ones winning: `.env`, `env/<env>.env`, `.env.<env>`,
+`.env.local`, `.env.<env>.local`, `env/<env>.local.env`. Their variables are available for
+`${VAR}` substitution in compose files **and are passed into every service's container**, along
+with `HOMENV_ENV`, `HOMENV_PROJECT` and each `HOMENV_URL_<SVC>`. A value under `environment:`
+wins. `inject_env: false` in `homenv.yaml` turns the passing off. Run `homenv env` to see what
+loads. Variables that a front-end build bakes in (`VITE_*`, `NEXT_PUBLIC_*`) must be passed as
+build arguments for prod images.
 
 ## Adding a service
 

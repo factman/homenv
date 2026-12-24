@@ -1,5 +1,5 @@
 {
   "name": "homenv",
   "description": "Teaches coding agents to create and run isolated local dev environments with the homenv CLI.",
-  "version": "0.4.0"
+  "version": "0.5.0"
 }
