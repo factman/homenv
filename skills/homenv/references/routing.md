@@ -73,7 +73,8 @@ templates pass `ALLOWED_HOST=.${HOMENV_DOMAIN}` and use it in their config.
 ## HTTPS
 
 Off by default; applies to domain names, not to localhost ports. The user turns it on once with
-`homenv setup --https`. It uses mkcert:
+`homenv setup --https`. It uses mkcert, which setup downloads itself (pinned version, checksum
+verified, kept in `~/.config/homenv/bin`); nobody installs it separately:
 
 - `mkcert -install` creates a local certificate authority and adds it to the system trust
   store. It changes security settings and asks for the user's password. **Never run it

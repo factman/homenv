@@ -15,7 +15,7 @@ Status: early, built for personal use.
 
 ## Requirements
 
-Docker with the Compose plugin (Docker Desktop on macOS), git, bash. Optional: mkcert, for HTTPS.
+Docker with the Compose plugin (Docker Desktop on macOS), git, bash and curl. Nothing else to install: the certificate tool for HTTPS is fetched by homenv when you turn HTTPS on.
 
 ## Install
 
@@ -154,9 +154,12 @@ same project reach each other by service name (`http://api:4000`).
 Off by default, and it applies to domain names only. `homenv setup --https` turns it on using
 [mkcert](https://github.com/FiloSottile/mkcert):
 
-1. Setup offers to install mkcert and to run `mkcert -install`, which creates a local
-   certificate authority and trusts it on your machine (it asks for your password, once).
-2. From then on `homenv up` creates a certificate per environment automatically, serves every
+1. Setup downloads a pinned mkcert release for your machine (macOS or Linux, Intel or ARM)
+   into `~/.config/homenv/bin` and verifies its checksum; a mismatch is deleted, not used. A
+   mkcert already on your PATH is used instead.
+2. Setup offers to run `mkcert -install`, which creates a local certificate authority and
+   trusts it on your machine. The system asks for your password, once. No tool can skip this.
+3. From then on `homenv up` creates a certificate per environment automatically, serves every
    routed service on `https://`, and redirects `http://` to it.
 
 Limits: only this machine trusts the certificates, and containers that call `https://` homenv

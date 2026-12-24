@@ -11,9 +11,9 @@
 | Service killed, exit code 137 | It hit `mem_limit`. Raise the cap in `env/<env>.env`. |
 | Dev server does not see file changes | File events can be missed on bind mounts. Enable the framework's polling watcher (for Next.js set `WATCHPACK_POLLING=true` in `compose.dev.yaml`). |
 | Browser warns the certificate is not trusted | HTTPS is on but the local authority is not trusted. The user runs `homenv setup --https` (or `mkcert -install`) once, then restarts the browser. |
-| `HTTPS is on but mkcert is not installed` | The user installs it (`brew install mkcert`) or turns HTTPS off with `homenv setup --no-https`. |
 | Rust or Go change not picked up | Go templates rebuild automatically (`air`). Rust has no reloader: `homenv restart dev`. |
 | `validate` reports a named volume | Replace it with a `${HOMENV_DATA}/...` bind mount, or, if the user wants named volumes, set `named_volumes: true`. |
+| `HTTPS is on but mkcert is missing` | Ask the user to run `homenv setup --https`, which downloads it. Do not install or trust anything yourself. |
 | `uses the old .homenv/config layout` | Run `homenv migrate` in that folder, review `homenv.yaml`, delete the old files. |
 | `over the project budget` | The service limits add up to more than `memory`. Lower limits in `env/<env>.env`, or raise `memory` in `homenv.yaml` with the user's agreement. |
 | Port is not the one expected | Another environment or program held it, so homenv moved to the next free one. Read `homenv url`. To pin one, write it as the third part of the route. |

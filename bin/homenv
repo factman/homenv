@@ -3,7 +3,7 @@
 # Written for bash 3.2+ (the macOS default); needs only docker and git (mkcert for HTTPS).
 set -euo pipefail
 
-HOMENV_VERSION="0.3.1"
+HOMENV_VERSION="0.4.0"
 HOMENV_FORMAT_SUPPORTED=1
 PROXY_NETWORK="homenv-proxy"
 DEFAULT_TEMPLATE="blank"
@@ -300,15 +300,53 @@ prepare_snapshot() {
   SRC_REF="$(git -C "$top" rev-parse --short "$ref")"
 }
 
+# --- mkcert (downloaded on demand, never bundled) --------------------------------
+MKCERT_VERSION="v1.4.4"
+mkcert_sum() { # checksum of the official release file for a platform
+  case "$1" in
+    darwin-arm64) echo c8af0df44bce04359794dad8ea28d750437411d632748049d08644ffb66a60c6 ;;
+    darwin-amd64) echo a32dfab51f1845d51e810db8e47dcf0e6b51ae3422426514bf5a2b8302e97d4e ;;
+    linux-amd64)  echo 6d31c65b03972c6dc4a14ab429f2928300518b26503f58723e532d1b0a3bbb52 ;;
+    linux-arm64)  echo b98f2cc69fd9147fe4d405d859c57504571adec0d3611c3eefd04107c7ac00d0 ;;
+  esac
+}
+# Path of the mkcert to use: one already on the machine, else homenv's own copy.
+mkcert_bin() {
+  if command -v mkcert >/dev/null 2>&1; then command -v mkcert; return 0; fi
+  if [ -x "$STATE_DIR/bin/mkcert" ]; then printf '%s' "$STATE_DIR/bin/mkcert"; return 0; fi
+  return 1
+}
+sha256_of() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1; else sha256sum "$1" | cut -d' ' -f1; fi; }
+# Download the pinned mkcert release for this machine into homenv's own folder and verify it.
+install_mkcert() {
+  local os arch plat want got url tmp
+  case "$(uname -s)" in Darwin) os=darwin ;; Linux) os=linux ;; *) die "no mkcert download for $(uname -s); install mkcert yourself and run 'homenv setup --https' again" ;; esac
+  case "$(uname -m)" in arm64|aarch64) arch=arm64 ;; x86_64|amd64) arch=amd64 ;; *) die "no mkcert download for $(uname -m); install mkcert yourself and run 'homenv setup --https' again" ;; esac
+  plat="$os-$arch"; want="$(mkcert_sum "$plat")"
+  url="${HOMENV_MKCERT_URL:-https://github.com/FiloSottile/mkcert/releases/download/$MKCERT_VERSION/mkcert-$MKCERT_VERSION-$plat}"
+  command -v curl >/dev/null 2>&1 || die "curl is needed to download mkcert"
+  mkdir -p "$STATE_DIR/bin"
+  tmp="$STATE_DIR/bin/mkcert.download"
+  info "Downloading mkcert $MKCERT_VERSION ($plat) from its official release..."
+  curl -fsSL --retry 2 -o "$tmp" "$url" || { rm -f "${tmp:?}"; die "could not download mkcert from $url"; }
+  got="$(sha256_of "$tmp")"
+  if [ "$got" != "$want" ]; then
+    rm -f "${tmp:?}"
+    die "the downloaded mkcert does not match its expected checksum, so it was deleted. Nothing was installed."
+  fi
+  chmod +x "$tmp" && mv -f "$tmp" "$STATE_DIR/bin/mkcert"
+  ok "mkcert $MKCERT_VERSION installed at $STATE_DIR/bin/mkcert (checksum verified)."
+}
+
 # --- HTTPS ----------------------------------------------------------------------
 # One certificate per environment, because a wildcard only covers one level of names.
 ensure_cert() {
-  command -v mkcert >/dev/null 2>&1 \
-    || die "HTTPS is on but mkcert is not installed. Install it (brew install mkcert) and run 'homenv setup', or turn HTTPS off with 'homenv setup --no-https'."
+  local mk
+  mk="$(mkcert_bin)" || die "HTTPS is on but mkcert is missing. Run 'homenv setup --https' to download it, or turn HTTPS off with 'homenv setup --no-https'."
   local crt="$STATE_DIR/certs/$NAME.pem" key="$STATE_DIR/certs/$NAME-key.pem"
   mkdir -p "$STATE_DIR/certs" "$STATE_DIR/dynamic"
   if [ ! -f "$crt" ] || [ ! -f "$key" ] || [ "$(cat "$STATE_DIR/certs/$NAME.host" 2>/dev/null)" != "$HOST" ]; then
-    mkcert -cert-file "$crt" -key-file "$key" "*.$HOST" "$HOST" >/dev/null 2>&1 \
+    "$mk" -cert-file "$crt" -key-file "$key" "*.$HOST" "$HOST" >/dev/null 2>&1 \
       || die "mkcert could not create a certificate for $HOST"
     printf '%s' "$HOST" > "$STATE_DIR/certs/$NAME.host"
   fi
@@ -334,7 +372,7 @@ services_without_limit() {
 
 # Build the compose argument list (FILES) and export the variables compose files may use.
 prepare_compose() {
-  local svc r rule cport hp origins allports=""
+  local svc r rule cport hp origins mkbin allports=""
   [ -f "$SRC/compose.yaml" ] || die "missing $SRC/compose.yaml"
   [ -f "$SRC/compose.$ENV_NAME.yaml" ] || die "this project has no '$ENV_NAME' environment (no compose.$ENV_NAME.yaml). It has: $(project_envs | tr '\n' ' ')"
   mkdir -p "$DATA" "$ROOT/.homenv/run"
@@ -343,7 +381,7 @@ prepare_compose() {
   export HOMENV_PROJECT="$PROJECT" HOMENV_ENV="$ENV_NAME" HOMENV_NAME="$NAME"
   export HOMENV_DOMAIN="$DOMAIN" HOMENV_HOST="$HOST" HOMENV_DATA="$DATA" HOMENV_ROOT="$ROOT"
   HOMENV_CAROOT=""
-  if [ "$HTTPS" -eq 1 ] && command -v mkcert >/dev/null 2>&1; then HOMENV_CAROOT="$(mkcert -CAROOT 2>/dev/null || true)"; fi
+  if [ "$HTTPS" -eq 1 ] && mkbin="$(mkcert_bin)"; then HOMENV_CAROOT="$("$mkbin" -CAROOT 2>/dev/null || true)"; fi
   export HOMENV_CAROOT
   for r in $ROUTES; do
     svc="$(route_svc "$r")"
@@ -809,20 +847,23 @@ cmd_setup() {
   esac
 
   if [ "$https" = "on" ] && [ "$routing" != "ports" ]; then
-    if ! command -v mkcert >/dev/null 2>&1; then
-      if [ $prompt -eq 1 ] && command -v brew >/dev/null 2>&1 && confirm "mkcert is not installed. Install it now with Homebrew?" y; then
-        brew install mkcert || die "could not install mkcert"
-      else
-        die "HTTPS needs mkcert. Install it (brew install mkcert), then run 'homenv setup --https' again."
+    local mk=""
+    if ! mk="$(mkcert_bin)"; then
+      # HTTPS was asked for, so fetch the certificate tool: no separate install step for the user.
+      if [ $prompt -eq 1 ]; then
+        confirm "HTTPS needs mkcert. Download $MKCERT_VERSION (about 5 MB) into $STATE_DIR/bin?" y \
+          || die "HTTPS needs mkcert. Run 'homenv setup --https' again to download it, or install it yourself."
       fi
+      install_mkcert
+      mk="$(mkcert_bin)"
     fi
-    if [ ! -f "$(mkcert -CAROOT)/rootCA.pem" ]; then
+    if [ ! -f "$("$mk" -CAROOT)/rootCA.pem" ]; then
       info "A local certificate authority must be created and trusted once, so browsers accept the certificates."
       info "This changes your system trust settings and asks for your password."
       if [ $prompt -eq 1 ] && confirm "Create and trust it now (runs 'mkcert -install')?" y; then
-        mkcert -install || die "mkcert -install failed"
+        "$mk" -install || die "mkcert -install failed"
       else
-        warn "Not trusted yet. Run this yourself once:  mkcert -install"
+        warn "Not trusted yet, so browsers will warn. Run this yourself once:  \"$mk\" -install"
       fi
     fi
   fi
@@ -855,10 +896,11 @@ cmd_doctor() {
   else info "daemon: NOT reachable - start Docker Desktop"; rc=1; fi
   if command -v git >/dev/null 2>&1; then ok "git: $(git --version)"; else info "git: MISSING"; rc=1; fi
   if global_https; then
-    if command -v mkcert >/dev/null 2>&1; then
-      if [ -f "$(mkcert -CAROOT)/rootCA.pem" ]; then ok "https: on (mkcert authority at $(mkcert -CAROOT))"
-      else info "https: on, but no certificate authority yet - run: mkcert -install"; rc=1; fi
-    else info "https: on, but mkcert is MISSING - run: brew install mkcert"; rc=1; fi
+    local mk
+    if mk="$(mkcert_bin)"; then
+      if [ -f "$("$mk" -CAROOT)/rootCA.pem" ]; then ok "https: on (mkcert at $mk, authority at $("$mk" -CAROOT))"
+      else info "https: on, but no certificate authority yet - run: \"$mk\" -install"; rc=1; fi
+    else info "https: on, but mkcert is MISSING - run: homenv setup --https"; rc=1; fi
   else info "https: off (enable with 'homenv setup --https')"; fi
   info "routing: $(global_routing)   domain: $(global_domain)   default memory: $(global_default_mem)   project budget: $(global_budget)"
   info "config: $GLOBAL_CONFIG$( [ -f "$GLOBAL_CONFIG" ] || printf ' (defaults, not created yet)')"
