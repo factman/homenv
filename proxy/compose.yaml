@@ -1,0 +1,22 @@
+# The one shared piece of homenv: routes http://<service>.<project>-<env>.<domain> to containers.
+# Managed by `homenv proxy up|down`. It listens on 127.0.0.1 only, never on your network.
+name: homenv-proxy
+services:
+  traefik:
+    image: traefik:v3
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=homenv-proxy
+      - --entrypoints.web.address=:80
+      - --log.level=WARN
+    ports:
+      - "127.0.0.1:${HOMENV_HTTP_PORT:-80}:80"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [homenv-proxy]
+    mem_limit: 128m
+    cpus: 0.5
+networks:
+  homenv-proxy:
+    name: homenv-proxy

@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web (dev)",
+      "runtimeExecutable": "homenv",
+      "runtimeArgs": ["up", "dev", "--attach"],
+      "port": 80,
+      "url": "http://web.__PROJECT__-dev.localhost"
+    }
+  ]
+}

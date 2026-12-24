@@ -1,0 +1,29 @@
+# Shared by every environment. homenv supplies:
+#   HOMENV_DATA        absolute path of .homenv/data/<env>  (bind-mount all data under it)
+#   HOMENV_ENV         dev, prod, ...
+#   HOMENV_URL_<SVC>   public URL of each routed service, e.g. HOMENV_URL_API
+# Rules (checked by `homenv validate`): every service has mem_limit, no named volumes,
+# no published ports - routing is declared in .homenv/config instead.
+services:
+  web:
+    build:
+      context: ./apps/web
+    environment:
+      API_INTERNAL_URL: http://api:4000
+      NEXT_PUBLIC_API_URL: ${HOMENV_URL_API}
+      APP_ENV: ${HOMENV_ENV}
+    depends_on: [api]
+    mem_limit: ${WEB_MEM:-1g}
+    cpus: ${WEB_CPUS:-2}
+
+  api:
+    build:
+      context: ./apps/api
+    environment:
+      APP_ENV: ${HOMENV_ENV}
+      DATA_DIR: /data
+      WEB_ORIGIN: ${HOMENV_URL_WEB}
+    volumes:
+      - ${HOMENV_DATA}/api:/data
+    mem_limit: ${API_MEM:-384m}
+    cpus: ${API_CPUS:-1}

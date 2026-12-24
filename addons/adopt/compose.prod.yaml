@@ -1,0 +1,6 @@
+# Local prod overrides: self-contained images, no source mounts.
+# services:
+#   web:
+#     build:
+#       target: prod
+services: {}

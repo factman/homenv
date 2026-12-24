@@ -1,0 +1,16 @@
+# Describe your services here. homenv supplies HOMENV_DATA, HOMENV_ENV and HOMENV_URL_<SVC>.
+# Rules (checked by `homenv validate`): every service has mem_limit, no named volumes,
+# no published ports - list routed services in .homenv/config ROUTES instead.
+#
+# services:
+#   web:
+#     build:
+#       context: .
+#     mem_limit: ${WEB_MEM:-1g}
+#     cpus: ${WEB_CPUS:-2}
+#   db:
+#     image: postgres:17-alpine
+#     volumes:
+#       - ${HOMENV_DATA}/db:/var/lib/postgresql/data
+#     mem_limit: 384m
+services: {}

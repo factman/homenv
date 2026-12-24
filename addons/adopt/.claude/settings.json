@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(homenv up:*)",
+      "Bash(homenv stop:*)",
+      "Bash(homenv down:*)",
+      "Bash(homenv restart:*)",
+      "Bash(homenv status:*)",
+      "Bash(homenv url:*)",
+      "Bash(homenv logs:*)",
+      "Bash(homenv run:*)",
+      "Bash(homenv exec:*)",
+      "Bash(homenv build:*)",
+      "Bash(homenv validate:*)",
+      "Bash(homenv check:*)",
+      "Bash(homenv list:*)",
+      "Bash(homenv doctor:*)"
+    ]
+  }
+}

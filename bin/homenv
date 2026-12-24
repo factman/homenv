@@ -1,0 +1,688 @@
+#!/usr/bin/env bash
+# homenv - self-contained local dev environments on Docker Compose.
+# Written for bash 3.2+ (the macOS default), no other dependencies than docker and git.
+set -euo pipefail
+
+HOMENV_VERSION="0.1.0"
+HOMENV_FORMAT_SUPPORTED=1
+PROXY_NETWORK="homenv-proxy"
+
+# --- locate the install -------------------------------------------------------
+_src="${BASH_SOURCE[0]}"
+while [ -L "$_src" ]; do
+  _dir="$(cd -P "$(dirname "$_src")" && pwd)"
+  _src="$(readlink "$_src")"
+  case "$_src" in /*) ;; *) _src="$_dir/$_src" ;; esac
+done
+HOMENV_DIR="${HOMENV_DIR:-$(cd -P "$(dirname "$_src")/.." && pwd)}"
+GLOBAL_CONFIG="${HOMENV_CONFIG:-$HOME/.config/homenv/config}"
+
+# --- output helpers -----------------------------------------------------------
+if [ -t 2 ]; then C_B=$'\033[1m'; C_R=$'\033[31m'; C_Y=$'\033[33m'; C_G=$'\033[32m'; C_0=$'\033[0m'
+else C_B=""; C_R=""; C_Y=""; C_G=""; C_0=""; fi
+info() { printf '%s\n' "$*" >&2; }
+ok()   { printf '%s%s%s\n' "$C_G" "$*" "$C_0" >&2; }
+warn() { printf '%swarning:%s %s\n' "$C_Y" "$C_0" "$*" >&2; }
+die()  { printf '%serror:%s %s\n' "$C_R" "$C_0" "$*" >&2; exit 1; }
+
+# cfg_get FILE KEY [DEFAULT] - read KEY=VALUE without sourcing the file.
+cfg_get() {
+  local v=""
+  if [ -f "$1" ]; then
+    v="$(sed -n "s/^[[:space:]]*$2=//p" "$1" | tail -1)"
+    v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"
+  fi
+  if [ -n "$v" ]; then printf '%s' "$v"; else printf '%s' "${3:-}"; fi
+}
+
+need_docker() {
+  command -v docker >/dev/null 2>&1 || die "docker is not installed or not on PATH"
+  docker compose version >/dev/null 2>&1 || die "the 'docker compose' plugin is missing"
+  docker info >/dev/null 2>&1 || die "cannot reach the Docker daemon - is Docker Desktop running?"
+}
+
+valid_name() { printf '%s' "$1" | grep -Eq '^[a-z][a-z0-9-]*$'; }
+upper() { printf '%s' "$1" | tr 'a-z-' 'A-Z_'; }
+json_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+
+global_domain() { cfg_get "$GLOBAL_CONFIG" DOMAIN localhost; }
+global_port()   { cfg_get "$GLOBAL_CONFIG" HTTP_PORT 80; }
+
+# --- project discovery --------------------------------------------------------
+find_root() {
+  local d="$PWD"
+  while [ "$d" != "/" ]; do
+    if [ -f "$d/.homenv/config" ]; then
+      case "$d" in */.homenv/build/*) ;; *) printf '%s' "$d"; return 0 ;; esac
+    fi
+    d="$(dirname "$d")"
+  done
+  return 1
+}
+
+# Projects at or below the current folder (for --all).
+find_projects_below() {
+  find "$PWD" -maxdepth 6 \
+    \( -name node_modules -o -name .git -o -path '*/.homenv/build' -o -path '*/.homenv/data' \) -prune -o \
+    -type f -path '*/.homenv/config' -print 2>/dev/null \
+    | sed 's|/.homenv/config$||' | sort
+}
+
+# Suffix for a linked git worktree, so parallel checkouts get their own environment.
+worktree_suffix() {
+  local gd cd
+  gd="$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)" || return 0
+  cd="$(cd "$1" && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 0
+  if [ "$gd" != "$cd" ]; then
+    basename "$(git -C "$1" rev-parse --show-toplevel)" \
+      | tr 'A-Z' 'a-z' | sed 's/[^a-z0-9]\{1,\}/-/g; s/^-//; s/-$//' | cut -c1-24
+  fi
+}
+
+# load_project ENV - sets ROOT PROJECT ENV_NAME NAME DOMAIN HOST ROUTES DATA and friends.
+load_project() {
+  ENV_NAME="${1:-dev}"
+  printf '%s' "$ENV_NAME" | grep -Eq '^[a-z][a-z0-9]*$' || die "invalid environment name '$ENV_NAME'"
+  ROOT="$(find_root)" || die "no homenv project here (no .homenv/config in this folder or above). Run 'homenv new' or 'homenv adopt'."
+  local cfg="$ROOT/.homenv/config" fmt
+  fmt="$(cfg_get "$cfg" HOMENV_FORMAT 1)"
+  [ "$fmt" -le "$HOMENV_FORMAT_SUPPORTED" ] 2>/dev/null \
+    || die "$cfg uses format $fmt; this homenv ($HOMENV_VERSION) supports up to $HOMENV_FORMAT_SUPPORTED. Update homenv."
+  PROJECT="$(cfg_get "$cfg" PROJECT)"
+  valid_name "$PROJECT" || die "PROJECT in $cfg must be lowercase letters, digits and dashes"
+  ROUTES="$(cfg_get "$cfg" ROUTES)"
+  PROD_BRANCH="$(cfg_get "$cfg" PROD_BRANCH main)"
+  SNAPSHOT_ENVS="$(cfg_get "$cfg" SNAPSHOT_ENVS prod)"
+  DOMAIN="$(cfg_get "$cfg" DOMAIN "$(global_domain)")"
+  HTTP_PORT="$(global_port)"
+  WT="$(worktree_suffix "$ROOT")"
+  WT="${WT#"$PROJECT"-}"   # a worktree folder named myapp-fix-login becomes just fix-login
+  NAME="$PROJECT-$ENV_NAME${WT:+-$WT}"
+  HOST="$NAME.$DOMAIN"
+  PORT_SUFFIX=""; [ "$HTTP_PORT" = "80" ] || PORT_SUFFIX=":$HTTP_PORT"
+  DATA="$ROOT/.homenv/data/$ENV_NAME"
+  SRC="$ROOT"
+  SRC_REF=""
+}
+
+is_snapshot_env() {
+  local e
+  for e in $SNAPSHOT_ENVS; do [ "$e" = "$ENV_NAME" ] && return 0; done
+  return 1
+}
+
+# Export the committed tree of REF into .homenv/build/<env>/src and point SRC at it.
+prepare_snapshot() {
+  local ref="$1" top rel dest
+  top="$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null)" \
+    || die "'$ENV_NAME' is built from the '$ref' branch, but $ROOT is not in a git repository. Use --working-tree to build from the current files."
+  git -C "$top" rev-parse --verify --quiet "$ref^{commit}" >/dev/null \
+    || die "'$ENV_NAME' is built from '$ref', which does not exist. Commit and create it, pass --from <ref>, or use --working-tree."
+  rel="${ROOT#"$top"}"; rel="${rel#/}"
+  dest="$ROOT/.homenv/build/$ENV_NAME/src"
+  rm -rf "$dest"; mkdir -p "$dest"
+  git -C "$top" archive "$ref" | tar -x -C "$dest"
+  SRC="$dest${rel:+/$rel}"
+  [ -f "$SRC/compose.yaml" ] || die "'$ref' has no compose.yaml at ${rel:-the repo root}; commit the project files to '$ref' first."
+  SRC_REF="$(git -C "$top" rev-parse --short "$ref")"
+}
+
+# Build the compose argument list (FILES) and export the variables compose files may use.
+prepare_compose() {
+  local f routes_ok=1 svc port r url
+  [ -f "$SRC/compose.yaml" ] || die "missing $SRC/compose.yaml"
+  [ -f "$SRC/compose.$ENV_NAME.yaml" ] || die "no compose.$ENV_NAME.yaml in $SRC - unknown environment '$ENV_NAME'"
+  mkdir -p "$DATA" "$ROOT/.homenv/run"
+
+  export HOMENV_PROJECT="$PROJECT" HOMENV_ENV="$ENV_NAME" HOMENV_NAME="$NAME"
+  export HOMENV_DOMAIN="$DOMAIN" HOMENV_HOST="$HOST" HOMENV_DATA="$DATA" HOMENV_ROOT="$ROOT"
+  for r in $ROUTES; do
+    svc="${r%%:*}"
+    export "HOMENV_URL_$(upper "$svc")=http://$svc.$HOST$PORT_SUFFIX"
+  done
+
+  FILES=()
+  [ -f "$SRC/env/$ENV_NAME.env" ] && FILES+=(--env-file "$SRC/env/$ENV_NAME.env")
+  [ -f "$ROOT/env/$ENV_NAME.local.env" ] && FILES+=(--env-file "$ROOT/env/$ENV_NAME.local.env")
+  FILES+=(-f "$SRC/compose.yaml" -f "$SRC/compose.$ENV_NAME.yaml")
+  [ -f "$SRC/compose.db.yaml" ] && FILES+=(-f "$SRC/compose.db.yaml")
+
+  # Generated override: ownership labels on every service, proxy routing on routed ones.
+  OVERRIDE="$ROOT/.homenv/run/$NAME.yaml"
+  SERVICES="$(docker compose -p "$NAME" --project-directory "$SRC" "${FILES[@]}" config --services)" \
+    || die "the compose files do not parse - see the message above"
+  [ -n "$SERVICES" ] || die "no services are defined yet - describe them in $SRC/compose.yaml"
+  {
+    echo "# Generated by homenv on every run. Do not edit."
+    echo "services:"
+    for svc in $SERVICES; do
+      port=""
+      for r in $ROUTES; do [ "${r%%:*}" = "$svc" ] && port="${r#*:}"; done
+      echo "  $svc:"
+      echo "    labels:"
+      echo "      homenv.project: \"$PROJECT\""
+      echo "      homenv.env: \"$ENV_NAME\""
+      echo "      homenv.root: \"$ROOT\""
+      [ -n "$SRC_REF" ] && echo "      homenv.ref: \"$SRC_REF\""
+      if [ -n "$port" ]; then
+        url="http://$svc.$HOST$PORT_SUFFIX"
+        echo "      homenv.url: \"$url\""
+        echo "      traefik.enable: \"true\""
+        echo "      traefik.docker.network: \"$PROXY_NETWORK\""
+        echo "      traefik.http.routers.$NAME-$svc.rule: \"Host(\`$svc.$HOST\`)\""
+        echo "      traefik.http.routers.$NAME-$svc.entrypoints: \"web\""
+        echo "      traefik.http.services.$NAME-$svc.loadbalancer.server.port: \"$port\""
+        echo "    networks: [default, $PROXY_NETWORK]"
+      fi
+    done
+    if [ -n "$ROUTES" ]; then
+      echo "networks:"
+      echo "  $PROXY_NETWORK:"
+      echo "    external: true"
+    fi
+  } > "$OVERRIDE"
+  FILES+=(-f "$OVERRIDE")
+}
+
+dc() { docker compose -p "$NAME" --project-directory "$SRC" "${FILES[@]}" "$@"; }
+
+# --- proxy --------------------------------------------------------------------
+proxy_dc() { HOMENV_HTTP_PORT="$(global_port)" docker compose -f "$HOMENV_DIR/proxy/compose.yaml" "$@"; }
+proxy_running() { [ -n "$(docker ps -q --filter name='^homenv-proxy-traefik' --filter status=running)" ]; }
+ensure_proxy() {
+  proxy_running && return 0
+  info "Starting the shared proxy on port $(global_port)..."
+  proxy_dc up -d || die "could not start the proxy. If port $(global_port) is taken, run: homenv setup --http-port 8080"
+}
+
+cmd_proxy() {
+  need_docker
+  case "${1:-status}" in
+    up) proxy_dc up -d; ok "Proxy is up on port $(global_port)." ;;
+    down)
+      proxy_dc down
+      ok "Proxy stopped. Running projects stay up but are unreachable by hostname until 'homenv proxy up'." ;;
+    status) if proxy_running; then info "proxy: running on port $(global_port)"; else info "proxy: stopped"; fi ;;
+    logs) proxy_dc logs --tail 100 ;;
+    *) die "usage: homenv proxy up|down|status|logs" ;;
+  esac
+}
+
+# --- validation ---------------------------------------------------------------
+# Reads the resolved compose config and enforces the homenv rules.
+run_validate() {
+  local out rc=0 r svc
+  out="$(dc config 2>&1)" || { printf '%s\n' "$out" >&2; die "compose config is invalid"; }
+  for r in $ROUTES; do
+    svc="${r%%:*}"
+    printf '%s\n' "$r" | grep -Eq '^[a-z0-9][a-z0-9_-]*:[0-9]+$' || { info "  error: ROUTES entry '$r' must look like service:port"; rc=1; }
+    printf '%s\n' $SERVICES | grep -qx "$svc" || { info "  error: ROUTES names '$svc', which is not a service in the compose files"; rc=1; }
+  done
+  printf '%s\n' "$out" | awk -v root="$ROOT" '
+    function flush() {
+      if (svc == "") return
+      if (!lim) { printf "  error: service \"%s\" has no memory limit (set mem_limit)\n", svc; bad = 1 }
+    }
+    /^[A-Za-z]/ { if (insvc) flush(); insvc = ($0 ~ /^services:/); svc = ""; next }
+    !insvc { next }
+    /^  [A-Za-z0-9._-]+:[[:space:]]*$/ { flush(); svc = $1; sub(/:$/, "", svc); lim = 0; next }
+    /^    mem_limit:/ { lim = 1 }
+    /^ +memory:/ { lim = 1 }
+    /^ +- type: volume/ { printf "  error: service \"%s\" uses a named volume; bind-mount under ${HOMENV_DATA} instead\n", svc; bad = 1 }
+    /^ +published:/ { printf "  warning: service \"%s\" publishes a host port; prefer a ROUTES entry so projects cannot collide\n", svc }
+    /^ +source: \// {
+      s = $2
+      if (index(s, root) != 1 && s != "/var/run/docker.sock")
+        printf "  warning: service \"%s\" mounts %s, which is outside the project folder\n", svc, s
+    }
+    END { if (insvc) flush(); exit bad }
+  ' >&2 || rc=1
+  return $rc
+}
+
+# --- project commands ---------------------------------------------------------
+print_urls() {
+  local r svc
+  for r in $ROUTES; do svc="${r%%:*}"; info "  $svc  ->  http://$svc.$HOST$PORT_SUFFIX"; done
+}
+
+# parse_env_args: fills ENV_ARG, WORKTREE_MODE, FROM_REF, ALL, ATTACH, YES, JSON, REST[]
+parse_env_args() {
+  ENV_ARG=""; WORKTREE_MODE=0; FROM_REF=""; ALL=0; ATTACH=0; YES=0; JSON=0; WITH_DATA=0; REST=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --working-tree) WORKTREE_MODE=1 ;;
+      --from) shift; FROM_REF="${1:-}"; [ -n "$FROM_REF" ] || die "--from needs a git ref" ;;
+      --all) ALL=1 ;;
+      --attach) ATTACH=1 ;;
+      --yes|-y) YES=1 ;;
+      --json) JSON=1 ;;
+      --data) WITH_DATA=1 ;;
+      --) shift; REST+=("$@"); break ;;
+      -*) die "unknown option $1" ;;
+      *) if [ -z "$ENV_ARG" ] && [ ${#REST[@]} -eq 0 ]; then ENV_ARG="$1"; else REST+=("$1"); fi ;;
+    esac
+    shift
+  done
+}
+
+# open_env ENV - load the project and, for snapshot environments, the committed source.
+open_env() {
+  load_project "$1"
+  if is_snapshot_env && [ "$WORKTREE_MODE" -eq 0 ]; then
+    prepare_snapshot "${FROM_REF:-$PROD_BRANCH}"
+  fi
+  prepare_compose
+}
+
+for_all() { # for_all CMD ARGS... - run a homenv command in every project below here
+  local p found=0
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    found=1
+    info "${C_B}== ${p#"$PWD"/}${C_0}"
+    ( cd "$p" && "$0" "$@" ) || warn "failed in $p"
+  done <<EOF
+$(find_projects_below)
+EOF
+  [ "$found" -eq 1 ] || die "no homenv projects found below $PWD"
+}
+
+cmd_up() {
+  parse_env_args "$@"
+  if [ "$ALL" -eq 1 ]; then for_all up "${ENV_ARG:-dev}"; return; fi
+  need_docker
+  open_env "${ENV_ARG:-dev}"
+  run_validate || die "fix the errors above, then run 'homenv up' again ('homenv validate' re-checks)"
+  [ -z "$ROUTES" ] || ensure_proxy
+  [ -n "$SRC_REF" ] && info "Building '$ENV_NAME' from ${FROM_REF:-$PROD_BRANCH} at $SRC_REF"
+  if [ "$ATTACH" -eq 1 ]; then
+    print_urls
+    dc up --build --remove-orphans
+  else
+    dc up -d --build --remove-orphans
+    ok "$NAME is up."
+    print_urls
+  fi
+}
+
+cmd_simple() { # stop | down | restart
+  local action="$1"; shift
+  parse_env_args "$@"
+  if [ "$ALL" -eq 1 ]; then for_all "$action" "${ENV_ARG:-dev}"; return; fi
+  need_docker
+  load_project "${ENV_ARG:-dev}"
+  # Address the running project by name, so this works even if files changed since 'up'.
+  case "$action" in
+    stop) docker compose -p "$NAME" stop; ok "$NAME stopped (containers kept, memory released)." ;;
+    down) docker compose -p "$NAME" down --remove-orphans; ok "$NAME removed (data in .homenv/data/$ENV_NAME kept)." ;;
+    restart) docker compose -p "$NAME" restart ;;
+  esac
+}
+
+cmd_logs() {
+  parse_env_args "$@"; need_docker; load_project "${ENV_ARG:-dev}"
+  docker compose -p "$NAME" logs --tail 100 -f ${REST[@]+"${REST[@]}"}
+}
+
+cmd_build() {
+  parse_env_args "$@"; need_docker
+  load_project "${ENV_ARG:-dev}"
+  if is_snapshot_env && [ "$WORKTREE_MODE" -eq 0 ]; then
+    prepare_snapshot "${FROM_REF:-$PROD_BRANCH}"
+  elif [ "$WORKTREE_MODE" -eq 1 ]; then
+    NAME="$PROJECT-check${WT:+-$WT}"   # keep check builds apart from the real environment's images
+  fi
+  prepare_compose
+  dc build ${REST[@]+"${REST[@]}"}
+}
+
+cmd_run() { # homenv run [--env E] SERVICE CMD...
+  local env="dev"
+  if [ "${1:-}" = "--env" ]; then env="${2:-}"; shift 2; fi
+  [ $# -ge 1 ] || die "usage: homenv run [--env ENV] SERVICE [COMMAND...]"
+  need_docker; WORKTREE_MODE=0; FROM_REF=""
+  open_env "$env"
+  dc run --rm "$@"
+}
+
+cmd_exec() {
+  local env="dev"
+  if [ "${1:-}" = "--env" ]; then env="${2:-}"; shift 2; fi
+  [ $# -ge 2 ] || die "usage: homenv exec [--env ENV] SERVICE COMMAND..."
+  need_docker; load_project "$env"
+  docker compose -p "$NAME" exec "$@"
+}
+
+cmd_validate() {
+  parse_env_args "$@"
+  if [ "$ALL" -eq 1 ]; then for_all validate ${ENV_ARG:+"$ENV_ARG"}; return; fi
+  need_docker
+  local envs e rc=0
+  load_project dev
+  if [ -n "$ENV_ARG" ]; then envs="$ENV_ARG"
+  else envs="$(cd "$ROOT" && ls compose.*.yaml 2>/dev/null | sed -n 's/^compose\.\(.*\)\.yaml$/\1/p' | grep -vx db || true)"; fi
+  [ -n "$envs" ] || die "no compose.<env>.yaml files in $ROOT"
+  WORKTREE_MODE=1   # validate the files as they are on disk
+  for e in $envs; do
+    open_env "$e"
+    if run_validate; then ok "$e: ok"; else info "$e: failed"; rc=1; fi
+  done
+  return $rc
+}
+
+cmd_status() {
+  parse_env_args "$@"
+  if [ "$ALL" -eq 1 ] && [ "$JSON" -eq 0 ]; then for_all status ${ENV_ARG:+"$ENV_ARG"}; return; fi
+  need_docker
+  load_project "${ENV_ARG:-dev}"
+  local envs e first=1 efirst
+  if [ -n "$ENV_ARG" ]; then envs="$ENV_ARG"
+  else envs="$(cd "$ROOT" && ls compose.*.yaml 2>/dev/null | sed -n 's/^compose\.\(.*\)\.yaml$/\1/p' | grep -vx db || true)"; fi
+  if [ "$JSON" -eq 1 ]; then
+    printf '{"project":"%s","root":"%s","domain":"%s","environments":[' "$PROJECT" "$(json_esc "$ROOT")" "$DOMAIN"
+    for e in $envs; do
+      load_project "$e"
+      [ $first -eq 1 ] || printf ','; first=0
+      printf '{"env":"%s","name":"%s","host":"%s","services":[' "$e" "$NAME" "$HOST"
+      efirst=1
+      while IFS='|' read -r svc state url; do
+        [ -n "$svc" ] || continue
+        [ $efirst -eq 1 ] || printf ','; efirst=0
+        printf '{"service":"%s","state":"%s","url":%s}' "$svc" "$state" \
+          "$( [ -n "$url" ] && printf '"%s"' "$url" || printf 'null' )"
+      done <<EOF
+$(docker ps -a --filter "label=com.docker.compose.project=$NAME" \
+    --format '{{.Label "com.docker.compose.service"}}|{{.State}}|{{.Label "homenv.url"}}' | sort)
+EOF
+      printf ']}'
+    done
+    printf ']}\n'
+  else
+    for e in $envs; do
+      load_project "$e"
+      info "${C_B}$NAME${C_0}"
+      docker ps -a --filter "label=com.docker.compose.project=$NAME" \
+        --format '  {{.Label "com.docker.compose.service"}}\t{{.State}}\t{{.Label "homenv.url"}}' | sort
+      [ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$NAME")" ] || info "  (not created)"
+    done
+  fi
+}
+
+cmd_check() {
+  load_project dev
+  [ -f "$ROOT/.homenv/check.sh" ] || die "no .homenv/check.sh in this project - add the lint, test and build commands there"
+  info "Running .homenv/check.sh ..."
+  ( cd "$ROOT" && PATH="$HOMENV_DIR/bin:$PATH" bash -euo pipefail .homenv/check.sh ) || die "check failed"
+  ok "check passed."
+}
+
+cmd_destroy() {
+  parse_env_args "$@"; need_docker; load_project dev
+  local projects p ans
+  projects="$( { docker ps -a --filter "label=homenv.root=$ROOT" --format '{{.Label "com.docker.compose.project"}}'
+                 ls "$ROOT/.homenv/run" 2>/dev/null | sed -n 's/\.yaml$//p'; } | sort -u | tr '\n' ' ')"
+  info "This removes for project '$PROJECT' ($ROOT):"
+  info "  - containers, networks and locally built images of: ${projects:-(nothing running)}"
+  info "  - .homenv/build and .homenv/run"
+  if [ "$WITH_DATA" -eq 1 ]; then info "  - ${C_R}ALL DATA in .homenv/data (databases, storage) - cannot be undone${C_0}"
+  else info "  Data in .homenv/data is kept (add --data to delete it too)."; fi
+  if [ "$YES" -eq 0 ]; then
+    [ -t 0 ] || die "refusing to destroy without --yes in a non-interactive shell"
+    printf 'Type the project name to confirm: ' >&2; read -r ans
+    [ "$ans" = "$PROJECT" ] || die "aborted"
+  fi
+  for p in $projects; do
+    docker compose -p "$p" down --remove-orphans --rmi local --volumes >/dev/null 2>&1 || warn "could not fully remove $p"
+    docker images -q --filter "label=com.docker.compose.project=$p" | sort -u | xargs -r docker rmi -f >/dev/null 2>&1 || true
+  done
+  rm -rf "$ROOT/.homenv/build" "$ROOT/.homenv/run"
+  [ "$WITH_DATA" -eq 1 ] && rm -rf "$ROOT/.homenv/data"
+  ok "Destroyed. The folder $ROOT can now be deleted."
+}
+
+cmd_url() {
+  load_project "${1:-dev}"
+  local r svc
+  for r in $ROUTES; do svc="${r%%:*}"; printf '%s\thttp://%s.%s%s\n' "$svc" "$svc" "$HOST" "$PORT_SUFFIX"; done
+}
+
+# --- machine-wide commands ----------------------------------------------------
+cmd_list() {
+  need_docker
+  local rows stats
+  rows="$(docker ps -a --filter label=homenv.project \
+    --format '{{.ID}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}|{{.State}}|{{.Label "homenv.url"}}')"
+  if [ -z "$rows" ]; then info "No homenv environments exist. Start one with 'homenv up'."; return; fi
+  stats="$(docker stats --no-stream --format '{{.ID}}|{{.MemUsage}}' 2>/dev/null || true)"
+  { printf 'ENVIRONMENT|SERVICE|STATE|MEMORY|URL\n'
+    printf '%s\n' "$rows" | sort -t'|' -k2,3 | while IFS='|' read -r id proj svc state url; do
+      mem="$(printf '%s\n' "$stats" | awk -F'|' -v id="$id" '$1 == id { split($2, a, " / "); print a[1] }')"
+      printf '%s|%s|%s|%s|%s\n' "$proj" "$svc" "$state" "${mem:--}" "${url:--}"
+    done
+  } | column -t -s'|'
+}
+
+write_global() { # write_global DOMAIN PORT
+  mkdir -p "$(dirname "$GLOBAL_CONFIG")"
+  printf '# homenv machine-wide settings\nDOMAIN=%s\nHTTP_PORT=%s\n' "$1" "$2" > "$GLOBAL_CONFIG"
+}
+
+cmd_setup() {
+  local domain="" port="" yes=0 ans
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --domain) shift; domain="${1:-}" ;;
+      --http-port) shift; port="${1:-}" ;;
+      --yes|-y) yes=1 ;;
+      *) die "usage: homenv setup [--domain NAME] [--http-port N] [--yes]" ;;
+    esac; shift
+  done
+  if [ -z "$domain" ]; then
+    domain="$(global_domain)"
+    if [ $yes -eq 0 ] && [ -t 0 ]; then
+      printf 'Domain suffix [%s]: ' "$domain" >&2; read -r ans; domain="${ans:-$domain}"
+    fi
+  fi
+  if [ -z "$port" ]; then
+    port="$(global_port)"
+    if [ $yes -eq 0 ] && [ -t 0 ]; then
+      printf 'Proxy HTTP port [%s]: ' "$port" >&2; read -r ans; port="${ans:-$port}"
+    fi
+  fi
+  printf '%s' "$domain" | grep -Eq '^[a-z0-9][a-z0-9.-]*$' || die "invalid domain '$domain'"
+  printf '%s' "$port" | grep -Eq '^[0-9]+$' || die "invalid port '$port'"
+  case "$domain" in
+    local|*.local) warn "'.local' clashes with macOS network discovery (Bonjour); prefer 'localhost' or 'test'." ;;
+    dev|*.dev) warn "'.dev' is a real internet domain that browsers force onto HTTPS; prefer 'localhost' or 'test'." ;;
+  esac
+  write_global "$domain" "$port"
+  ok "Saved $GLOBAL_CONFIG (domain: $domain, port: $port)"
+  if [ "$domain" != "localhost" ]; then
+    info "Names under '$domain' must resolve to 127.0.0.1. See 'Custom domains' in $HOMENV_DIR/README.md."
+  fi
+  case ":$PATH:" in
+    *":$HOMENV_DIR/bin:"*) ;;
+    *) info ""; info "Add homenv to your PATH by adding this line to ~/.zshrc:"
+       info "  export PATH=\"$HOMENV_DIR/bin:\$PATH\"" ;;
+  esac
+  if proxy_running 2>/dev/null; then info "Restart the proxy to apply a port change: homenv proxy down && homenv proxy up"; fi
+}
+
+cmd_doctor() {
+  local rc=0
+  info "homenv $HOMENV_VERSION  ($HOMENV_DIR)"
+  if command -v docker >/dev/null 2>&1; then ok "docker: $(docker --version)"; else info "docker: MISSING"; rc=1; fi
+  if docker compose version >/dev/null 2>&1; then ok "compose: $(docker compose version --short)"; else info "compose: MISSING"; rc=1; fi
+  if docker info >/dev/null 2>&1; then
+    ok "daemon: reachable ($(docker info --format '{{.NCPU}} CPUs, {{.MemTotal}} bytes RAM' 2>/dev/null))"
+    if proxy_running; then ok "proxy: running on port $(global_port)"; else info "proxy: stopped (starts automatically on 'homenv up')"; fi
+  else info "daemon: NOT reachable - start Docker Desktop"; rc=1; fi
+  if command -v git >/dev/null 2>&1; then ok "git: $(git --version)"; else info "git: MISSING"; rc=1; fi
+  info "domain: $(global_domain)   config: $GLOBAL_CONFIG$( [ -f "$GLOBAL_CONFIG" ] || printf ' (defaults, not created yet)')"
+  case ":$PATH:" in *":$HOMENV_DIR/bin:"*) ok "PATH: ok" ;; *) info "PATH: $HOMENV_DIR/bin is not on PATH" ;; esac
+  return $rc
+}
+
+# copy_tree SRC DEST - copy without overwriting existing files; lists what was skipped.
+copy_tree() {
+  local src="$1" dest="$2" f rel
+  ( cd "$src" && find . -type f ! -name .DS_Store ) | while IFS= read -r f; do
+    rel="${f#./}"
+    if [ -e "$dest/$rel" ]; then info "  kept existing $rel"
+    else mkdir -p "$(dirname "$dest/$rel")"; cp -p "$src/$rel" "$dest/$rel"; fi
+  done
+}
+
+stamp_name() { # replace __PROJECT__ in the text files of DEST
+  local dest="$1" name="$2" f
+  grep -rl "__PROJECT__" "$dest" --exclude-dir=.git --exclude-dir=node_modules 2>/dev/null | while IFS= read -r f; do
+    sed -i.homenv-bak "s/__PROJECT__/$name/g" "$f" && rm -f "$f.homenv-bak"
+  done
+}
+
+install_hook() {
+  local top hook
+  top="$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" || return 0
+  hook="$(git -C "$1" rev-parse --absolute-git-dir)/hooks/pre-push"
+  [ "$top" = "$1" ] || { info "  (monorepo member: add 'homenv check' to the repo's pre-push hook yourself)"; return 0; }
+  if [ -e "$hook" ]; then info "  kept existing pre-push hook"; return 0; fi
+  mkdir -p "$(dirname "$hook")"
+  printf '#!/bin/sh\n# Installed by homenv: run the local checks before every push.\nexec homenv check\n' > "$hook"
+  chmod +x "$hook"
+}
+
+cmd_new() {
+  local name="" path="" db="sqlite"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --db) shift; db="${1:-}" ;;
+      -*) die "unknown option $1" ;;
+      *) if [ -z "$name" ]; then name="$1"; elif [ -z "$path" ]; then path="$1"; else die "too many arguments"; fi ;;
+    esac; shift
+  done
+  [ -n "$name" ] || die "usage: homenv new NAME [PATH] [--db sqlite|postgres|mysql]"
+  valid_name "$name" || die "project name must be lowercase letters, digits and dashes, starting with a letter"
+  case "$db" in sqlite|postgres|mysql) ;; *) die "--db must be sqlite, postgres or mysql" ;; esac
+  path="${path:-$PWD/$name}"
+  [ ! -e "$path" ] || [ -z "$(ls -A "$path" 2>/dev/null)" ] || die "$path exists and is not empty (use 'homenv adopt' for existing projects)"
+  mkdir -p "$path"; path="$(cd "$path" && pwd)"
+  copy_tree "$HOMENV_DIR/template" "$path"
+  if [ "$db" != "sqlite" ]; then
+    cp "$HOMENV_DIR/addons/db/$db.yaml" "$path/compose.db.yaml"
+    cat "$HOMENV_DIR/addons/db/$db.env" >> "$path/env/dev.env"
+    cat "$HOMENV_DIR/addons/db/$db.env" >> "$path/env/prod.env"
+  fi
+  stamp_name "$path" "$name"
+  chmod +x "$path/.homenv/check.sh" 2>/dev/null || true
+  if git -C "$path" rev-parse --show-toplevel >/dev/null 2>&1; then
+    info "Inside an existing git repository: files created, nothing committed."
+    info "Commit them to '$(cfg_get "$path/.homenv/config" PROD_BRANCH main)' before running the prod environment."
+  else
+    git -C "$path" init -q -b main
+    git -C "$path" add -A
+    git -C "$path" commit -q -m "Initial homenv project: $name" \
+      || warn "could not create the first commit (is git user.name/user.email set?). Commit manually before 'homenv up prod'."
+    git -C "$path" checkout -q -b dev
+    install_hook "$path"
+    info "Git: branches 'main' (prod) and 'dev' (current), pre-push hook installed."
+  fi
+  ok "Created $name at $path (database: $db)"
+  info "Next:  cd $path && homenv up dev"
+}
+
+cmd_adopt() {
+  local path="" name=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --name) shift; name="${1:-}" ;;
+      -*) die "unknown option $1" ;;
+      *) [ -z "$path" ] || die "too many arguments"; path="$1" ;;
+    esac; shift
+  done
+  path="$(cd "${path:-$PWD}" 2>/dev/null && pwd)" || die "no such folder"
+  [ ! -f "$path/.homenv/config" ] || die "$path is already a homenv project"
+  name="${name:-$(basename "$path" | tr 'A-Z_ ' 'a-z--' | sed 's/[^a-z0-9-]//g; s/^[^a-z]*//')}"
+  valid_name "$name" || die "could not derive a valid name; pass --name"
+  info "Adopting $path as '$name' (existing files are never overwritten):"
+  copy_tree "$HOMENV_DIR/addons/adopt" "$path"
+  stamp_name "$path/.homenv" "$name"
+  for f in AGENTS.md CLAUDE.md compose.yaml compose.dev.yaml compose.prod.yaml env/dev.env env/prod.env .claude/launch.json; do
+    [ -f "$path/$f" ] && grep -q "__PROJECT__" "$path/$f" 2>/dev/null && { sed -i.homenv-bak "s/__PROJECT__/$name/g" "$path/$f"; rm -f "$path/$f.homenv-bak"; }
+  done
+  chmod +x "$path/.homenv/check.sh" 2>/dev/null || true
+  for line in '.homenv/*' '!.homenv/config' '!.homenv/check.sh' 'env/*.local.env'; do
+    grep -qxF "$line" "$path/.gitignore" 2>/dev/null || printf '%s\n' "$line" >> "$path/.gitignore"
+  done
+  grep -qxF '.homenv' "$path/.dockerignore" 2>/dev/null || printf '.homenv\n' >> "$path/.dockerignore"
+  install_hook "$path"
+  ok "Adopted. Now edit compose.yaml to describe your services, set ROUTES in .homenv/config, then run 'homenv validate'."
+}
+
+cmd_skill() {
+  [ "${1:-}" = "install" ] || die "usage: homenv skill install [--target DIR]"
+  shift
+  local target="$HOME/.claude/skills"
+  if [ "${1:-}" = "--target" ]; then target="${2:-}"; fi
+  [ -n "$target" ] || die "--target needs a folder"
+  mkdir -p "$target"
+  ln -sfn "$HOMENV_DIR/skills/homenv" "$target/homenv"
+  ok "Linked the homenv skill into $target/homenv (it updates whenever homenv does)."
+}
+
+usage() {
+  cat <<EOF
+homenv $HOMENV_VERSION - self-contained local dev environments on Docker Compose
+
+Machine-wide:
+  homenv setup [--domain D] [--http-port N]   choose the domain suffix and proxy port
+  homenv new NAME [PATH] [--db sqlite|postgres|mysql]
+  homenv adopt [PATH] [--name NAME]           add homenv to an existing project
+  homenv list                                 every environment, with memory use
+  homenv proxy up|down|status|logs            the shared reverse proxy
+  homenv skill install [--target DIR]         link the agent skill
+  homenv doctor                               check the installation
+
+Inside a project (ENV defaults to dev):
+  homenv up [ENV] [--attach] [--all]          build and start; prod builds from the main branch
+              [--working-tree | --from REF]   ...or from the current files / another ref
+  homenv stop|down|restart [ENV] [--all]      stop keeps containers, down removes them
+  homenv status [ENV] [--json]                state and URLs
+  homenv url [ENV]                            just the URLs
+  homenv logs [ENV] [SERVICE]
+  homenv run [--env ENV] SERVICE [CMD...]     one-off command in a fresh container
+  homenv exec [--env ENV] SERVICE CMD...      command in a running container
+  homenv build [ENV] [--working-tree]
+  homenv validate [ENV] [--all]               check the compose files against the homenv rules
+  homenv check                                run .homenv/check.sh (lint, tests, build)
+  homenv destroy [--yes] [--data]             remove containers, images and build files
+EOF
+}
+
+main() {
+  local cmd="${1:-help}"; [ $# -gt 0 ] && shift
+  case "$cmd" in
+    up) cmd_up "$@" ;;
+    stop|down|restart) cmd_simple "$cmd" "$@" ;;
+    logs) cmd_logs "$@" ;;
+    build) cmd_build "$@" ;;
+    run) cmd_run "$@" ;;
+    exec) cmd_exec "$@" ;;
+    validate) cmd_validate "$@" ;;
+    status|ps) cmd_status "$@" ;;
+    url) cmd_url "$@" ;;
+    check) cmd_check "$@" ;;
+    destroy) cmd_destroy "$@" ;;
+    list|ls) cmd_list "$@" ;;
+    proxy) cmd_proxy "$@" ;;
+    setup) cmd_setup "$@" ;;
+    doctor) cmd_doctor "$@" ;;
+    new) cmd_new "$@" ;;
+    adopt) cmd_adopt "$@" ;;
+    skill) cmd_skill "$@" ;;
+    version|--version|-v) echo "homenv $HOMENV_VERSION" ;;
+    help|--help|-h) usage ;;
+    *) usage >&2; die "unknown command '$cmd'" ;;
+  esac
+}
+main "$@"

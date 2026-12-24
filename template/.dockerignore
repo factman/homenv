@@ -1,0 +1,4 @@
+.homenv
+.git
+**/node_modules
+**/.next

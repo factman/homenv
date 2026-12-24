@@ -1,0 +1,69 @@
+# Editing compose files
+
+homenv runs: `compose.yaml` + `compose.<env>.yaml` + `compose.db.yaml` (if present) + a generated
+override that adds labels and proxy routing. Do not write Traefik labels or networks yourself.
+
+## Variables homenv provides
+
+| Variable | Example | Use |
+|---|---|---|
+| `HOMENV_DATA` | `/…/myapp/.homenv/data/dev` | Root for every bind-mounted data folder |
+| `HOMENV_ENV` | `dev` | Environment name |
+| `HOMENV_PROJECT` | `myapp` | Project name |
+| `HOMENV_NAME` | `myapp-dev` | Compose project name (has a suffix in a git worktree) |
+| `HOMENV_HOST` | `myapp-dev.localhost` | Host suffix |
+| `HOMENV_URL_<SVC>` | `http://api.myapp-dev.localhost` | Public URL of each routed service |
+
+Values from `env/<env>.env` and `env/<env>.local.env` are available for `${VAR}` substitution in
+compose files. They are not passed into containers unless listed under `environment:`.
+
+## Adding a service
+
+```yaml
+# compose.yaml
+services:
+  worker:
+    build:
+      context: ./apps/worker
+    environment:
+      REDIS_URL: redis://cache:6379
+    depends_on: [cache]
+    mem_limit: ${WORKER_MEM:-256m}
+    cpus: 1
+  cache:
+    image: valkey/valkey:8-alpine
+    volumes:
+      - ${HOMENV_DATA}/cache:/data
+    mem_limit: 128m
+    cpus: 0.5
+```
+
+Then: add dev/prod differences to the override files, add `WORKER_MEM` to the env files if it
+should be tunable, add a `ROUTES` entry only if a browser must reach it, run `homenv validate`.
+
+## Common local stand-ins for cloud services
+
+| Need | Image | Data mount | Route |
+|---|---|---|---|
+| Postgres | `postgres:17-alpine` | `${HOMENV_DATA}/db:/var/lib/postgresql/data` | none |
+| MySQL | `mysql:8.4` with `--lower-case-table-names=1` | `${HOMENV_DATA}/db:/var/lib/mysql` | none |
+| Redis-compatible | `valkey/valkey:8-alpine` | `${HOMENV_DATA}/cache:/data` | none |
+| Email catcher | `axllent/mailpit` | none needed | `mail:8025` |
+| S3-compatible storage | `minio/minio` (`server /data`) | `${HOMENV_DATA}/storage:/data` | `storage:9000` |
+
+Give databases a `healthcheck` and make dependants wait with
+`depends_on: { db: { condition: service_healthy } }`.
+
+## Dev versus prod
+
+- `compose.dev.yaml`: `build.target: dev`, bind-mount the source (`./apps/web:/app`), watchers.
+- `compose.prod.yaml`: `build.target: prod`, no source mounts, production env values.
+- Dependencies in dev are installed inside the container into the bind-mounted folder. Do not run
+  `npm install` on the host for the same folder: native modules differ between macOS and Linux.
+  Use `homenv run web npm install <pkg>`.
+
+## Sizing
+
+The Docker VM is shared by everything. Typical caps: frontend dev server 1–1.5 GB, production
+frontend 256–384 MB, API 256–384 MB, Postgres 384 MB, MySQL 640 MB. Check real use with
+`homenv list`.

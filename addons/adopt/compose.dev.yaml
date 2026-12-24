@@ -1,0 +1,8 @@
+# Dev overrides: bind-mount source for live reload.
+# services:
+#   web:
+#     build:
+#       target: dev
+#     volumes:
+#       - .:/app
+services: {}
