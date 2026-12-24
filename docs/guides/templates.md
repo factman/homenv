@@ -1,7 +1,7 @@
 ---
 title: Templates
 parent: Guides
-nav_order: 9
+nav_order: 10
 ---
 
 # Templates
@@ -65,12 +65,13 @@ homenv run app npm create vite@latest .
 homenv restart dev
 ```
 
-The dev server must listen on `0.0.0.0:3000`. `DEV_COMMAND` in `env/dev.env` sets what runs.
+The dev server must listen on `0.0.0.0:3000`. `DEV_COMMAND` under `config: dev:` in `homenv.yaml` sets what runs.
 
 ## Databases
 
-`--db postgres` or `--db mysql` adds a `db` service and a `DATABASE_URL` for templates that
-have a server process.
+`--db postgres` (or `mysql`, `mariadb`, `mongo`) adds the database and a `DATABASE_URL` for
+templates that have a server process. `--with redis,mailpit` adds other services the same way.
+Both are shortcuts for [`homenv add`](../commands/add.md), which works at any time later.
 
 ## First start
 
@@ -79,4 +80,4 @@ minutes that first time; later starts are fast.
 
 ---
 
-[← Editing compose files](compose-files.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Your own templates →](custom-templates.md)
+[← Publishing options](publishing.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Your own templates →](custom-templates.md)

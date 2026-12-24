@@ -36,8 +36,8 @@ homenv validate
 
 | Need | Image | Data mount | Route |
 |---|---|---|---|
-| Postgres | `postgres:17-alpine` | `${HOMENV_DATA}/db:/var/lib/postgresql/data` | none |
-| MySQL | `mysql:8.4` | `${HOMENV_DATA}/db:/var/lib/mysql` | none |
+| Postgres | `postgres:17-alpine` | `${HOMENV_DATA}/postgres:/var/lib/postgresql/data` | none |
+| MySQL | `mysql:8.4` | `${HOMENV_DATA}/mysql:/var/lib/mysql` | none |
 | Redis-compatible cache | `valkey/valkey:8-alpine` | `${HOMENV_DATA}/cache:/data` | none |
 | Email catcher | `axllent/mailpit` | none | `mail:8025` |
 | S3-compatible storage | `minio/minio` | `${HOMENV_DATA}/storage:/data` | `storage:9000` |
@@ -54,8 +54,8 @@ homenv validate
 - hardcode addresses (use `HOMENV_URL_<SERVICE>`).
 
 See [Rules](../configuration/rules.md) and
-[Environment variables](../configuration/environment-variables.md).
+[Settings and variables](../configuration/environment-variables.md).
 
 ---
 
-[← Project layouts](layouts.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Templates →](templates.md)
+[← Project layouts](layouts.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Adding services →](add-ons.md)

@@ -20,7 +20,10 @@ Commands marked with * ask questions when run on a terminal. Every answer also h
 | [`homenv init`](init.md) * | Add homenv to an existing project without overwriting anything. |
 | [`homenv templates`](templates.md) | List the project templates. |
 | [`homenv list`](list.md) | Show every homenv environment on the machine, with memory use. |
+| [`homenv prune`](prune.md) * | Clear leftovers: orphaned environments, old image layers, stale certificates. |
 | [`homenv proxy`](proxy.md) | Control the shared proxy that serves domain names. |
+| [`homenv update`](update.md) | Update homenv itself. |
+| [`homenv completion`](completion.md) | Print the tab-completion script for your shell. |
 | [`homenv skill`](skill.md) | Install the homenv agent skill for coding agents. |
 | [`homenv doctor`](doctor.md) | Check that homenv and its requirements are working. |
 | [`homenv help`](help.md) | Show the command summary or the version. |
@@ -29,17 +32,23 @@ Commands marked with * ask questions when run on a terminal. Every answer also h
 
 | Command | What it does |
 |---|---|
-| [`homenv up`](up.md) | Build and start an environment. |
-| [`homenv stop`](stop.md) | Stop an environment and keep its containers. |
+| [`homenv up`](up.md) | Build and start an environment, and wait until the app answers. |
+| [`homenv stop`](stop.md) | Stop an environment and keep its containers. `--global` stops every one on the machine. |
 | [`homenv down`](down.md) | Stop an environment and remove its containers. |
 | [`homenv restart`](restart.md) | Restart the services of a running environment. |
 | [`homenv status`](status.md) | Show the state and addresses of a project's environments. |
 | [`homenv url`](url.md) | Print the addresses of the routed services. |
-| [`homenv env`](env.md) | Show which env files an environment loads. |
+| [`homenv open`](open.md) | Open the app in your browser. |
+| [`homenv publish`](publish.md) | Put a running service on the internet behind a temporary public link. |
+| [`homenv env`](env.md) * | Show an environment's settings; add, list and remove environments. |
 | [`homenv logs`](logs.md) | Follow the logs of an environment. |
 | [`homenv run`](run.md) | Run a one-off command in a fresh container of a service. |
 | [`homenv exec`](exec.md) | Run a command in a running container. |
 | [`homenv build`](build.md) | Build an environment's images without starting it. |
+| [`homenv add`](add.md) | Add a ready-made service: database, cache, storage, mail catcher and more. |
+| [`homenv remove`](remove.md) | Take out a service that was added with `homenv add`. |
+| [`homenv db`](db.md) * | Back up, restore and copy an environment's database. |
+| [`homenv deploy`](deploy.md) | Build an environment into images that run on any Docker host. |
 | [`homenv validate`](validate.md) | Check the compose files and homenv.yaml against the rules. |
 | [`homenv check`](check.md) | Run the project's checks: tests, lint, a production build. |
 | [`homenv destroy`](destroy.md) * | Remove everything homenv created for a project. |

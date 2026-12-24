@@ -53,4 +53,4 @@ PROJECT_MEMORY=4g
 
 ---
 
-[← Environment variables](environment-variables.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Rules →](rules.md)
+[← Settings and variables](environment-variables.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Rules →](rules.md)

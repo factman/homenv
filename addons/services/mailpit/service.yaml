@@ -1,0 +1,9 @@
+  __NAME__:
+    image: axllent/mailpit:latest
+    environment:
+      MP_DATABASE: /data/mailpit.db
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+    volumes:
+      - ${HOMENV_DATA}/__NAME__:/data
+    mem_limit: ${MAILPIT_MEM:-96m}

@@ -1,0 +1,5 @@
+    environment:
+      REDIS_URL: redis://__NAME__:6379
+    depends_on:
+      __NAME__:
+        condition: service_healthy

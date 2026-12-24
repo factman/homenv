@@ -7,11 +7,13 @@ Do not start services with bare `docker` or `npm run dev` on the host: use the c
 
 | Task | Command |
 |---|---|
-| Start the dev environment | `homenv up dev` |
+| Start the dev environment (waits until the app answers) | `homenv up dev` |
 | Start the local prod environment (built from the `main` branch) | `homenv up prod` |
 | See state and addresses (machine-readable) | `homenv status --json` |
 | Read logs | `homenv logs dev [service]` |
 | Run a one-off command in a service | `homenv run SERVICE CMD...` |
+| Add a database, cache, storage, mail catcher... | `homenv add` (lists them), `homenv add NAME` |
+| See the settings and which `.env` files supply variables | `homenv env dev` |
 | Check the compose files and settings after editing them | `homenv validate` |
 | Run lint, tests and a production build | `homenv check` |
 | Stop and release memory | `homenv stop dev` |
@@ -35,14 +37,18 @@ Do not start services with bare `docker` or `npm run dev` on the host: use the c
 1. Give each service a `mem_limit` (one without it gets the default). The limits must fit the project's `memory` budget.
 2. Persist data with `${HOMENV_DATA}/<name>:/path` bind mounts. Named volumes are refused unless `homenv.yaml` sets `named_volumes: true`.
 3. No `ports:`. To expose a service, add `service:port` under `routes` in `homenv.yaml`; homenv publishes it.
-4. Secrets go in `env/<env>.local.env` (git-ignored), never in `homenv.yaml` or `env/<env>.env`.
-   Env files are passed into every container automatically: do not add a dotenv package.
+4. Settings for an environment (memory, CPUs, commands) go under `config:` in `homenv.yaml`; compose
+   files use them as `${NAME}`. Variables the app reads go in `.env` files at the project root
+   (`.env`, `.env.<env>`, `.env.local`), secrets included. Those files are git-ignored and are
+   passed into every container automatically: do not add a dotenv package, and never commit them.
 5. Run `homenv validate` after every change.
 
 ## Ask the user first
 
 - `homenv destroy`, and anything that deletes `.homenv/data`.
-- Any change to the prod environment's data.
+- Any change to the prod environment's data, including `homenv db restore` and `homenv db copy`.
+- `homenv publish` (it gives the app a public link), `homenv deploy --push` (it uploads images) and
+  `homenv stop --global` (other projects).
 - Pushing to a remote.
 
 If the homenv skill is installed, it has the full reference (layouts, routing, branching, troubleshooting).

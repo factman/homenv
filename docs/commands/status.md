@@ -1,7 +1,7 @@
 ---
 title: homenv status
 parent: Commands
-nav_order: 13
+nav_order: 16
 ---
 
 # homenv status
@@ -41,6 +41,18 @@ For a script:
 ```bash
 homenv status dev --json
 ```
+
+## How it works
+
+1. It reads `homenv.yaml`. The project's environments are its `compose.<env>.yaml` files.
+2. For each environment it works out the Compose project name (`<project>-<env>`) and runs
+   `docker ps -a --filter label=com.docker.compose.project=<name>`.
+3. Each row comes from the container itself: the Compose service name, the container state, and
+   the `homenv.url` and `homenv.localurl` labels that [`homenv up`](up.md) wrote.
+4. An environment with no containers prints `(not created)`.
+
+The addresses are therefore the ones from the last `up`. `--json` prints the same rows as one
+JSON object, with the project-level fields taken from `homenv.yaml` and the machine-wide settings.
 
 ## Notes
 

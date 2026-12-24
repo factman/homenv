@@ -1,0 +1,5 @@
+    environment:
+      AMQP_URL: amqp://${RABBITMQ_USER:-app}:${RABBITMQ_PASSWORD:-localdev}@__NAME__:5672
+    depends_on:
+      __NAME__:
+        condition: service_healthy

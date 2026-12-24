@@ -1,0 +1,5 @@
+    environment:
+      DATABASE_URL: mysql://${MYSQL_USER:-app}:${MYSQL_PASSWORD:-localdev}@__NAME__:3306/${MYSQL_DATABASE:-app}
+    depends_on:
+      __NAME__:
+        condition: service_healthy

@@ -4,7 +4,7 @@
 
 ```bash
 homenv templates                                   # list what is available
-homenv new myapp ~/code/myapp --template fastify --db postgres
+homenv new myapp ~/code/myapp --template fastify --db postgres --with redis,mailpit
 cd ~/code/myapp
 homenv up dev
 ```
@@ -18,8 +18,8 @@ defaults (`blank`, no database, `./NAME`). `--yes` forces the defaults.
 1. Copies the chosen template, then the shared files every project gets (`AGENTS.md`,
    `CLAUDE.md`, `.claude/settings.json`, `.gitignore`, `.dockerignore`).
 2. Writes the project name into `homenv.yaml` and the source files.
-3. For `--db postgres|mysql`, adds `compose.db.yaml`, wires `DATABASE_URL` into the template's
-   main service, and appends the `DB_*` settings to the env files.
+3. For `--db postgres|mysql|mariadb|mongo` and `--with ADDON,...`, runs the equivalent of
+   `homenv add` for each: a file in `compose.d/`, connected to the template's main service.
 4. Runs `git init` with a first commit on `main`, switches to `dev`, and installs a pre-push
    hook that runs `homenv check`. Inside an existing git repo it creates files only.
 
@@ -56,7 +56,7 @@ Kinds behave differently:
 - **service**: one routed service named `app` (except `next-node`). `homenv up dev` serves it.
 - **blank**: the dev container idles until a `package.json` exists. Scaffold inside it with
   `homenv run app <command>` (for example `npm create vite@latest .`), then `homenv restart dev`.
-  The dev server must listen on `0.0.0.0:3000`; `DEV_COMMAND` in `env/dev.env` sets what runs.
+  The dev server must listen on `0.0.0.0:3000`; `DEV_COMMAND` under `config: dev:` in `homenv.yaml` sets what runs.
   Use it whenever no template matches what the user wants.
 - The database add-on is offered only where a server process exists (not for the static
   front ends).
@@ -79,7 +79,6 @@ A template is a folder containing a `template.conf` plus the project files:
 ├── template.conf       DESCRIPTION="..."  KIND=service|cli|library  DB_SERVICE=app
 ├── homenv.yaml         project: __PROJECT__, routes, check commands
 ├── compose.yaml  compose.dev.yaml  compose.prod.yaml
-├── env/dev.env  env/prod.env
 └── Dockerfile and source
 ```
 
@@ -96,7 +95,7 @@ homenv init --name existing-app        # 'adopt' is the same command
 ```
 
 `init` never overwrites a file. It adds `homenv.yaml`, starter compose
-files (only if absent), env files, `AGENTS.md`, `CLAUDE.md`, and ignore entries. Afterwards:
+files (only if absent), `.env.example`, `AGENTS.md`, `CLAUDE.md`, and ignore entries. Afterwards:
 
 1. Describe each service in `compose.yaml` (see `compose.md`).
 2. Put dev-only settings in `compose.dev.yaml` (source bind mounts, `target: dev`) and prod-only
@@ -109,7 +108,8 @@ files (only if absent), env files, `AGENTS.md`, `CLAUDE.md`, and ignore entries.
 
 ```
 myapp/
-├── homenv.yaml           tracked: project, routes, routing, memory, check commands
+├── homenv.yaml           tracked: project, routes, config settings, memory, check commands
+├── .env, .env.<env>      ignored: variables for the app (.env.example is tracked)
 ├── .homenv/              ignored entirely, all generated
 │   ├── data/<env>/       databases, uploads, language caches
 │   ├── build/            source snapshot used for prod
@@ -117,9 +117,9 @@ myapp/
 ├── compose.yaml          services shared by all environments
 ├── compose.dev.yaml      dev overrides
 ├── compose.prod.yaml     prod overrides
-├── compose.db.yaml       optional database service
-└── env/dev.env, prod.env tracked settings; *.local.env is ignored and holds secrets
+└── compose.d/            services added with 'homenv add', one file each
 ```
 
-A new environment is just a new pair: `compose.staging.yaml` plus `env/staging.env`, then
+A new environment is a new file, `compose.staging.yaml` (plus a `staging:` section under `config:` in
+`homenv.yaml` if it needs its own settings), then
 `homenv up staging`.

@@ -1,0 +1,74 @@
+---
+title: Developing homenv
+parent: Guides
+nav_order: 14
+---
+
+# Developing homenv
+
+Notes for working on homenv itself.
+
+## Layout of the repository
+
+| Path | What it holds |
+|---|---|
+| `bin/homenv` | The whole command: one bash script, written for bash 3.2 and later |
+| `templates/` | Project templates. `_common/` is copied into every new project |
+| `addons/services/` | The services offered by [`homenv add`](../commands/add.md) |
+| `addons/adopt/` | The starter files for [`homenv init`](../commands/init.md) |
+| `proxy/` | The shared proxy's compose files |
+| `schema/` | Editor schema for `homenv.yaml` |
+| `skills/homenv/` | The agent skill |
+| `docs/` | This site |
+| `test/run.sh` | The tests |
+
+## Tests
+
+```bash
+test/run.sh
+```
+
+runs the fast tests: settings parsing, every template, every add-on, completion. No container
+is started and it takes about a minute.
+
+```bash
+test/run.sh --docker
+```
+
+also validates every template and add-on with Docker Compose, then builds and runs a real
+project: dev, prod, variables, an add-on, database backup and copy, destroy. It needs a running
+Docker and takes a few minutes.
+
+Name one or more groups to run only those: `basics`, `yaml`, `templates`, `addons`, `env`,
+`completion`, `compose`, `docker`.
+
+The tests use a throwaway folder and their own homenv settings, so your projects and your
+machine-wide settings are not touched. The Docker tests do start and stop the shared proxy.
+
+The same suite runs on GitHub for every push: the full run on Linux, the fast one on macOS.
+
+## Adding an add-on
+
+Create `addons/services/<name>/` with:
+
+| File | Content |
+|---|---|
+| `addon.conf` | `DESCRIPTION`, `KIND`, and optionally `ROUTE` (the port of its web page), `GIVES` (variables a connected service receives), `SETTINGS` (variables that tune it), `NEEDS_TARGET="yes"` |
+| `service.yaml` | The service, indented as it sits under `services:`. Use `__NAME__` for its name |
+| `connect.yaml` | Optional. What a connected service gets: its `environment:` and `depends_on:` |
+
+Give it a `mem_limit`, keep data under `${HOMENV_DATA}/__NAME__`, and give every setting a
+default so it works as added. `test/run.sh addons compose` checks it.
+
+## Releasing
+
+1. Set `HOMENV_VERSION` in `bin/homenv` and `version` in `.claude-plugin/plugin.json`.
+2. Add a section to `CHANGELOG.md`.
+3. Run `test/run.sh --docker`.
+4. Commit, then tag: `git tag v0.6.0`.
+
+[`homenv update`](../commands/update.md) on other machines picks up whatever is on `main`.
+
+---
+
+[← Troubleshooting](troubleshooting.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Home →](../index.md)

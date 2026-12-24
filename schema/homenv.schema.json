@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://github.com/factman/homenv/schema/homenv.schema.json",
   "title": "homenv project settings",
-  "description": "Settings for one homenv project. This file is tracked in git: never put secrets here, they go in env/<env>.local.env.",
+  "description": "Settings for one homenv project. This file is tracked in git and holds settings only: no secrets and no variables for your app, which go in .env files.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -47,6 +47,47 @@
       "pattern": "^[a-z0-9][a-z0-9_-]*$",
       "examples": [
         "web"
+      ]
+    },
+    "config": {
+      "description": "Settings for the environments, such as memory sizes, CPU counts and commands. Compose files use them as ${NAME}. They are not passed into the containers. 'default' applies to every environment; a section named after an environment (dev, prod, ...) wins for that one. Variables for your app do not go here: put them in .env files.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9]*$"
+      },
+      "properties": {
+        "default": {
+          "$ref": "#/definitions/vars",
+          "description": "Settings for every environment."
+        },
+        "dev": {
+          "$ref": "#/definitions/vars",
+          "description": "Settings for the dev environment."
+        },
+        "prod": {
+          "$ref": "#/definitions/vars",
+          "description": "Settings for the local prod environment."
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/vars"
+      },
+      "examples": [
+        {
+          "default": {
+            "APP_CPUS": 1
+          },
+          "dev": {
+            "APP_MEM": "768m",
+            "APP_CPUS": 2
+          },
+          "prod": {
+            "APP_MEM": "256m"
+          }
+        }
       ]
     },
     "routing": {
@@ -105,9 +146,28 @@
       "default": false
     },
     "inject_env": {
-      "description": "Pass every variable from the env files (env/<env>.env, env/<env>.local.env, .env, .env.local and friends) into each service's container, so apps need no dotenv loader. Set false to use them only for ${VAR} substitution in compose files.",
+      "description": "Pass the variables from the .env files into every service's container, so apps need no dotenv loader. Set false to keep them usable only as ${VAR} in compose files.",
       "type": "boolean",
       "default": true
+    },
+    "env_files": {
+      "description": "Read the project's dotenv files: .env, .env.<env>, .env.local and .env.<env>.local. Set false to ignore them.",
+      "type": "boolean",
+      "default": true
+    },
+    "branches": {
+      "description": "Which git branch each environment is built from, as environment: branch. An environment not listed runs the working tree with live reload.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9]*$" },
+      "additionalProperties": { "type": "string" }
+    },
+    "registry": {
+      "description": "Where 'homenv deploy --push' sends images, for example docker.io/yourname or ghcr.io/yourname.",
+      "type": "string"
+    },
+    "publish_via": {
+      "description": "The tunnel 'homenv publish' uses by default.",
+      "enum": ["cloudflare", "ngrok"]
     },
     "prod_branch": {
       "description": "Git branch the prod environment is built from.",
@@ -134,6 +194,26 @@
         "examples": [
           "homenv run app npm test",
           "homenv build prod --working-tree"
+        ]
+      }
+    }
+  },
+  "definitions": {
+    "vars": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "NAME: value pairs. A value in single quotes is taken literally; any other value may refer to ${OTHER_SETTINGS}, including HOMENV_URL_<SERVICE>.",
+      "propertyNames": {
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean",
+          "null"
         ]
       }
     }

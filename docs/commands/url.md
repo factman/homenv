@@ -1,7 +1,7 @@
 ---
 title: homenv url
 parent: Commands
-nav_order: 14
+nav_order: 17
 ---
 
 # homenv url
@@ -40,10 +40,23 @@ Open the dev app in a browser (macOS):
 open "$(homenv url dev | head -1 | cut -f2)"
 ```
 
+## How it works
+
+It reads `homenv.yaml` and the machine-wide settings, and never asks Docker.
+
+- The domain name is `<project>-<env>.<domain>` for the main service and
+  `<service>.<project>-<env>.<domain>` for the others. The scheme is `https` when HTTPS is on. A
+  port is added when the proxy is not on the standard one.
+- The localhost port is read from `.homenv/run/<name>.ports`, the file
+  [`homenv up`](up.md) writes when it assigns ports. If the service is not in that file yet, the
+  port from the route is shown.
+
+So before the first `up` the localhost address is the preferred one, and `up` may still move it.
+
 ## Notes
 
 Ports can shift when another environment holds them, so read addresses from here rather than assuming them.
 
 ---
 
-[← homenv status](status.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv env →](env.md)
+[← homenv status](status.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv open →](open.md)

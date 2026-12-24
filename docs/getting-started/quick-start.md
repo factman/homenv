@@ -82,6 +82,17 @@ Stopped environments use no memory. Your data stays in `.homenv/data/`.
 - [homenv.yaml](../configuration/homenv-yaml.md): the one settings file.
 - [Commands](../commands/index.md): every command and flag.
 
+## Handy next steps
+
+| To | Run |
+|---|---|
+| Start and open the browser in one go | `homenv up --open` |
+| Add a database, cache or mail catcher | [`homenv add`](../commands/add.md) |
+| Show your work to someone, or receive webhooks | [`homenv publish`](../commands/publish.md) |
+| Add a staging environment | [`homenv env add staging`](../commands/env.md) |
+| Build images to run on a server | [`homenv deploy`](../commands/deploy.md) |
+| Stop everything on the machine | `homenv stop --global` |
+
 ---
 
 [← Install](install.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Concepts →](concepts.md)

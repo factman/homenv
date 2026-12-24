@@ -1,7 +1,7 @@
 ---
 title: homenv help
 parent: Commands
-nav_order: 24
+nav_order: 32
 ---
 
 # homenv help

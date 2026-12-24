@@ -1,7 +1,7 @@
 ---
 title: homenv migrate
 parent: Commands
-nav_order: 23
+nav_order: 31
 ---
 
 # homenv migrate
@@ -27,6 +27,19 @@ then delete the two old files and replace the `.homenv` lines in `.gitignore` wi
 ```bash
 homenv migrate
 ```
+
+## How it works
+
+1. It looks for `.homenv/config` in the current folder and above. It stops if there is none, or
+   if that folder already has a `homenv.yaml`.
+2. It writes `homenv.yaml` from the old `KEY=VALUE` file: `PROJECT` becomes `project`, each entry
+   of `ROUTES` becomes an item under `routes`, and `DOMAIN` becomes `domain` when it was set.
+   `PROD_BRANCH` becomes `branches: prod: <branch>`, unless it was `main`, which is the default.
+3. Every line of `.homenv/check.sh` that is not blank or a comment becomes one item under
+   `check`.
+4. It copies the settings schema to `.homenv/homenv.schema.json`.
+
+The old files are left as they are. Nothing in Docker changes.
 
 ---
 

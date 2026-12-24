@@ -1,0 +1,11 @@
+  __NAME__:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - ${HOMENV_DATA}/__NAME__:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: ${REDIS_MEM:-128m}

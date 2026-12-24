@@ -1,8 +1,10 @@
 # homenv: everything it generates (data, builds, run files) stays in .homenv/
 .homenv/
-env/*.local.env
-.env.local
-.env.*.local
+# variables for your app: kept out of git, because they tend to hold secrets.
+# Commit .env.example to show which ones are needed.
+.env
+.env.*
+!.env.example
 
 node_modules/
 .next/

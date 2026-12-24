@@ -1,0 +1,11 @@
+  __NAME__:
+    image: owasp/modsecurity-crs:nginx-alpine
+    # Requests to this service's address are filtered, then passed to __TARGET__.
+    # The plain address of __TARGET__ stays unfiltered, so you can compare the two.
+    environment:
+      BACKEND: http://__TARGET__:__TARGET_PORT__
+      PORT: "8080"
+      BLOCKING_PARANOIA: ${WAF_PARANOIA:-1}   # 1 (fewest false alarms) to 4 (strictest)
+    depends_on:
+      - __TARGET__
+    mem_limit: ${WAF_MEM:-256m}

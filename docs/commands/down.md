@@ -1,7 +1,7 @@
 ---
 title: homenv down
 parent: Commands
-nav_order: 11
+nav_order: 14
 ---
 
 # homenv down
@@ -12,6 +12,7 @@ Stop an environment and remove its containers.
 
 ```text
 homenv down [ENV] [--all]
+homenv down --global
 ```
 
 ## Description
@@ -24,6 +25,7 @@ Stops and removes the containers and the private network. Data under `.homenv/da
 |---|---|
 | `ENV` | Environment name. Defaults to `dev` |
 | `--all` | Run in every homenv project at or below the current folder (useful in monorepos) |
+| `--global` | Remove the containers of every homenv environment on this machine, whatever folder you are in. Also stops the shared proxy and any running [`homenv publish`](publish.md) |
 
 ## Examples
 
@@ -38,6 +40,23 @@ Everything in a monorepo:
 ```bash
 homenv down dev --all
 ```
+
+## How it works
+
+1. It reads `homenv.yaml` only to work out the Compose project name: `<project>-<env>`, plus a
+   suffix in a linked git worktree.
+2. It runs `docker compose -p <name> down --remove-orphans`. The environment is addressed by
+   name and no compose file is read, so this works even if the files changed since `up`.
+
+The files in `.homenv/run/` stay, including `<name>.ports`, so the next
+[`homenv up`](up.md) tries the same localhost ports again.
+
+`--all` finds every `homenv.yaml` up to six folders below the current one (skipping
+`node_modules`, `.git` and `.homenv`) and runs the command in each.
+
+`--global` does not read any project. It asks Docker for every container with a
+`homenv.project` label, runs `docker compose -p <name> down --remove-orphans` for each Compose
+project found, removes containers labelled `homenv.publish`, and stops the proxy.
 
 ## See also
 

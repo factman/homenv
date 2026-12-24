@@ -1,0 +1,17 @@
+  __NAME__:
+    image: mysql:8.4
+    # The macOS filesystem is case-insensitive, so table names are stored in lowercase.
+    command: ["--lower-case-table-names=1"]
+    environment:
+      MYSQL_USER: ${MYSQL_USER:-app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-localdev}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-app}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD:-localdev}
+    volumes:
+      - ${HOMENV_DATA}/__NAME__:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: ${MYSQL_MEM:-640m}

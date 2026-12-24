@@ -65,6 +65,27 @@ Move the proxy off port 80:
 homenv setup --http-port 8080 --yes
 ```
 
+## How it works
+
+1. It reads the current values from `~/.config/homenv/config`, or the built-in defaults when the
+   file does not exist.
+2. For each setting it takes the flag if given, else asks (on a terminal, without `--yes`), else
+   keeps the current value. With routing set to `ports`, the domain, port and HTTPS questions
+   are skipped.
+3. It checks the values: the domain's characters, numeric ports, memory sizes such as `512m` or
+   `2g`. It warns about a `.local` domain, and about `.dev` without HTTPS.
+4. With HTTPS on and routing other than `ports`, it looks for `mkcert` on `PATH`, then in
+   `~/.config/homenv/bin`. If neither exists, it downloads the pinned mkcert release from GitHub with `curl` and compares its
+   SHA-256 checksum with the one built into homenv. A file that does not match is deleted.
+5. If mkcert has no certificate authority yet, it offers to run `mkcert -install` when on a
+   terminal, and otherwise prints the command for you to run. That is the step that changes
+   your system trust settings.
+6. It writes the file as plain `KEY=VALUE` lines: `ROUTING`, `DOMAIN`, `HTTP_PORT`, `HTTPS`,
+   `HTTPS_PORT`, `DEFAULT_MEMORY` and `PROJECT_MEMORY`.
+
+It does not touch Docker. The proxy picks up a changed port or HTTPS setting on the next
+`homenv up` or [`homenv proxy up`](proxy.md).
+
 ## Notes
 
 Running environments pick up changed settings on their next `homenv up`.

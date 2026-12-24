@@ -21,9 +21,11 @@ The templates read each service's limit from the env file, so dev and prod can d
 mem_limit: ${APP_MEM:-512m}
 ```
 
-```text
-# env/dev.env
-APP_MEM=768m
+```yaml
+# homenv.yaml
+config:
+  dev:
+    APP_MEM: 768m
 ```
 
 ## The budget
@@ -40,7 +42,7 @@ homenv list
 
 ## When a service is killed
 
-Exit code 137 means it hit its limit. Raise the value in `env/<env>.env`.
+Exit code 137 means it hit its limit. Raise the value under `config:` in `homenv.yaml`.
 
 ## Docker Desktop on macOS
 

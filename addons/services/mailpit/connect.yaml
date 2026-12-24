@@ -1,0 +1,7 @@
+    environment:
+      SMTP_HOST: __NAME__
+      SMTP_PORT: "1025"
+      SMTP_URL: smtp://__NAME__:1025
+    depends_on:
+      __NAME__:
+        condition: service_started

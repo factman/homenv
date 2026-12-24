@@ -1,7 +1,7 @@
 ---
 title: Troubleshooting
 parent: Guides
-nav_order: 12
+nav_order: 13
 ---
 
 # Troubleshooting
@@ -22,7 +22,9 @@ homenv doctor
 | Browser shows `Bad Gateway` | The container is up but the app is not listening yet, or it listens on `127.0.0.1` instead of `0.0.0.0` |
 | The port is not the one expected | Another environment or program held it. Read `homenv url`; pin one with the third part of a route |
 | Dev server says the host is not allowed | Allow `.localhost` in the dev server config. See [Routing](routing.md) |
-| Service exits with code 137 | It hit its memory limit. Raise it in `env/<env>.env` |
+| Service exits with code 137 | It hit its memory limit. Raise it under `config:` in `homenv.yaml` |
+| `no answer yet from: app` after `homenv up` | The app is still starting (a first start installs dependencies) or it crashed. Read `homenv logs dev app`. Raise the wait with `--timeout 600` |
+| A variable is missing in the container | Run [`homenv env`](../commands/env.md) to see which sources are read. Variables come from `.env` files; a `config:` setting is not passed into containers |
 | `over the project budget` | Lower service limits or raise `memory` in `homenv.yaml` |
 | `uses a named volume` | Bind-mount under `${HOMENV_DATA}`, or set `named_volumes: true` |
 | `'prod' is built from 'main', which does not exist` | Commit and create the branch, or use `--working-tree` |
@@ -32,4 +34,4 @@ homenv doctor
 
 ---
 
-[← Coding agents](coding-agents.md) &nbsp;·&nbsp; [Home](../index.md)
+[← Coding agents](coding-agents.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Developing homenv →](developing.md)

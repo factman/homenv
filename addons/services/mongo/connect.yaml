@@ -1,0 +1,5 @@
+    environment:
+      MONGODB_URL: mongodb://${MONGO_USER:-app}:${MONGO_PASSWORD:-localdev}@__NAME__:27017/${MONGO_DATABASE:-app}?authSource=admin
+    depends_on:
+      __NAME__:
+        condition: service_healthy

@@ -7,7 +7,7 @@ nav_order: 1
 # homenv.yaml
 
 The project's settings file. It sits at the project root and is tracked in git, so **it holds
-no secrets**: those go in `env/<env>.local.env`. [`homenv validate`](../commands/validate.md)
+no secrets** and no variables for your app: those go in `.env` files. [`homenv validate`](../commands/validate.md)
 refuses keys that look like secrets.
 
 ## Example
@@ -27,8 +27,20 @@ domain: localhost
 memory: 4g
 default_memory: 1g
 named_volumes: false
-inject_env: true
-prod_branch: main
+config:
+  default:
+    APP_CPUS: 1
+  dev:
+    APP_MEM: 768m
+    APP_CPUS: 2
+  prod:
+    APP_MEM: 256m
+
+branches:
+  prod: main
+  staging: staging
+
+registry: docker.io/yourname
 
 check:
   - homenv run api npm test
@@ -50,17 +62,21 @@ Only `project` is required.
 | `memory` | size | machine setting | Budget for the sum of one environment's service limits. `0` for none |
 | `default_memory` | size | machine setting | Limit for a service with no `mem_limit` |
 | `named_volumes` | true/false | `false` | Allow Docker named volumes. See [Data and volumes](../guides/data-and-volumes.md) |
-| `inject_env` | true/false | `true` | Pass the env files into every container. See [Environment variables](environment-variables.md) |
-| `prod_branch` | text | `main` | Branch that `prod` is built from |
-| `snapshot_envs` | text | `prod` | Environments built from the committed branch, separated by spaces |
+| `config` | sections | none | Settings for the environments (memory, CPUs, commands), in a `default` section and one per environment. Compose files use them as `${NAME}`; they are not passed into containers. See [Settings and variables](environment-variables.md) |
+| `inject_env` | true/false | `true` | Pass the variables from the `.env` files into every container |
+| `env_files` | true/false | `true` | Read the project's `.env` files |
+| `branches` | map | `prod: main` | Which git branch each environment is built from, as `environment: branch`. An environment not listed runs the working tree. See [Branches and environments](../guides/branching.md) |
+| `registry` | text | none | Where [`homenv deploy --push`](../commands/deploy.md) sends images, such as `docker.io/yourname` |
+| `publish_via` | `cloudflare`, `ngrok` | `cloudflare` | The tunnel [`homenv publish`](../commands/publish.md) uses |
 | `check` | list | none | Commands for [`homenv check`](../commands/check.md), run in order |
 
-Sizes are written like `512m` or `2g`.
+Sizes are written like `512m` or `2g`. Files written before 0.6 may use `prod_branch` and
+`snapshot_envs` instead of `branches`; they still work.
 
 ## Format
 
-The file is a small subset of YAML: top-level `key: value` pairs and simple lists. There is no
-nesting. Quote a list item that contains a colon followed by a space.
+The file is a small subset of YAML: top-level `key: value` pairs, simple lists, the `branches:`
+map (one level) and the `config:` section (two levels). Nothing else is nested. Quote a list item that contains a colon followed by a space.
 
 ## Editor help
 
@@ -76,4 +92,4 @@ A key left out of `homenv.yaml` takes the machine-wide value from
 
 ---
 
-[← Configuration](index.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Environment variables →](environment-variables.md)
+[← Configuration](index.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Settings and variables →](environment-variables.md)

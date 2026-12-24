@@ -1,6 +1,6 @@
 # Editing compose files
 
-homenv runs: `compose.yaml` + `compose.<env>.yaml` + `compose.db.yaml` (if present) + a generated
+homenv runs: `compose.yaml` + `compose.<env>.yaml` + every file in `compose.d/` + a generated
 override that adds labels, default memory limits, published ports and proxy routing. Do not
 write Traefik labels, `ports:` or proxy networks yourself.
 
@@ -19,13 +19,38 @@ write Traefik labels, `ports:` or proxy networks yourself.
 | `HOMENV_PORT_<SVC>` | `3000` | Its localhost port |
 | `HOMENV_CAROOT` | mkcert's folder, empty when HTTPS is off | Mount `rootCA.pem` from it if a container must trust homenv certificates |
 
-Env files are loaded in this order, later ones winning: `.env`, `env/<env>.env`, `.env.<env>`,
-`.env.local`, `.env.<env>.local`, `env/<env>.local.env`. Their variables are available for
-`${VAR}` substitution in compose files **and are passed into every service's container**, along
-with `HOMENV_ENV`, `HOMENV_PROJECT` and each `HOMENV_URL_<SVC>`. A value under `environment:`
-wins. `inject_env: false` in `homenv.yaml` turns the passing off. Run `homenv env` to see what
-loads. Variables that a front-end build bakes in (`VITE_*`, `NEXT_PUBLIC_*`) must be passed as
-build arguments for prod images.
+Settings and variables are separate:
+
+- **Settings** are `config.default` then `config.<env>` in `homenv.yaml`: memory, CPUs, commands.
+  Use them in compose files as `${APP_MEM}`. They are not passed into containers; to give one to
+  the app, map it under `environment:`.
+- **Variables** come from dotenv files in the project folder, later ones winning: `.env`,
+  `.env.<env>`, `.env.local`, `.env.<env>.local`. They are available for `${VAR}` substitution in
+  compose files **and are passed into every service's container**, along with `HOMENV_ENV`,
+  `HOMENV_PROJECT` and each `HOMENV_URL_<SVC>`. They are git-ignored and may hold secrets.
+
+A value under `environment:` wins. `inject_env: false` in `homenv.yaml` turns the passing off.
+Run `homenv env` to see both. Variables that a front-end build bakes in (`VITE_*`,
+`NEXT_PUBLIC_*`) must be passed as build arguments for prod images.
+
+## Adding a ready-made service
+
+Prefer `homenv add` over writing a common service by hand:
+
+```bash
+homenv add                      # list: postgres mysql mariadb mongo redis valkey memcached storage
+                                #       mailpit rabbitmq nats meilisearch adminer waf
+homenv add postgres --to api    # writes compose.d/postgres.yaml, gives 'api' DATABASE_URL
+homenv add mailpit              # also adds its web page to routes
+homenv add waf --to web         # firewall in front of 'web'
+homenv remove mailpit
+```
+
+`--to` names the service(s) that receive the connection variable and wait for the new service;
+without it the main service is used. Each add-on works with built-in local credentials
+(`app` / `localdev`); override them in `.env.local` (for example `POSTGRES_PASSWORD=...`), and sizes such as
+`POSTGRES_MEM` under `config:` in `homenv.yaml`. Data is in `.homenv/data/<env>/<name>/`. After adding, run
+`homenv validate`, then `homenv up dev`.
 
 ## Adding a service
 
@@ -48,21 +73,23 @@ services:
     cpus: 0.5
 ```
 
-Then: add dev/prod differences to the override files, add `WORKER_MEM` to the env files if it
+Then: add dev/prod differences to the override files, add `WORKER_MEM` under `config:` in `homenv.yaml` if it
 should be tunable, add a `routes` entry in `homenv.yaml` only if a browser must reach it, run `homenv validate`.
 
 ## Common local stand-ins for cloud services
 
 | Need | Image | Data mount | Route |
 |---|---|---|---|
-| Postgres | `postgres:17-alpine` | `${HOMENV_DATA}/db:/var/lib/postgresql/data` | none |
-| MySQL | `mysql:8.4` with `--lower-case-table-names=1` | `${HOMENV_DATA}/db:/var/lib/mysql` | none |
-| Redis-compatible | `valkey/valkey:8-alpine` | `${HOMENV_DATA}/cache:/data` | none |
-| Email catcher | `axllent/mailpit` | none needed | `mail:8025` |
-| S3-compatible storage | `minio/minio` (`server /data`) | `${HOMENV_DATA}/storage:/data` | `storage:9000` |
+| Postgres | `postgres:17-alpine` | `${HOMENV_DATA}/postgres:/var/lib/postgresql/data` | none |
+| MySQL | `mysql:8.4` with `--lower-case-table-names=1` | `${HOMENV_DATA}/mysql:/var/lib/mysql` | none |
+| Redis-compatible | `valkey/valkey:8-alpine` | `${HOMENV_DATA}/valkey:/data` | none |
+| Email catcher | `axllent/mailpit` | `${HOMENV_DATA}/mailpit:/data` | `mailpit:8025` |
+| S3-compatible storage | `versity/versitygw` | `${HOMENV_DATA}/storage:/data` | none |
+
+All of these exist as add-ons (`homenv add NAME`); the table is for writing a variant by hand.
 
 Give databases a `healthcheck` and make dependants wait with
-`depends_on: { db: { condition: service_healthy } }`.
+`depends_on: { postgres: { condition: service_healthy } }`.
 
 ## Dev versus prod
 

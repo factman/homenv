@@ -5,7 +5,11 @@
 | Environment | Runs | Source |
 |---|---|---|
 | `dev` | live-reloading containers | the working tree, whatever branch is checked out |
-| `prod` | self-contained images | the last commit on `main` (`prod_branch` in `homenv.yaml`) |
+| `prod` | self-contained images | the last commit on `main` |
+| added ones (`staging`, ...) | what their compose file builds | the last commit on their own branch |
+
+The mapping is the `branches:` section of `homenv.yaml` (`prod: main`). An environment that is
+not listed there, like `dev`, runs the working tree.
 
 Both run at the same time with separate containers, hostnames and data
 (`.homenv/data/dev`, `.homenv/data/prod`).
@@ -17,12 +21,33 @@ from that copy. Consequences:
 
 - Uncommitted changes and other branches never leak into prod.
 - You do not switch branches to run prod.
-- Compose and env files are also taken from `main`. A change to them reaches prod only after it
+- Compose files and `homenv.yaml` are also taken from `main`. A change to them reaches prod only after it
   is merged.
-- Secrets in `env/prod.local.env` are read from the working folder (they are not in git).
+- The `.env` files are read from the working folder (they are not in git).
 
 Variants: `homenv up prod --from release-1.2` builds another ref; `homenv up prod --working-tree`
 builds from the files on disk (useful to try a prod build before committing).
+
+## More environments
+
+`homenv env add staging` writes `compose.staging.yaml` (copied from prod, or from `--like ENV`),
+a `staging:` section under `config:`, `staging: staging` under `branches:`, and creates the git
+branch if missing. `--branch B` picks another branch; `--live` makes it run the working tree.
+It gets its own address (`myapp-staging.localhost`), ports, data and `.env.staging`.
+
+Because it is built from the branch, `homenv up staging` fails until `compose.staging.yaml` and
+`homenv.yaml` are committed and merged into that branch. Do that, or use `--working-tree`.
+`homenv env list` shows all of them; `homenv env remove NAME --yes` removes one (data is kept).
+Never edit the `branches:` or `config:` sections by hand to add an environment: use the command.
+
+## Building images for a server
+
+`homenv deploy [ENV]` (prod by default) builds self-contained images, `<project>:<tag>` or
+`<project>-<service>:<tag>`, and writes `.homenv/deploy/<env>/` (`compose.yaml`, `.env`,
+`README.txt`). It builds from the environment's branch; add `--working-tree` for current files.
+`--platform linux/amd64` for ordinary servers, `--save` for an `images.tar.gz`. Pushing
+(`--registry R --push`) uploads to a registry: ask the user first, and never run `docker login`.
+Values from `.env` files are not copied into the bundle.
 
 ## Promotion flow
 

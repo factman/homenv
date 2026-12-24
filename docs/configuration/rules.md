@@ -16,7 +16,8 @@ homenv keeps projects isolated and tidy by enforcing a few rules.
 | No named volumes, unless `named_volumes: true` | Deleting the project folder should delete its data | Bind-mount under `${HOMENV_DATA}` |
 | Routes name real services, as `service:port` | A typo would silently route nothing | Correct `routes` in `homenv.yaml` |
 | `main` is one of the routes | The bare name must point somewhere | Correct `main` |
-| No secrets in `homenv.yaml` | The file is tracked in git | Move them to `env/<env>.local.env` |
+| No secrets in `homenv.yaml` | The file is tracked in git and holds settings only | Move them to `.env.local` |
+| No `env:` section in `homenv.yaml` | Settings go under `config:`; variables for the app go in `.env` files | Rename the section, or move the variables |
 
 Warnings, which do not stop anything:
 

@@ -11,7 +11,8 @@ Create a new project from a template.
 ## Synopsis
 
 ```text
-homenv new [NAME] [PATH] [--template TEMPLATE] [--db none|postgres|mysql] [--yes]
+homenv new [NAME] [PATH] [--template TEMPLATE] [--db postgres|mysql|mariadb|mongo]
+           [--with ADDON[,ADDON]] [--yes]
 ```
 
 ## Description
@@ -31,7 +32,8 @@ the rest take their defaults.
 | `NAME` | Project name: lowercase letters, digits and dashes, starting with a letter |
 | `PATH` | Folder to create. Default `./NAME`. Must not exist or must be empty |
 | `--template, -t TEMPLATE` | Template to use. Default `blank`. List them with [`homenv templates`](templates.md) |
-| `--db KIND` | Add a database service: `none` (default), `postgres` or `mysql`. Only for templates with a server process |
+| `--db KIND` | Add a database service: `postgres`, `mysql`, `mariadb` or `mongo`. Only for templates with a server process |
+| `--with ADDONS` | Add other services from [`homenv add`](add.md), comma-separated: `--with redis,mailpit` |
 | `--yes, -y` | Do not ask; use defaults for anything not given |
 
 ## Examples
@@ -53,6 +55,23 @@ A Fastify API with Postgres, in a chosen folder:
 ```bash
 homenv new api ~/code/api --template fastify --db postgres
 ```
+
+## How it works
+
+1. It finds the template folder: `~/.config/homenv/templates/<template>` first, then
+   `templates/<template>` in the homenv install. A template is a folder with a `template.conf`.
+2. It creates the project folder and copies the template into it, without `template.conf`. Then
+   it copies the shared files from `templates/_common` (such as `AGENTS.md` and `.gitignore`)
+   where the template has no file of its own.
+3. It replaces the placeholder `__PROJECT__` with the project name in every file.
+4. For `--db` and each `--with` name it does what [`homenv add`](add.md) does: it writes
+   `compose.d/<addon>.yaml`, connected to the service that `template.conf` names in `DB_SERVICE`.
+5. It copies the settings schema to `.homenv/homenv.schema.json`.
+6. Outside a git repository it runs `git init -b main`, commits everything, runs
+   `git checkout -b dev`, and writes `.git/hooks/pre-push`, which runs `homenv check`. If the
+   commit fails (for example, git has no user name yet), it warns and carries on.
+
+No Docker command runs. The first [`homenv up`](up.md) builds the images.
 
 ## See also
 

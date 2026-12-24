@@ -6,11 +6,13 @@ Self-contained local dev environments on Docker Compose. Build, test and run who
 (frontend, API, database, storage) on your own machine, and push to the cloud only when you
 choose to.
 
-- **One environment per project, per branch.** `dev` and a local `prod` run side by side.
+- **One environment per project, per branch.** `dev` and a local `prod` run side by side, and `homenv env add staging` adds more.
 - **Isolated.** Each project has its own containers, private network, addresses and memory caps.
 - **Nothing hidden.** All data lives in the project's `.homenv/` folder. Delete the folder and it is gone.
 - **Ports, names, or both.** `http://localhost:3000` as usual, and `http://myapp-dev.localhost` on top.
-- **Env files handled.** Variables from your env files are loaded into the containers. No dotenv package.
+- **Settings and variables kept apart.** Memory and CPU limits per environment live in `homenv.yaml`. Your `.env` files reach the containers with no dotenv package.
+- **Services on tap.** `homenv add postgres` (or redis, storage, mailpit, ...) adds a working service in one command.
+- **Out when you want.** `homenv publish` gives a temporary public link; `homenv deploy` builds images that run on any Docker host.
 - **One settings file.** `homenv.yaml` at the project root, safe to commit.
 - **Agent-ready.** Ships a skill so coding agents can scaffold and operate environments.
 
@@ -27,14 +29,15 @@ Docker with the Compose plugin (Docker Desktop on macOS), git, bash and curl. No
 ## Install
 
 ```bash
-git clone <this-repo> ~/.homenv
+git clone https://github.com/factman/homenv ~/.homenv
 ```
-
-Add to `~/.zshrc`:
 
 ```bash
-export PATH="$HOME/.homenv/bin:$PATH"
+~/.homenv/install.sh
 ```
+
+The installer puts homenv on your PATH. Update later with `homenv update`, and turn on tab
+completion with `eval "$(homenv completion zsh)"` in your shell profile.
 
 Then:
 
@@ -81,7 +84,7 @@ Dockerfile targets.
 - **`blank`** is the compose files plus a general Node.js container and no imposed structure.
   It idles until a `package.json` exists, so you can scaffold anything inside it:
   `homenv run app npm create vite@latest .`, then `homenv restart dev`.
-- **Service templates** accept `--db postgres|mysql` where a server process exists.
+- **Service templates** accept `--db postgres|mysql|mariadb|mongo` and `--with redis,mailpit,...` where a server process exists.
 - **CLI templates** give you a toolchain container in dev and the release binary in prod.
 - **Library templates** have a dev environment only.
 
@@ -91,7 +94,7 @@ Your own templates go in `~/.config/homenv/templates/<name>/` and need a `templa
 ## Settings: `homenv.yaml`
 
 Everything you are likely to change sits in one file at the project root. It is tracked in git,
-so it holds no secrets: those go in `env/<env>.local.env`, which is git-ignored.
+so it holds no secrets and no app variables: those go in `.env` files, which are git-ignored.
 `homenv validate` refuses keys that look like secrets.
 
 ```yaml
@@ -108,7 +111,9 @@ domain: localhost
 memory: 4g             # budget for the sum of the service limits
 default_memory: 1g     # limit for a service that sets no mem_limit
 named_volumes: false
-prod_branch: main
+
+branches:              # which git branch each environment is built from
+  prod: main           # (dev is not listed: it runs your working tree)
 
 check:                 # what `homenv check` and the pre-push hook run
   - homenv run api node --test
@@ -184,22 +189,49 @@ addresses need the authority passed in (`HOMENV_CAROOT`). `homenv setup --no-htt
 
 Avoid `.local` (clashes with macOS network discovery). `.dev` works only with HTTPS on, because browsers force it.
 
-## Environment variables
+## Settings and variables
 
-homenv passes your env files into every container, so apps read their environment directly and
-need no dotenv loader. Later files win:
+**Settings** say how an environment is built and sized. They live in `homenv.yaml`, in a
+`config:` section with one part per environment, and compose files use them as `${NAME}`. They
+are not passed into the containers.
 
-`.env` → `env/<env>.env` → `.env.<env>` → `.env.local` → `.env.<env>.local` → `env/<env>.local.env`
+```yaml
+config:
+  default:            # every environment
+    APP_CPUS: 1
+  dev:
+    APP_MEM: 768m
+    APP_CPUS: 2
+  prod:
+    APP_MEM: 256m
+```
 
-Keep settings in `env/<env>.env` (tracked) and secrets in `env/<env>.local.env` (git-ignored).
-The same variables work as `${VAR}` in compose files, and a value under `environment:` in a
-compose file wins. `homenv env` shows which files load. Set `inject_env: false` in
-`homenv.yaml` to pass variables by hand instead.
+**Variables** are what your app reads at run time. They live in ordinary dotenv files at the
+project root, and homenv passes every one of them into every container, so apps need no dotenv
+loader. Later files win:
+
+`.env` → `.env.<env>` → `.env.local` → `.env.<env>.local`
+
+New projects git-ignore these files and ship a `.env.example`. The variables also work as
+`${VAR}` in compose files, and a value under `environment:` in a compose file wins.
+`homenv env` shows the settings and which files supply variables. `inject_env: false` stops the
+passing into containers, and `env_files: false` ignores the files.
+
+## Adding services
+
+```bash
+homenv add postgres
+```
+
+writes `compose.d/postgres.yaml`, gives your app a `DATABASE_URL` and keeps the data in
+`.homenv/data/<env>/postgres`. `homenv add` with no name lists what is on offer: PostgreSQL,
+MySQL, MariaDB, MongoDB, Redis, Valkey, Memcached, S3-compatible storage, Mailpit, RabbitMQ,
+NATS, Meilisearch, Adminer and a web application firewall. `homenv remove NAME` takes one out.
 
 ## Memory
 
 - Give a service its own cap with `mem_limit` in the compose file (the templates read it from
-  `env/<env>.env`, so dev and prod can differ).
+  the `config:` section of `homenv.yaml`, so dev and prod can differ).
 - A service without one gets `default_memory`.
 - The limits of one environment must add up to no more than `memory`, the project budget.
   `homenv validate` and `homenv up` refuse to go over it. Set `memory: 0` for no budget.
@@ -228,18 +260,25 @@ Run `homenv help` for the full list.
 |---|---|
 | `homenv setup` | Routing mode, domain, proxy ports, HTTPS, memory defaults |
 | `homenv templates` | List the project templates |
-| `homenv new [NAME] [PATH] [--template T] [--db ...]` | Create a project from a template |
+| `homenv new [NAME] [PATH] [--template T] [--db ...] [--with ...]` | Create a project from a template |
 | `homenv init [PATH]` | Add homenv to an existing project without overwriting anything |
-| `homenv up [ENV]` | Build and start (`dev` by default). `--all` starts every project below the current folder |
-| `homenv stop` / `down [ENV]` | Stop, or stop and remove containers. Data is kept |
-| `homenv status [--json]` / `url` | State and addresses |
-| `homenv env [ENV]` | Which env files load, and the variable names in them |
+| `homenv up [ENV] [--open]` | Build, start and wait until the app answers (`dev` by default). `--all` starts every project below the current folder |
+| `homenv stop` / `down [ENV]` | Stop, or stop and remove containers. Data is kept. `--global` acts on every environment on the machine |
+| `homenv status [--json]` / `url` / `open` | State and addresses; open the app in the browser |
+| `homenv publish [ENV] [SERVICE] [--via ngrok]` | A temporary public link, for demos and webhooks |
+| `homenv env [ENV]` | The settings, and which `.env` files supply variables |
+| `homenv env add NAME` / `list` / `remove NAME` | Add an environment such as `staging`, tied to a branch; list or remove them |
 | `homenv logs`, `run`, `exec`, `build` | Day-to-day work inside the environment |
+| `homenv add [NAME]` / `remove NAME` | Add or remove a ready-made service |
+| `homenv db dump` / `restore` / `copy` | Back up, restore or copy an environment's database |
+| `homenv deploy [ENV] [--registry R --push] [--save]` | Build an environment into images that run on any Docker host |
 | `homenv validate` | Check the compose files and `homenv.yaml` against the rules |
 | `homenv check` | Run the `check` commands from `homenv.yaml` |
 | `homenv destroy [--data]` | Remove a project's containers, images and build files |
 | `homenv list` | Every environment on the machine, with memory use against its limit |
+| `homenv prune [--cache]` | Clear orphaned environments and leftover image layers |
 | `homenv proxy up\|down\|status` | The shared proxy (domain names only) |
+| `homenv update` / `completion` | Update homenv; print the tab-completion script |
 | `homenv migrate` | Convert an old `.homenv/config` project to `homenv.yaml` |
 | `homenv skill install` | Link the agent skill into `~/.claude/skills` |
 
@@ -247,11 +286,12 @@ Run `homenv help` for the full list.
 
 ```
 myapp/
-├── homenv.yaml           tracked: name, routes, routing, memory, checks
+├── homenv.yaml           tracked: name, routes, config, memory, checks
 ├── compose.yaml          services shared by all environments
 ├── compose.dev.yaml      dev: source bind-mounted, live reload
 ├── compose.prod.yaml     prod: self-contained images
-├── env/dev.env, prod.env tracked settings (secrets go in env/*.local.env, ignored)
+├── compose.d/            services added with 'homenv add'
+├── .env, .env.dev, ...   git-ignored: variables for your app
 ├── .homenv/              git-ignored, all generated: data/ build/ run/
 └── src/, apps/, ...      yours
 ```
@@ -269,10 +309,38 @@ monorepos with several products (one file each) and multi-repo systems all work.
 
 ## Branches
 
-`dev` runs your working tree. `prod` is built from the last commit on `main`, exported to
-`.homenv/build/prod/src`, so you never switch branches to run it. In a git worktree the
-environment gets its own name, addresses and data. Details:
-[skills/homenv/references/branching.md](skills/homenv/references/branching.md).
+Each environment is tied to a git branch, or to your working tree:
+
+| Environment | Runs |
+|---|---|
+| `dev` | your working tree, live, whatever branch is checked out |
+| `prod` | the last commit on `main`, exported to `.homenv/build/prod/src` and built there |
+| one you add | the last commit on its own branch |
+
+So you never switch branches to run prod, and uncommitted work cannot leak into it. The mapping
+is the `branches:` section of `homenv.yaml`. `homenv up prod --working-tree` builds from current
+files, and `--from REF` from another ref.
+
+```bash
+homenv env add staging     # compose.staging.yaml, settings, the staging branch, myapp-staging.localhost
+homenv env list
+```
+
+## Publishing and deploying
+
+```bash
+homenv publish                      # temporary public link through a Cloudflare quick tunnel
+homenv publish dev api --via ngrok  # or through your ngrok account (fixed address with --domain)
+```
+
+```bash
+homenv deploy                                                  # build prod into an image
+homenv deploy prod --registry docker.io/yourname --tag 1.0 --push
+homenv deploy prod --save                                      # images in a file, no registry
+```
+
+`homenv deploy` also writes `.homenv/deploy/<env>/`: a plain `compose.yaml` and `.env` that run
+the images on any Docker host. Values from your `.env` files are never copied into it.
 
 ## Using it with coding agents
 
@@ -304,7 +372,7 @@ service, `homenv validate` reports rule breaks with the fix, and `homenv check` 
 "is this ready" command. Agents should read addresses from `homenv url` or
 `homenv status --json` rather than assume a port, because ports can shift.
 
-A typical exchange: you ask the agent to add a Redis cache. It edits `compose.yaml`, runs
+A typical exchange: you ask the agent to add a Redis cache. It runs `homenv add redis`, then
 `homenv validate`, runs `homenv up dev`, and reads `homenv status --json` to confirm the
 service is running. It asks you before `homenv destroy` or anything that deletes data.
 
@@ -314,8 +382,12 @@ A project still runs with plain Compose if homenv is unavailable:
 
 ```bash
 HOMENV_DATA="$PWD/.homenv/data/dev" HOMENV_ENV=dev HOMENV_DOMAIN=localhost HOMENV_URL_API= \
-  docker compose -p myapp-dev --env-file env/dev.env -f compose.yaml -f compose.dev.yaml up
+  docker compose -p myapp-dev -f compose.yaml -f compose.dev.yaml up
 ```
+
+The settings from `homenv.yaml` are not applied this way: export the ones you need first, and
+pass your `.env` file with `--env-file .env`. Files
+in `compose.d/` need their own `-f` each.
 
 You lose the published ports and hostnames (add `ports:` yourself) but nothing else.
 
@@ -325,3 +397,9 @@ You lose the published ports and hostnames (add `ports:` yourself) but nothing e
 homenv destroy        # containers, images, build files; add --data to delete databases too
 rm -rf ~/code/myapp
 ```
+
+## Development
+
+`test/run.sh` runs the fast tests; `test/run.sh --docker` also builds and runs a real project.
+Changes are listed in [CHANGELOG.md](CHANGELOG.md). homenv is not open source at this time:
+see [LICENSE](LICENSE).

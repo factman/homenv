@@ -47,6 +47,12 @@ homenv down dev
 
 Then delete `.homenv/data/dev` and start again.
 
+## Backups
+
+[`homenv db dump`](../commands/db.md) saves an environment's database to a file in
+`.homenv/backups/`, `homenv db restore` loads one, and `homenv db copy prod dev` brings one
+environment's data into another.
+
 ---
 
 [← Memory](memory.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Branches and environments →](branching.md)

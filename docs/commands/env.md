@@ -1,48 +1,182 @@
 ---
 title: homenv env
 parent: Commands
-nav_order: 15
+nav_order: 20
 ---
 
 # homenv env
 
-Show which env files an environment loads.
+Show an environment's settings, and add, list or remove environments.
 
 ## Synopsis
 
 ```text
 homenv env [ENV]
+homenv env list
+homenv env add NAME [--like ENV] [--branch BRANCH | --live]
+homenv env remove NAME [--yes]
 ```
 
 ## Description
 
-Lists the env files found for the environment in the order they are applied, with the
-variable names in each. Values are never printed, so it is safe to share the output.
+Every project starts with two environments, `dev` and `prod`. `homenv env` shows what one of
+them is made of, and its subcommands manage further ones such as `staging`, `testing` or `qa`.
 
-## Arguments and options
-
-| Name | Meaning |
+| Form | What it does |
 |---|---|
-| `ENV` | Environment name. Defaults to `dev` |
+| `homenv env [ENV]` | Prints the environment's settings and where its variables come from |
+| `homenv env list` | Lists the project's environments, what each runs, its name and its state |
+| `homenv env add NAME` | Creates a new environment |
+| `homenv env remove NAME` | Takes one out again |
 
-## Examples
+## homenv env [ENV]
 
+Prints, for one environment:
 
+- what it **runs**: a committed branch, or your working tree
+- its **settings**: the `config:` values from `homenv.yaml` that apply to it, with their values
+- its **variables**: each `.env` file that is read, in order (later ones win), and the variable
+  names in it
+
+Variable values are never printed, so the output is safe to paste. `ENV` defaults to `dev`.
 
 ```bash
 homenv env
 ```
 
+```text
+myapp-dev  runs your working tree (live)
+Settings (config in homenv.yaml; for compose files as ${NAME}, not passed into containers):
+  APP_MEM = 768m
+  APP_CPUS = 2
+Variables (dotenv files, later ones winning; names only):
+  .env
+      STRIPE_PUBLIC_KEY FEATURE_SEARCH
+  .env.local
+      STRIPE_SECRET_KEY
+```
 
+## homenv env list
 
 ```bash
-homenv env prod
+homenv env list
 ```
+
+```text
+ENVIRONMENT  RUNS                            NAME                     STATE
+dev          your working tree (live)        myapp-dev.localhost      running
+prod         the committed 'main' branch     myapp-prod.localhost     not created
+staging      the committed 'staging' branch  myapp-staging.localhost  running
+```
+
+## homenv env add
+
+```text
+homenv env add NAME [--like ENV] [--branch BRANCH | --live]
+```
+
+| Name | Meaning |
+|---|---|
+| `NAME` | The new environment's name: lowercase letters and digits, starting with a letter |
+| `--like ENV` | The environment to copy the compose file and settings from. Defaults to `prod`, or to `dev` with `--live` |
+| `--branch BRANCH` | The git branch the environment is built from. Defaults to a branch named after the environment |
+| `--live` | Run your working tree with live reload, like `dev`, instead of a branch |
+
+Add a staging environment, built from a `staging` branch:
+
+```bash
+homenv env add staging
+```
+
+Add a second live environment for experiments, with its own database:
+
+```bash
+homenv env add scratch --live
+```
+
+Add a demo environment that follows `main` but has its own data:
+
+```bash
+homenv env add demo --branch main
+```
+
+What you get, with nothing else to configure:
+
+| | For an environment named `staging` |
+|---|---|
+| Addresses | `http://myapp-staging.localhost`, and its own localhost ports |
+| HTTPS | A certificate for the name on first start, if HTTPS is on |
+| Data | `.homenv/data/staging/`, separate from every other environment |
+| Settings | A `staging:` section under `config:` in `homenv.yaml` |
+| Variables | `.env.staging` and `.env.staging.local`, on top of `.env` |
+| Branch | `staging`, created from your current commit if it did not exist |
+
+Then use it like any other environment:
+
+```bash
+homenv up staging
+```
+
+An environment tied to a branch is built from that branch's **committed** files. So after
+adding one, commit `compose.staging.yaml` and `homenv.yaml`, and bring them onto the branch:
+
+```bash
+git add -A && git commit -m "Add staging environment"
+```
+
+```bash
+git checkout staging && git merge dev && git checkout dev
+```
+
+To try it at once from your current files, use `homenv up staging --working-tree`.
+
+## homenv env remove
+
+```bash
+homenv env remove staging
+```
+
+Removes the environment's containers, its `compose.staging.yaml`, and its entries under
+`config:` and `branches:` in `homenv.yaml`. It asks first; `--yes` skips the question.
+
+Kept on purpose: the data in `.homenv/data/staging/`, the `.env.staging` files and the git
+branch. Delete those yourself if you no longer want them. `dev` cannot be removed.
+
+## How it works
+
+An environment is not a separate object that homenv stores somewhere. It is three things in the
+project folder:
+
+| Part | Where | Role |
+|---|---|---|
+| A compose file | `compose.<env>.yaml` | Its existence is what makes the environment exist. It is layered on `compose.yaml` |
+| Settings | `config: <env>:` in `homenv.yaml` | Sizes and commands for it, on top of `config: default:` |
+| A branch | `branches: <env>: <branch>` in `homenv.yaml` | What it is built from. No entry means the working tree |
+
+`homenv env add` writes exactly these: it copies the compose file of the `--like` environment,
+copies that environment's `config:` section under the new name, adds the line under
+`branches:`, and creates the git branch if it is missing. The rest of `homenv.yaml` is left as
+it is, comments included.
+
+Everything else follows from the name. The Compose project is `<project>-<env>`, so the
+containers, network, ports and data folder are separate from other environments. The address
+`<project>-<env>.<domain>` is produced by the same routing labels as for `dev` and `prod`, which
+is why no domain needs configuring.
+
+For an environment with a branch, [`homenv up`](up.md) exports the branch's committed files to
+`.homenv/build/<env>/src` with `git archive` and builds from there. You never switch branches to
+run it, several environments can run at once from different branches, and uncommitted work
+cannot leak in.
+
+`homenv env [ENV]` builds the same file lists that `homenv up` passes to Compose, and prints
+them instead of using them.
 
 ## See also
 
-- [Environment variables](../configuration/environment-variables.md)
+- [Branches and environments](../guides/branching.md)
+- [Settings and variables](../configuration/environment-variables.md)
+- [homenv.yaml](../configuration/homenv-yaml.md)
 
 ---
 
-[← homenv url](url.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv logs →](logs.md)
+[← homenv publish](publish.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv logs →](logs.md)

@@ -1,0 +1,14 @@
+  __NAME__:
+    image: rabbitmq:4-management-alpine
+    hostname: __NAME__   # the data folder is tied to the host name, so keep it fixed
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-app}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-localdev}
+    volumes:
+      - ${HOMENV_DATA}/__NAME__:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+    mem_limit: ${RABBITMQ_MEM:-512m}

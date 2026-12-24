@@ -8,6 +8,8 @@
       "Bash(homenv status:*)",
       "Bash(homenv url:*)",
       "Bash(homenv env:*)",
+      "Bash(homenv add:*)",
+      "Bash(homenv db dump:*)",
       "Bash(homenv logs:*)",
       "Bash(homenv run:*)",
       "Bash(homenv exec:*)",

@@ -1,7 +1,7 @@
 ---
 title: Your own templates
 parent: Guides
-nav_order: 10
+nav_order: 11
 ---
 
 # Your own templates
@@ -14,7 +14,6 @@ Put a folder in `~/.config/homenv/templates/` and it appears in
 ├── template.conf
 ├── homenv.yaml
 ├── compose.yaml  compose.dev.yaml  compose.prod.yaml
-├── env/dev.env  env/prod.env
 └── Dockerfile and source
 ```
 
@@ -31,7 +30,7 @@ ORDER=15
 |---|---|
 | `DESCRIPTION` | Shown in the list and the menu |
 | `KIND` | `service`, `cli` or `library` |
-| `DB_SERVICE` | Service that receives `DATABASE_URL` from `--db`. Leave empty if a database makes no sense |
+| `DB_SERVICE` | Service that add-ons from `--db` and `--with` are connected to. Leave empty if a database makes no sense |
 | `ORDER` | Position in the list; lower comes first |
 
 ## Placeholders

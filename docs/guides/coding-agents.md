@@ -1,7 +1,7 @@
 ---
 title: Coding agents
 parent: Guides
-nav_order: 11
+nav_order: 12
 ---
 
 # Coding agents
@@ -38,7 +38,7 @@ The repository is also laid out as a Claude Code plugin.
 | [`homenv status --json`](../commands/status.md) | State and addresses of every service |
 | [`homenv validate`](../commands/validate.md) | Rule breaks, each with its fix |
 | [`homenv check`](../commands/check.md) | One answer to "is this ready" |
-| [`homenv env`](../commands/env.md) | Which env files load, without the values |
+| [`homenv env`](../commands/env.md) | The settings, and which `.env` files supply variables (no values) |
 
 Agents have no terminal to answer questions on, so they pass flags and `--yes`.
 

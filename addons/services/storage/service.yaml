@@ -1,0 +1,10 @@
+  __NAME__:
+    image: versity/versitygw:latest
+    # Each bucket is a plain folder under .homenv/data/<env>/__NAME__/buckets.
+    entrypoint: ["sh", "-c", "mkdir -p /data/buckets /data/meta && exec versitygw posix --sidecar /data/meta /data/buckets"]
+    environment:
+      ROOT_ACCESS_KEY: ${S3_ACCESS_KEY:-localdev}
+      ROOT_SECRET_KEY: ${S3_SECRET_KEY:-localdev-secret}
+    volumes:
+      - ${HOMENV_DATA}/__NAME__:/data
+    mem_limit: ${STORAGE_MEM:-128m}

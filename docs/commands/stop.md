@@ -1,7 +1,7 @@
 ---
 title: homenv stop
 parent: Commands
-nav_order: 10
+nav_order: 13
 ---
 
 # homenv stop
@@ -12,6 +12,7 @@ Stop an environment and keep its containers.
 
 ```text
 homenv stop [ENV] [--all]
+homenv stop --global
 ```
 
 ## Description
@@ -24,6 +25,7 @@ Stops the containers. Memory is released, the containers and data stay, and the 
 |---|---|
 | `ENV` | Environment name. Defaults to `dev` |
 | `--all` | Run in every homenv project at or below the current folder (useful in monorepos) |
+| `--global` | Stop every homenv environment on this machine, whatever folder you are in. Also stops the shared proxy and any running [`homenv publish`](publish.md) |
 
 ## Examples
 
@@ -38,6 +40,24 @@ Everything in a monorepo:
 ```bash
 homenv stop dev --all
 ```
+
+## How it works
+
+1. It reads `homenv.yaml` only to work out the Compose project name: `<project>-<env>`, plus a
+   suffix in a linked git worktree.
+2. It runs `docker compose -p <name> stop`. The environment is addressed by name and no compose
+   file is read, so this works even if the files changed since `up`.
+
+The ports stay reserved because the stopped containers keep their `homenv.hostports` label.
+When another environment starts, [`homenv up`](up.md) reads that label from every homenv
+container, stopped ones included, and skips those ports.
+
+`--all` finds every `homenv.yaml` up to six folders below the current one (skipping
+`node_modules`, `.git` and `.homenv`) and runs the command in each.
+
+`--global` does not read any project. It asks Docker for every container with a
+`homenv.project` label, runs `docker compose -p <name> stop` for each Compose project found,
+removes containers labelled `homenv.publish`, and stops the proxy.
 
 ## See also
 

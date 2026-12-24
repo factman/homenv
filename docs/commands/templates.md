@@ -28,6 +28,21 @@ add-on applies, and a one-line description. Your own templates from
 homenv templates
 ```
 
+## How it works
+
+It scans two folders for sub-folders that hold a `template.conf`: `templates/` in the homenv
+install and `~/.config/homenv/templates`. A folder without that file, such as the shared
+`templates/_common`, is not a template.
+
+`template.conf` is a file of `KEY=VALUE` lines. The table is built from it:
+
+| Key | Used for |
+|---|---|
+| `DESCRIPTION` | The description column |
+| `KIND` | The kind column. `service` when missing |
+| `DB_SERVICE` | The service that add-ons connect to. When set, the database column says `yes` |
+| `ORDER` | Sort position, lowest first, then by name. 90 when missing |
+
 ## See also
 
 - [Templates](../guides/templates.md)

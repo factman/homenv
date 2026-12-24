@@ -25,11 +25,12 @@ Nothing else. The certificate tool for HTTPS is downloaded by homenv if you turn
 git clone https://github.com/factman/homenv ~/.homenv
 ```
 
-Add this line to `~/.zshrc` (or `~/.bashrc`):
-
 ```bash
-export PATH="$HOME/.homenv/bin:$PATH"
+~/.homenv/install.sh
 ```
+
+The installer adds homenv's `bin` folder to your PATH, in `~/.zshrc` or `~/.bashrc`. Set
+`HOMENV_NO_PROFILE=1` to have it print the line instead of writing it.
 
 Open a new terminal, then:
 
@@ -44,13 +45,24 @@ homenv doctor
 [`homenv setup`](../commands/setup.md) asks how you want to reach your apps and stores the
 answers. [`homenv doctor`](../commands/doctor.md) confirms everything is in place.
 
+## Tab completion
+
+Add one line to your shell profile:
+
+```bash
+eval "$(homenv completion zsh)"
+```
+
+Use `bash` in place of `zsh` for bash. See [`homenv completion`](../commands/completion.md).
+
 ## Updating
 
 ```bash
-git -C ~/.homenv pull
+homenv update
 ```
 
 Every project uses the new version at once, because the command is global.
+`homenv update --check` only tells you whether there is one.
 
 ## Uninstalling
 

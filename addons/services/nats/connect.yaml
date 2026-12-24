@@ -1,0 +1,5 @@
+    environment:
+      NATS_URL: nats://__NAME__:4222
+    depends_on:
+      __NAME__:
+        condition: service_started

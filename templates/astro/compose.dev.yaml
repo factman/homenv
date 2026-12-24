@@ -3,5 +3,7 @@ services:
   app:
     build:
       target: dev
+    environment:
+      ASTRO_TELEMETRY_DISABLED: "1"
     volumes:
       - .:/app

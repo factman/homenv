@@ -1,0 +1,5 @@
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-localdev}@__NAME__:5432/${POSTGRES_DB:-app}
+    depends_on:
+      __NAME__:
+        condition: service_healthy

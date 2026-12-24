@@ -1,7 +1,7 @@
 ---
 title: homenv run
 parent: Commands
-nav_order: 17
+nav_order: 22
 ---
 
 # homenv run
@@ -47,6 +47,18 @@ Run the built CLI of a CLI template:
 ```bash
 homenv run --env prod app --help
 ```
+
+## How it works
+
+1. It reads `homenv.yaml`. For an environment that has a branch under `branches`, it exports
+   that branch again with `git archive` into `.homenv/build/<env>/src`, so the command runs
+   against the committed files.
+2. It resolves the compose files the same way [`homenv up`](up.md) does and writes
+   `.homenv/run/<name>.yaml` again. The fresh container therefore gets the same `.env`
+   variables, memory limit and mounts as the service.
+3. It runs `docker compose -p <name> run --rm SERVICE COMMAND...`.
+
+It does not run the rule checks, pick new localhost ports or start the proxy.
 
 ## Notes
 

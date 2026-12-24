@@ -1,7 +1,7 @@
 ---
 title: homenv doctor
 parent: Commands
-nav_order: 8
+nav_order: 11
 ---
 
 # homenv doctor
@@ -27,6 +27,26 @@ whether homenv is on your PATH. It exits with an error if something required is 
 ```bash
 homenv doctor
 ```
+
+## How it works
+
+It runs each check in turn and prints one line per result. It needs no project, so it works from
+any folder.
+
+| Check | How |
+|---|---|
+| Docker | `docker --version` |
+| Compose | `docker compose version` |
+| Daemon | `docker info`, which also gives the CPU count and memory |
+| Proxy | Is a container named `homenv-proxy-traefik` running? |
+| git | `git --version` |
+| HTTPS | When on: is `mkcert` on `PATH` or in `~/.config/homenv/bin`, and does its authority folder hold `rootCA.pem`? |
+| Settings | Read from `~/.config/homenv/config`, or the defaults when the file does not exist yet |
+| PATH | Does `PATH` contain the install's `bin` folder? |
+
+The exit status is 1 when Docker, Compose, the daemon or git is missing, or when HTTPS is on but
+mkcert or its certificate authority is missing. A stopped proxy, HTTPS being off and a missing
+PATH entry are reported but are not errors.
 
 ## See also
 

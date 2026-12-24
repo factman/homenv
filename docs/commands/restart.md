@@ -1,7 +1,7 @@
 ---
 title: homenv restart
 parent: Commands
-nav_order: 12
+nav_order: 15
 ---
 
 # homenv restart
@@ -40,6 +40,16 @@ One service:
 ```bash
 homenv restart dev api
 ```
+
+## How it works
+
+1. It reads `homenv.yaml` only to work out the Compose project name: `<project>-<env>`, plus a
+   suffix in a linked git worktree.
+2. It runs `docker compose -p <name> restart`, followed by any service names you gave.
+
+No compose file is read and `.homenv/run/<name>.yaml` is not written again. The containers
+restart exactly as they were created, which is why a change to the compose files, the `.env`
+files or `homenv.yaml` needs [`homenv up`](up.md).
 
 ---
 

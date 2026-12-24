@@ -8,21 +8,20 @@ nav_order: 5
 
 ```text
 myapp/
-├── homenv.yaml           settings: name, routes, routing, memory, checks
+├── homenv.yaml           settings: name, routes, config, memory, checks
 ├── compose.yaml          services shared by every environment
 ├── compose.dev.yaml      what differs in dev: source mounted, live reload
 ├── compose.prod.yaml     what differs in prod: self-contained images
-├── compose.db.yaml       optional database service (from --db)
-├── env/
-│   ├── dev.env           tracked settings for dev
-│   ├── prod.env          tracked settings for prod
-│   └── *.local.env       git-ignored: secrets
+├── compose.d/            services from 'homenv add', one file each
+├── .env, .env.dev, ...   git-ignored: variables for your app
+├── .env.example          tracked: the names your app needs
 ├── AGENTS.md, CLAUDE.md  instructions for coding agents
 ├── .claude/settings.json pre-approved homenv commands for Claude Code
 ├── .homenv/              git-ignored, everything generated
 │   ├── data/<env>/       databases, uploads, language caches
 │   ├── build/            source snapshot used to build prod
 │   ├── run/              generated compose override, remembered ports
+│   ├── backups/          database dumps from 'homenv db dump'
 │   └── homenv.schema.json  editor schema for homenv.yaml
 └── your source
 ```
@@ -33,13 +32,22 @@ For environment `dev`, homenv runs Docker Compose with, in order:
 
 1. `compose.yaml`
 2. `compose.dev.yaml`
-3. `compose.db.yaml`, if present
-4. a generated override that adds ports, proxy labels, default memory limits and env files
+3. every file in `compose.d/`
+4. a generated override that adds ports, proxy labels, default memory limits and the `.env` variables
 
 ## Adding an environment
 
-Create `compose.staging.yaml` and `env/staging.env`, then run `homenv up staging`. Add
-`staging` to `snapshot_envs` in `homenv.yaml` if it should be built from the committed branch.
+```bash
+homenv env add staging
+```
+
+writes `compose.staging.yaml`, a `staging:` section under `config:` and a line under `branches:`
+in `homenv.yaml`. See [`homenv env`](../commands/env.md).
+
+## What `homenv deploy` writes
+
+`.homenv/deploy/<env>/` holds a `compose.yaml`, a `.env` and a `README.txt` that run the built
+images on any Docker host. See [`homenv deploy`](../commands/deploy.md).
 
 ---
 

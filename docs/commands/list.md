@@ -28,6 +28,21 @@ against its limit, and addresses. Use it to see what is running and what to stop
 homenv list
 ```
 
+## How it works
+
+It reads everything from Docker, not from project folders, so it works from anywhere.
+
+1. `docker ps -a --filter label=homenv.project` returns every container that
+   [`homenv up`](up.md) created, running or stopped.
+2. Each row is built from the container's labels: the Compose project name (the environment),
+   the Compose service name, and the `homenv.localurl` and `homenv.url` labels written at `up`.
+3. One `docker stats --no-stream` call gives the memory figures, matched to the rows by
+   container ID. A stopped container shows `-`.
+
+Because the addresses come from labels, they are the ones from the last `up`. An environment
+whose project folder was moved or deleted still shows here; [`homenv prune`](prune.md) removes
+those.
+
 ## See also
 
 - [`homenv status`](status.md) for one project
@@ -35,4 +50,4 @@ homenv list
 
 ---
 
-[← homenv templates](templates.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv proxy →](proxy.md)
+[← homenv templates](templates.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv prune →](prune.md)

@@ -1,0 +1,5 @@
+    environment:
+      MEMCACHED_URL: __NAME__:11211
+    depends_on:
+      __NAME__:
+        condition: service_started

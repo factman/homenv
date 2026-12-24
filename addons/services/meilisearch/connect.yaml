@@ -1,0 +1,6 @@
+    environment:
+      MEILI_URL: http://__NAME__:7700
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-localdev-master-key}
+    depends_on:
+      __NAME__:
+        condition: service_started

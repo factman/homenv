@@ -1,7 +1,7 @@
 ---
 title: homenv skill
 parent: Commands
-nav_order: 7
+nav_order: 10
 ---
 
 # homenv skill
@@ -39,10 +39,19 @@ For another agent:
 homenv skill install --target ~/.codex/skills
 ```
 
+## How it works
+
+It creates the target folder if needed, then runs the equivalent of
+`ln -sfn <install>/skills/homenv <target>/homenv`. An existing link of that name is replaced.
+
+The skill itself is the folder `skills/homenv` in the homenv install: a `SKILL.md` file and a
+`references` folder. Because the agent reads it through the link,
+[`homenv update`](update.md) updates the skill as well.
+
 ## See also
 
 - [Coding agents](../guides/coding-agents.md)
 
 ---
 
-[← homenv proxy](proxy.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv doctor →](doctor.md)
+[← homenv completion](completion.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv doctor →](doctor.md)
