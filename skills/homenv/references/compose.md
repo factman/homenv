@@ -12,7 +12,8 @@ override that adds labels and proxy routing. Do not write Traefik labels or netw
 | `HOMENV_PROJECT` | `myapp` | Project name |
 | `HOMENV_NAME` | `myapp-dev` | Compose project name (has a suffix in a git worktree) |
 | `HOMENV_HOST` | `myapp-dev.localhost` | Host suffix |
-| `HOMENV_URL_<SVC>` | `http://api.myapp-dev.localhost` | Public URL of each routed service |
+| `HOMENV_URL_<SVC>` | `http://api.myapp-dev.localhost` | Public URL of each routed service (`https://` when HTTPS is on) |
+| `HOMENV_CAROOT` | mkcert's folder, empty when HTTPS is off | Mount `rootCA.pem` from it if a container must trust homenv certificates |
 
 Values from `env/<env>.env` and `env/<env>.local.env` are available for `${VAR}` substitution in
 compose files. They are not passed into containers unless listed under `environment:`.
@@ -58,6 +59,7 @@ Give databases a `healthcheck` and make dependants wait with
 
 - `compose.dev.yaml`: `build.target: dev`, bind-mount the source (`./apps/web:/app`), watchers.
 - `compose.prod.yaml`: `build.target: prod`, no source mounts, production env values.
+- Language caches go under `${HOMENV_DATA}/cache:/cache` (Go, Rust and Deno templates do this).
 - Dependencies in dev are installed inside the container into the bind-mounted folder. Do not run
   `npm install` on the host for the same folder: native modules differ between macOS and Linux.
   Use `homenv run web npm install <pkg>`.

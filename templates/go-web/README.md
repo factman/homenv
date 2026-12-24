@@ -1,0 +1,12 @@
+# __PROJECT__
+
+A Go web server using only the standard library. In dev, `air` rebuilds on every change.
+
+```bash
+homenv up dev        # start
+homenv logs dev      # follow the output
+homenv check         # tests and a production build
+homenv stop dev      # release the memory
+```
+
+The app is served at the URL printed by `homenv up` (run `homenv url` to see it again). `prod` is built from the `main` branch: merge, then `homenv up prod`.

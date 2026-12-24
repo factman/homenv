@@ -10,11 +10,11 @@ choose to.
 - **Hostnames, not ports.** `http://web.myapp-dev.localhost`, routed by one small shared proxy.
 - **Agent-ready.** Ships a skill so coding agents can scaffold and operate environments.
 
-Status: early, built for personal use. HTTPS is not included yet.
+Status: early, built for personal use.
 
 ## Requirements
 
-Docker with the Compose plugin (Docker Desktop on macOS), git, bash.
+Docker with the Compose plugin (Docker Desktop on macOS), git, bash. Optional: mkcert, for HTTPS.
 
 ## Install
 
@@ -31,7 +31,7 @@ export PATH="$HOME/.homenv/bin:$PATH"
 Then:
 
 ```bash
-homenv setup      # choose the domain suffix (default: localhost) and proxy port (default: 80)
+homenv setup      # asks for the domain suffix, proxy ports and whether to serve HTTPS
 homenv doctor
 ```
 
@@ -40,16 +40,39 @@ Updating is `git -C ~/.homenv pull`. Every project picks up the new version at o
 ## Quick start
 
 ```bash
-homenv new myapp ~/code/myapp --db postgres    # or sqlite (default), mysql
+homenv new                                      # asks for name, template, database, folder
+homenv new myapp ~/code/myapp --template fastify --db postgres    # ...or say it all at once
 cd ~/code/myapp
-homenv up dev          # http://web.myapp-dev.localhost
+homenv up dev          # http://app.myapp-dev.localhost
 git checkout main && git merge dev && git checkout dev
-homenv up prod         # http://web.myapp-prod.localhost, built from the main branch
+homenv up prod         # http://app.myapp-prod.localhost, built from the main branch
 homenv list            # everything running, with memory use
 homenv stop dev        # release the memory
 ```
 
-Existing project: `homenv adopt` inside it, then describe your services in `compose.yaml`.
+Existing project: `homenv init` inside it, then describe your services in `compose.yaml`.
+
+`setup`, `new`, `init` and `destroy` ask questions when run on a terminal. Every answer also has
+a flag, and `--yes` accepts the defaults, so scripts and CI never get a prompt.
+
+## Templates
+
+`homenv templates` lists them. Each is a small, runnable starting point with dev and prod
+Dockerfile targets, tests, and a `check.sh`.
+
+| Stack | Vanilla | Frameworks | CLI | Library |
+|---|---|---|---|---|
+| Node.js / TypeScript | `node`, `node-ts` | `express`, `fastify`, `nest`, `next-node` (default: Next.js + Node API) | | `ts-lib` |
+| Deno | `deno` | `deno-hono` | | |
+| Go | `go-web` | `go-gin` | `go-cli` | `go-lib` |
+| Rust | `rust-web` | `rust-axum` | `rust-cli` | `rust-lib` |
+
+- **Service templates** are served at `app.<project>-<env>.<domain>` and accept `--db postgres|mysql`.
+- **CLI templates** give you a toolchain container in dev and the release binary in prod.
+- **Library templates** have a dev environment only.
+
+Your own templates go in `~/.config/homenv/templates/<name>/` and need a `template.conf`. See
+[skills/homenv/references/scaffold.md](skills/homenv/references/scaffold.md).
 
 ## Commands
 
@@ -57,8 +80,10 @@ Run `homenv help` for the full list.
 
 | Command | What it does |
 |---|---|
-| `homenv new NAME [PATH] [--db ...]` | Create a project from the template |
-| `homenv adopt [PATH]` | Add homenv to an existing project without overwriting anything |
+| `homenv setup` | Domain suffix, proxy ports, HTTPS |
+| `homenv templates` | List the project templates |
+| `homenv new [NAME] [PATH] [--template T] [--db ...]` | Create a project from a template |
+| `homenv init [PATH]` | Add homenv to an existing project without overwriting anything |
 | `homenv up [ENV]` | Build and start (`dev` by default). `--all` starts every project below the current folder |
 | `homenv stop` / `down [ENV]` | Stop, or stop and remove containers. Data is kept |
 | `homenv status [--json]` / `url` | State and URLs |
@@ -102,6 +127,25 @@ monorepos with several products (one config each) and multi-repo systems all wor
 environment gets its own name, URLs and data. Details:
 [skills/homenv/references/branching.md](skills/homenv/references/branching.md).
 
+## Routing and HTTPS
+
+You list routed services in `.homenv/config` as `ROUTES="web:3000 api:4000"`. On `homenv up`,
+homenv generates the proxy configuration for those services and attaches them to the shared
+proxy network; everything else stays on the project's private network. A request for
+`web.myapp-dev.localhost` resolves to your own machine, reaches the proxy, and is forwarded to
+that container.
+
+HTTPS is off by default. `homenv setup --https` turns it on using
+[mkcert](https://github.com/FiloSottile/mkcert):
+
+1. Setup offers to install mkcert and to run `mkcert -install`, which creates a local
+   certificate authority and trusts it on your machine (it asks for your password, once).
+2. From then on `homenv up` creates a certificate per environment automatically, serves every
+   routed service on `https://`, and redirects `http://` to it.
+
+Limits: only this machine trusts the certificates, and containers that call `https://` homenv
+URLs need the authority passed in (`HOMENV_CAROOT`). `homenv setup --no-https` turns it off.
+
 ## Custom domains
 
 `localhost` needs no setup. For anything else, names must resolve to `127.0.0.1`:
@@ -112,7 +156,7 @@ environment gets its own name, URLs and data. Details:
 - **A domain you own**: add a wildcard DNS record such as `*.dev.example.com -> 127.0.0.1`,
   then `homenv setup --domain dev.example.com`. Lookups then need an internet connection.
 
-Avoid `.local` (clashes with macOS network discovery) and `.dev` (browsers force HTTPS).
+Avoid `.local` (clashes with macOS network discovery). `.dev` works only with HTTPS on, because browsers force it.
 
 ## Resources
 
@@ -133,7 +177,7 @@ runs. Keep Docker Desktop's Kubernetes off; it uses memory permanently.
 A project still runs with plain Compose if homenv is unavailable:
 
 ```bash
-HOMENV_DATA="$PWD/.homenv/data/dev" HOMENV_ENV=dev \
+HOMENV_DATA="$PWD/.homenv/data/dev" HOMENV_ENV=dev HOMENV_URL_API= \
   docker compose -p myapp-dev --env-file env/dev.env -f compose.yaml -f compose.dev.yaml up
 ```
 

@@ -1,9 +1,0 @@
-# homenv: everything generated stays in .homenv/, only the settings are tracked
-.homenv/*
-!.homenv/config
-!.homenv/check.sh
-env/*.local.env
-
-node_modules/
-.next/
-.DS_Store

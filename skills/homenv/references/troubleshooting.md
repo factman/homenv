@@ -10,6 +10,9 @@
 | Browser shows `Bad Gateway` | The container is up but nothing listens on the routed port, or it listens on `127.0.0.1`. Check `homenv logs`. Dev servers can take a while on first start while dependencies install. |
 | Service killed, exit code 137 | It hit `mem_limit`. Raise the cap in `env/<env>.env`. |
 | Dev server does not see file changes | File events can be missed on bind mounts. Enable the framework's polling watcher (for Next.js set `WATCHPACK_POLLING=true` in `compose.dev.yaml`). |
+| Browser warns the certificate is not trusted | HTTPS is on but the local authority is not trusted. The user runs `homenv setup --https` (or `mkcert -install`) once, then restarts the browser. |
+| `HTTPS is on but mkcert is not installed` | The user installs it (`brew install mkcert`) or turns HTTPS off with `homenv setup --no-https`. |
+| Rust or Go change not picked up | Go templates rebuild automatically (`air`). Rust has no reloader: `homenv restart dev`. |
 | `validate` reports a named volume | Replace it with a `${HOMENV_DATA}/...` bind mount. |
 | Database will not start after an image upgrade | Data on disk is from another major version. Ask the user before touching `.homenv/data`. |
 | Host name does not resolve from a script on the host | Not every program resolves `*.localhost`. Run the script in a container with `homenv run`, or use a custom domain. |

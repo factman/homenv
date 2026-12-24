@@ -54,7 +54,7 @@ repo/
 
 Each repo is its own project. They talk through the proxy hostnames:
 
-- From a browser: `http://api.billing-dev.localhost`.
+- From a browser: `http://api.billing-dev.localhost` (or `https://` when HTTPS is on).
 - From a container in another project: the same hostname does **not** resolve inside containers
   by default. Add this to the calling service so the name reaches the proxy:
 

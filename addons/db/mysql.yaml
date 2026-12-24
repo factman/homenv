@@ -18,7 +18,7 @@ services:
       retries: 20
     mem_limit: ${DB_MEM:-640m}
     cpus: ${DB_CPUS:-1}
-  api:
+  __DB_SERVICE__:
     environment:
       DATABASE_URL: mysql://${DB_USER}:${DB_PASSWORD}@db:3306/${DB_NAME}
     depends_on:

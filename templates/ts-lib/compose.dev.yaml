@@ -1,0 +1,7 @@
+# Dev: source is bind-mounted into the toolchain container.
+services:
+  app:
+    build:
+      target: dev
+    volumes:
+      - .:/app

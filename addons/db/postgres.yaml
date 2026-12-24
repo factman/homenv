@@ -15,7 +15,7 @@ services:
       retries: 10
     mem_limit: ${DB_MEM:-384m}
     cpus: ${DB_CPUS:-1}
-  api:
+  __DB_SERVICE__:
     environment:
       DATABASE_URL: postgres://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}
     depends_on:

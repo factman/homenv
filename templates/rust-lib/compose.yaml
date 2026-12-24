@@ -1,0 +1,10 @@
+# A toolchain container for this project: nothing is routed. Rules, checked by
+# `homenv validate`: every service has mem_limit, no named volumes, no published ports.
+services:
+  app:
+    build:
+      context: .
+    environment:
+      APP_ENV: ${HOMENV_ENV}
+    mem_limit: ${APP_MEM:-1g}
+    cpus: ${APP_CPUS:-2}

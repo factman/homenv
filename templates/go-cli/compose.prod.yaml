@@ -1,0 +1,5 @@
+# Local prod: the release binary in a minimal image, built from the main branch.
+services:
+  app:
+    build:
+      target: prod

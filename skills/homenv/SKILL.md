@@ -17,13 +17,15 @@ project: the command injects the project name, hostnames, data paths and proxy r
 2. `homenv status --json` - inside a project, shows environments, service states and URLs.
 3. If there is no `.homenv/config` above the current folder, the project is not set up yet:
    see `references/scaffold.md`.
+4. Read the project's `README.md`: each template documents its own commands.
 
 ## Command reference
 
 | Goal | Command |
 |---|---|
-| New project from the template | `homenv new NAME [PATH] [--db sqlite\|postgres\|mysql]` |
-| Add homenv to an existing project | `homenv adopt [PATH] [--name NAME]` |
+| List project templates | `homenv templates` |
+| New project from a template | `homenv new NAME [PATH] --template T [--db none\|postgres\|mysql]` |
+| Add homenv to an existing project | `homenv init [PATH] --name NAME` |
 | Start an environment | `homenv up [dev\|prod]` |
 | Start every project below the current folder | `homenv up dev --all` |
 | Stop (keep containers) / remove containers | `homenv stop [ENV]` / `homenv down [ENV]` |
@@ -35,6 +37,12 @@ project: the command injects the project name, hostnames, data paths and proxy r
 | Lint, tests, production build | `homenv check` |
 | Everything running on the machine | `homenv list` |
 | Shared proxy | `homenv proxy up\|down\|status\|logs` |
+
+## Prompts
+
+`setup`, `new`, `init` and `destroy` ask questions when a person runs them on a terminal. You
+have no terminal, so always pass the values as flags (`--template`, `--db`, `--name`, `--yes`).
+A command that would have to guess stops with a usage message instead.
 
 ## The four rules for compose files
 
@@ -51,16 +59,18 @@ project: the command injects the project name, hostnames, data paths and proxy r
 
 - `homenv destroy` (removes containers and images; with `--data` it deletes databases).
 - Deleting or rewriting anything in `.homenv/data/`, especially `prod`.
-- Changing the machine-wide domain or port with `homenv setup`.
+- Anything through `homenv setup`: domain, ports, HTTPS. Never run `mkcert -install` yourself;
+  it changes the system trust store and is the user's step.
 - Pushing to a git remote. homenv exists so that pushing is a choice, not a requirement.
 
 ## References
 
 Read the one that matches the task:
 
-- `references/scaffold.md` - creating a project, adopting an existing one, choosing a database.
+- `references/scaffold.md` - templates (Node, TypeScript, Deno, Go, Rust), creating or adopting a
+  project, databases, writing your own template.
 - `references/layouts.md` - standalone repo, monorepo (one or many products), multi-repo systems.
 - `references/compose.md` - adding and editing services, databases, storage, mail, env files.
-- `references/routing.md` - hostnames, the proxy, custom domains, cross-project calls.
+- `references/routing.md` - hostnames, how the proxy routes, HTTPS, custom domains.
 - `references/branching.md` - dev and main, how prod is built, worktrees, the check before push.
 - `references/troubleshooting.md` - common failures and what to do.

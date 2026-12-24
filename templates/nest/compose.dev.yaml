@@ -1,0 +1,7 @@
+# Dev: source is bind-mounted, the server restarts on change.
+services:
+  app:
+    build:
+      target: dev
+    volumes:
+      - .:/app
