@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=.homenv/homenv.schema.json
 # homenv project settings. Tracked in git, so no secrets here: those go in env/<env>.local.env.
 # Machine-wide defaults come from 'homenv setup'; anything set here overrides them.
 version: 1

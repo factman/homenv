@@ -108,6 +108,13 @@ check:                 # what `homenv check` and the pre-push hook run
   - homenv build prod --working-tree
 ```
 
+**Editor help.** The first line of every `homenv.yaml` points at a schema, so editors complete
+the keys, show their documentation and flag mistakes: VS Code with the Red Hat YAML extension,
+and others that use `yaml-language-server`. homenv keeps the schema at
+`.homenv/homenv.schema.json` inside the project and refreshes it on every command, so it works
+offline and always matches the installed version. The source is
+[schema/homenv.schema.json](schema/homenv.schema.json).
+
 Only `project` is required. `routing`, `domain`, `memory` and `default_memory` fall back to the
 machine-wide values from `homenv setup`. The file is a plain subset of YAML: top-level keys and
 simple lists.

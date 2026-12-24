@@ -3,7 +3,7 @@
 # Written for bash 3.2+ (the macOS default); needs only docker and git (mkcert for HTTPS).
 set -euo pipefail
 
-HOMENV_VERSION="0.3.0"
+HOMENV_VERSION="0.3.1"
 HOMENV_FORMAT_SUPPORTED=1
 PROXY_NETWORK="homenv-proxy"
 DEFAULT_TEMPLATE="blank"
@@ -123,6 +123,15 @@ global_routing()    { cfg_get "$GLOBAL_CONFIG" ROUTING both; }
 global_default_mem(){ cfg_get "$GLOBAL_CONFIG" DEFAULT_MEMORY 1g; }
 global_budget()     { cfg_get "$GLOBAL_CONFIG" PROJECT_MEMORY 4g; }
 
+# Keep a copy of the settings schema inside the project, so editors can complete and document
+# homenv.yaml on any machine through the relative reference on its first line.
+sync_schema() {
+  local src="$HOMENV_DIR/schema/homenv.schema.json" dest="$1/.homenv/homenv.schema.json"
+  [ -f "$src" ] || return 0
+  cmp -s "$src" "$dest" 2>/dev/null && return 0
+  mkdir -p "$1/.homenv" 2>/dev/null && cp "$src" "$dest" 2>/dev/null || true
+}
+
 # --- project discovery --------------------------------------------------------
 find_root() {
   local d="$PWD" old=""
@@ -166,6 +175,7 @@ load_project() {
   [ $frc -ne 2 ] || die "$ROOT uses the old .homenv/config layout. Run 'homenv migrate' there to create $PCONF."
   [ $frc -eq 0 ] || die "no homenv project here (no $PCONF in this folder or above). Run 'homenv new' or 'homenv init'."
   local cfg="$ROOT/$PCONF" fmt n
+  sync_schema "$ROOT"
   fmt="$(y_get "$cfg" version 1)"
   [ "$fmt" -le "$HOMENV_FORMAT_SUPPORTED" ] 2>/dev/null \
     || die "$cfg uses version $fmt; this homenv ($HOMENV_VERSION) supports up to $HOMENV_FORMAT_SUPPORTED. Update homenv."
@@ -980,6 +990,7 @@ cmd_new() {
     for e in "$path"/env/*.env; do [ -f "$e" ] && cat "$HOMENV_DIR/addons/db/$db.env" >> "$e"; done
   fi
   stamp "$path" "__PROJECT__" "$name"
+  sync_schema "$path"
   if git -C "$path" rev-parse --show-toplevel >/dev/null 2>&1; then
     info "Inside an existing git repository: files created, nothing committed."
     info "Commit them to '$(y_get "$path/$PCONF" prod_branch main)' before running the prod environment."
@@ -1030,6 +1041,7 @@ cmd_adopt() { # also 'homenv init'
   for line in '.homenv/' 'env/*.local.env'; do
     grep -qxF "$line" "$path/.gitignore" 2>/dev/null || printf '%s\n' "$line" >> "$path/.gitignore"
   done
+  sync_schema "$path"
   grep -qxF '.homenv' "$path/.dockerignore" 2>/dev/null || printf '.homenv\n' >> "$path/.dockerignore"
   install_hook "$path"
   ok "Adopted. Now describe your services in compose.yaml, list the routes in $PCONF, then run 'homenv validate'."
@@ -1043,6 +1055,7 @@ cmd_migrate() {
   [ ! -f "$d/$PCONF" ] || die "$d/$PCONF already exists"
   old="$d/.homenv/config"
   {
+    echo "# yaml-language-server: \$schema=.homenv/homenv.schema.json"
     echo "# homenv project settings. Tracked in git: no secrets here (use env/*.local.env)."
     echo "version: 1"
     echo "project: $(cfg_get "$old" PROJECT)"
@@ -1055,6 +1068,7 @@ cmd_migrate() {
     echo "check:"
     if [ -f "$d/.homenv/check.sh" ]; then grep -Ev '^[[:space:]]*(#|$)' "$d/.homenv/check.sh" | sed 's/^/  - /'; fi
   } > "$d/$PCONF"
+  sync_schema "$d"
   ok "Wrote $d/$PCONF"
   info "Review it, then delete .homenv/config and .homenv/check.sh, and replace the .homenv lines in .gitignore with a single '.homenv/'."
 }
