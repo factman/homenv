@@ -34,6 +34,7 @@ terminal if you pass the flags shown under "Without a terminal".
 | `homenv completion bash\|zsh` | Prints the shell completion script |
 | `homenv skill install [--target DIR]` | Links this skill into `~/.claude/skills` (or `DIR`) |
 | `homenv doctor` | Checks Docker, Compose, git, the settings and the proxy. Run it first when anything is odd |
+| `homenv verify` | Checks that this copy of homenv is a signed release with no changed files. Read-only. If it fails, tell the user; do not try to repair it |
 | `homenv version`, `homenv help` | Version; the command list |
 
 ## Running an environment

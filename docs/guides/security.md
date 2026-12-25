@@ -57,9 +57,11 @@ Read this part before you rely on the table above.
 - **A published link is public and has no password.** Anyone who has the address reaches the
   service, and requests arrive as `localhost`, so debug pages show. See
   [Publishing options](publishing.md).
-- **Releases are not signed yet.** `homenv update` verifies a release tag's signature when the
-  tag has one and accepts a tag without one. Until releases are signed, an update is as
-  trustworthy as the repository it is fetched from and your connection to it.
+- **The first download vouches for itself.** Releases after 0.7.0 are signed, and
+  `homenv update` checks each new release against the key already on your machine. The very
+  first install has no older copy to check against: the installer prints the release key's
+  fingerprint, which should be `SHA256:vgeoB/R4n7o4HSbAZs0oNEALz7MugfnL+A6dLUr4q8A`. Releases up to 0.7.0 were not signed and
+  are accepted only at their exact, known commits. `homenv update --main` is never checked.
 - **A container can reach the proxy.** On its own network a container can call the proxy, and
   through it any routed service of any project by name, exactly as a browser on your machine
   can. Isolation between projects covers what is not routed.

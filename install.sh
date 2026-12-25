@@ -14,6 +14,7 @@
 #   HOMENV_NO_COMPLETION  1 = add homenv to the PATH but leave Tab completion out
 set -euo pipefail
 
+main() {
 REPO="${HOMENV_REPO:-https://github.com/factman/homenv.git}"
 REF="${HOMENV_REF:-}"
 DEST="${HOMENV_HOME:-$HOME/.homenv}"
@@ -22,6 +23,7 @@ say() { printf '%s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 command -v git >/dev/null 2>&1 || die "git is needed to install homenv"
+fresh=0
 
 # Run from inside a checkout: install that checkout in place instead of cloning again.
 self="${BASH_SOURCE[0]:-}"
@@ -36,13 +38,30 @@ elif [ -e "$DEST" ] && [ -n "$(ls -A "$DEST" 2>/dev/null)" ]; then
   die "$DEST exists and is not a homenv checkout. Move it away or set HOMENV_HOME to another folder."
 else
   say "Downloading homenv into $DEST ..."
+  fresh=1
   if [ -n "$REF" ]; then
     git clone -q --branch "$REF" "$REPO" "$DEST" || die "could not clone $REPO"
   else
     git clone -q "$REPO" "$DEST" || die "could not clone $REPO"
     # A release is what gets installed; the development line only when there is no release yet.
-    latest="$(git -C "$DEST" tag --list 'v*' --sort=version:refname | tail -1)"
+    latest="$(git -C "$DEST" tag --list 'v*' --sort=version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | tail -1 || true)"
     if [ -n "$latest" ]; then git -C "$DEST" -c advice.detachedHead=false checkout -q "refs/tags/$latest" || die "could not switch to $latest"; fi
+  fi
+fi
+
+# Check that what was downloaded is a genuine release. This first download has nothing older to
+# compare against, so the key it is checked with comes with it: compare the fingerprint printed
+# here with the one in the README if you want to be sure. Later updates are checked against the
+# key already on your machine.
+if [ "$fresh" -eq 1 ] && [ -x "$DEST/bin/homenv" ] && "$DEST/bin/homenv" help 2>/dev/null | grep -q 'homenv verify'; then
+  if "$DEST/bin/homenv" verify >/dev/null 2>&1; then
+    say "Checked: $("$DEST/bin/homenv" verify 2>&1 | head -1 | sed 's/^[^a-z]*//')"
+    if [ -s "$DEST/release/allowed_signers" ] && command -v ssh-keygen >/dev/null 2>&1; then
+      say "Release key: $(grep -v '^#' "$DEST/release/allowed_signers" | head -1 | awk '{ print $(NF-1), $NF }' | ssh-keygen -lf - 2>/dev/null | awk '{ print $2 }')"
+    fi
+  elif [ -n "$(git -C "$DEST" describe --tags --exact-match HEAD 2>/dev/null || true)" ] && [ -z "$REF" ]; then
+    "$DEST/bin/homenv" verify || true
+    die "the downloaded release could not be verified, so it was not set up. It is in $DEST; delete that folder."
   fi
 fi
 
@@ -83,3 +102,5 @@ say "  homenv setup         choose ports, domain names and memory limits"
 say "  homenv new myapp     create your first project"
 say "  henv ...             the short name: henv up is the same as homenv up"
 say "Update later with:  homenv update"
+}
+main "$@"

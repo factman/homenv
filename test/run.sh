@@ -334,6 +334,67 @@ t_security() {
   has "the agent must ask before trusting" "homenv trust" "$(awk '/"ask"/,/\]/' "$d/.claude/settings.json")"
 }
 
+t_release() {
+  group "signed releases"
+  command -v ssh-keygen >/dev/null 2>&1 || { pass "skipped: no ssh-keygen"; return; }
+  local r="$WORK/rel" src tool h out
+  mkdir -p "$r"; src="$r/src"; tool="$r/tool"; h="$r/installed"
+  ssh-keygen -q -t ed25519 -N '' -C test -f "$r/key" && ssh-keygen -q -t ed25519 -N '' -C other -f "$r/other" || { fail "make test keys"; return; }
+  # a copy of this checkout whose release key is the test key
+  git clone -q "$REPO" "$src" 2>/dev/null || { fail "clone for release test"; return; }
+  ( cd "$REPO" && git ls-files -co --exclude-standard -z | tar cf - --null -T - 2>/dev/null ) | tar xf - -C "$src"
+  git -C "$src" config user.email t@example.com; git -C "$src" config user.name t
+  printf 'homenv-release namespaces="git" %s\n' "$(cut -d' ' -f1,2 "$r/key.pub")" > "$src/release/allowed_signers"
+  git -C "$src" add -A >/dev/null 2>&1; git -C "$src" commit -qm "test key" >/dev/null 2>&1
+  cp -R "$src" "$tool"; git clone -q "$src" "$h" 2>/dev/null
+  sign() { git -C "$src" commit -q --allow-empty -m "$1" && git -C "$src" -c gpg.format=ssh -c user.signingkey="$2" tag -s "$1" -m "$1"; }
+  sign v9.0.1 "$r/key"
+  U() { HOMENV_DIR="$h" "$tool/bin/homenv" "$@"; }
+  check "update --to accepts a release signed by the release key" U update --to v9.0.1
+  has "verify reports a genuine release" "genuine (signed by a release key)" "$(U verify 2>&1)"
+  git -C "$src" commit -q --allow-empty -m u && git -C "$src" tag -a v9.0.2 -m unsigned
+  refuses "an unsigned release is refused" U update --to v9.0.2
+  has "the refusal says why" "not signed by a release key" "$(U update --to v9.0.2 2>&1)"
+  refuses "update does not move to an unsigned latest release" U update
+  sign v9.0.3 "$r/other"
+  refuses "a release signed by another key is refused" U update --to v9.0.3
+  git -C "$src" commit -q --allow-empty -m l && git -C "$src" tag v9.0.4
+  refuses "a tag with no signature at all is refused" U update --to v9.0.4
+  is "nothing was changed by the refusals" "v9.0.1" "$(git -C "$h" describe --tags --exact-match HEAD 2>&1)"
+  sign v9.1.0 "$r/key"
+  has "update moves to a newer signed release" "v9.1.0" "$(U update 2>&1; git -C "$h" describe --tags --exact-match HEAD 2>&1)"
+  git -C "$src" commit -q --allow-empty -m odd && git -C "$src" tag -a v99-evil -m x
+  has "odd tag names are not treated as releases" "is the latest release" "$(U update 2>&1)"
+  check "an old release is accepted at its known commit" U update --to v0.6.0
+  has "verify explains an old release" "before releases were signed" "$(U verify 2>&1)"
+  git -C "$h" tag -f v0.5.0 v9.1.0 >/dev/null 2>&1
+  refuses "an old release moved to another commit is refused" U update --to v0.5.0
+  git -C "$h" tag -f v0.5.0 611be6d4a523c83c8f54bbc8d9b5f1066347a79d >/dev/null 2>&1
+  # checksums
+  ( cd "$src" && git checkout -q -B main v9.1.0 2>/dev/null; scripts/release.sh sums >/dev/null && git add -A && git commit -qm sums ) 2>/dev/null
+  sign v9.2.0 "$r/key"
+  check "update to the release with checksums" U update --to v9.2.0
+  has "verify checks every file" "files match release/SHA256SUMS" "$(U verify 2>&1)"
+  echo "# tampered" >> "$h/skills/homenv/SKILL.md"
+  refuses "verify fails when a file was changed" U verify
+  has "verify names the changed file" "skills/homenv/SKILL.md" "$(U verify 2>&1)"
+  git -C "$h" checkout -q -- . 2>/dev/null
+  # the release script signs, and refuses a key that is not listed
+  ( cd "$src" && git checkout -q main && sed -i.bak 's/^## Unreleased.*/## 9.3.0 - test/' CHANGELOG.md && rm -f CHANGELOG.md.bak && grep -q '^## 9.3.0' CHANGELOG.md || printf '\n## 9.3.0 - test\n' >> CHANGELOG.md; git commit -qam cl ) 2>/dev/null
+  out="$(cd "$src" && HOMENV_RELEASE_SKIP_TESTS=1 HOMENV_SIGNING_KEY="$r/key" scripts/release.sh 9.3.0 2>&1)" && pass "release.sh cuts a release" || fail "release.sh cuts a release" "$out"
+  check "its tag is signed by the release key" git -C "$src" -c gpg.ssh.allowedSignersFile="$src/release/allowed_signers" verify-tag v9.3.0
+  is "it set the version" "homenv 9.3.0" "$("$src/bin/homenv" version 2>&1)"
+  ( cd "$src" && printf '\n## 9.4.0 - test\n' >> CHANGELOG.md && git commit -qam cl2 ) 2>/dev/null
+  refuses "release.sh refuses a key that is not listed" sh -c "cd '$src' && HOMENV_RELEASE_SKIP_TESTS=1 HOMENV_SIGNING_KEY='$r/other' scripts/release.sh 9.4.0"
+  lacks "no tag is left by the refusal" "v9.4.0" "$(git -C "$src" tag --list)"
+  # the installer checks what it downloads
+  git -C "$src" tag -d v99-evil v9.0.2 v9.0.3 v9.0.4 >/dev/null 2>&1
+  out="$(HOME="$r/home" HOMENV_HOME="$r/i1" HOMENV_REPO="$src" HOMENV_NO_PROFILE=1 bash "$src/install.sh" 2>&1)" && pass "install.sh installs a signed release" || fail "install.sh installs a signed release" "$out"
+  has "install.sh says it checked" "Checked:" "$out"
+  git -C "$src" commit -q --allow-empty -m bad && git -C "$src" tag -a v9.9.0 -m unsigned
+  refuses "install.sh refuses an unsigned latest release" env HOME="$r/home" HOMENV_HOME="$r/i2" HOMENV_REPO="$src" HOMENV_NO_PROFILE=1 bash "$src/install.sh"
+}
+
 t_completion() {
   group "shell completion"
   check "bash script parses" sh -c "'$HOMENV' completion bash | bash -n"
@@ -512,7 +573,7 @@ t_compose() {
 }
 
 # --- run --------------------------------------------------------------------------------
-GROUPS_FAST="basics yaml templates addons env envs security install completion"
+GROUPS_FAST="basics yaml templates addons env envs security install release completion"
 GROUPS_DOCKER="compose docker"
 run="$ONLY"
 if [ -z "$run" ]; then run="$GROUPS_FAST"; [ "$DOCKER" -eq 0 ] || run="$run $GROUPS_DOCKER"; fi

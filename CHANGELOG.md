@@ -3,6 +3,18 @@
 All notable changes to homenv. Versions follow [semantic versioning](https://semver.org);
 while homenv is below 1.0, a minor version may change behaviour.
 
+## Unreleased
+
+### Added
+- Signed releases. `scripts/release.sh VERSION` cuts a release whose tag is signed with an SSH
+  key listed in `release/allowed_signers`, and writes `release/SHA256SUMS`.
+- `homenv verify` checks that the installed copy is a genuine release with no changed files.
+
+### Changed
+- `homenv update` and `install.sh` accept only signed releases named `vX.Y.Z`. Releases up to
+  0.7.0, made before signing, are accepted only at their exact commits.
+- `install.sh` runs only after it has been read in full.
+
 ## 0.7.0 - 2026-12-25
 
 ### Security

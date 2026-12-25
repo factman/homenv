@@ -87,7 +87,8 @@ because the command is global. `homenv update --check` only tells you whether th
 | `homenv update --main` | The development line: the newest code, not a release |
 
 A copy that is ahead of the newest release, such as a development checkout, is left alone.
-Releases are not signed yet; a signed release tag is verified when there is one.
+Releases after 0.7.0 are signed. `homenv update` and the installer accept a release only when its
+signature checks out; [`homenv verify`](../commands/verify.md) checks the copy you have.
 
 To install a chosen version from the start, clone that tag:
 

@@ -20,7 +20,8 @@ while [ -L "$_src" ]; do
   _src="$(readlink "$_src")"
   case "$_src" in /*) ;; *) _src="$_dir/$_src" ;; esac
 done
-HOMENV_DIR="${HOMENV_DIR:-$(cd -P "$(dirname "$_src")/.." && pwd)}"
+SELF_DIR="$(cd -P "$(dirname "$_src")/.." && pwd)"   # where this very script lives; no variable changes it
+HOMENV_DIR="${HOMENV_DIR:-$SELF_DIR}"
 GLOBAL_CONFIG="${HOMENV_CONFIG:-$HOME/.config/homenv/config}"
 STATE_DIR="$(dirname "$GLOBAL_CONFIG")"          # certificates and proxy files live beside the config
 USER_TEMPLATES="${HOMENV_TEMPLATES:-$STATE_DIR/templates}"
@@ -1508,6 +1509,11 @@ cmd_doctor() {
     if proxy_running; then ok "proxy: running on port $(proxy_ports)"; else info "proxy: stopped (starts automatically when a project uses domain names)"; fi
   else info "daemon: NOT reachable - start Docker Desktop"; rc=1; fi
   if command -v git >/dev/null 2>&1; then ok "git: $(git --version)"; else info "git: MISSING"; rc=1; fi
+  case "$(release_state)" in
+    release\ *) local rt; rt="$(release_state)"; rt="${rt#* }"
+      if verify_release "$rt"; then ok "release: $rt ($VERIFY_HOW)"; else info "release: $rt NOT VERIFIED - $VERIFY_WHY (run 'homenv verify')"; fi ;;
+    development\ *) info "release: development copy, not a signed release" ;;
+  esac
   if global_https; then
     local mk
     if mk="$(mkcert_bin)"; then
@@ -2647,6 +2653,72 @@ cmd_db() {
 }
 
 # --- updating homenv itself ----------------------------------------------------------
+# --- genuine releases ---------------------------------------------------------------------
+# A release is a tag vX.Y.Z signed with a key listed in release/allowed_signers. The list that
+# counts is the one shipped with the running script, so the copy being replaced cannot vouch
+# for itself. Releases made before signing began are accepted only at their exact commits.
+SIGNERS_FILE="$SELF_DIR/release/allowed_signers"
+LEGACY_RELEASES="v0.1.0=00b69a05742a6d0cd63ff1487019fc694ac71fd3 v0.2.0=1dccc07dc86b900efa8af03657bc5a88027ce926
+ v0.3.0=c20f630a90f7a63fbc0424a5e2c9deee38bd153d v0.3.1=b8b98c11d8370a4431baa2e85c66a6a17985b6d2
+ v0.4.0=a6afabc6d4e7335b46405ec94739f4eb7574de95 v0.5.0=611be6d4a523c83c8f54bbc8d9b5f1066347a79d
+ v0.6.0=c3dbf7cc8acdb9b321599b9d7247172da7b493ac v0.7.0=eedc5bd158353655afe3f16dac1991d9d5d41375"
+release_tags() { git -C "$HOMENV_DIR" tag --list 'v*' --sort=version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; }
+# verify_release TAG -> 0 when TAG is genuine. On failure VERIFY_WHY says why.
+verify_release() {
+  local tag="$1" pin
+  VERIFY_WHY=""; VERIFY_HOW=""
+  case "$tag" in *[!v0-9.]*|'') VERIFY_WHY="'$tag' is not a version"; return 1 ;; esac
+  printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { VERIFY_WHY="'$tag' is not a version"; return 1; }
+  for pin in $LEGACY_RELEASES; do
+    [ "${pin%%=*}" = "$tag" ] || continue
+    if [ "$(git -C "$HOMENV_DIR" rev-parse --verify --quiet "refs/tags/$tag^{commit}" 2>/dev/null)" = "${pin#*=}" ]; then
+      VERIFY_HOW="made before releases were signed; matched to its known commit"; return 0
+    fi
+    VERIFY_WHY="$tag does not point at the commit it was released from"; return 1
+  done
+  [ -s "$SIGNERS_FILE" ] || { VERIFY_WHY="the list of release keys ($SIGNERS_FILE) is missing"; return 1; }
+  command -v ssh-keygen >/dev/null 2>&1 || { VERIFY_WHY="ssh-keygen is needed to check release signatures"; return 1; }
+  if git -C "$HOMENV_DIR" -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$SIGNERS_FILE" verify-tag "$tag" >/dev/null 2>&1; then
+    VERIFY_HOW="signed by a release key"; return 0
+  fi
+  VERIFY_WHY="$tag is not signed by a release key"; return 1
+}
+sha_check() { if command -v sha256sum >/dev/null 2>&1; then sha256sum -c "$@"; else shasum -a 256 -c "$@"; fi; }
+# release_state -> prints: release TAG | development TAG | unknown
+release_state() {
+  local cur latest
+  git -C "$HOMENV_DIR" rev-parse --git-dir >/dev/null 2>&1 || { echo unknown; return; }
+  cur="$(git -C "$HOMENV_DIR" describe --tags --exact-match --match 'v[0-9]*' HEAD 2>/dev/null || true)"
+  if [ -n "$cur" ]; then echo "release $cur"; return; fi
+  latest="$(git -C "$HOMENV_DIR" describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null || true)"
+  echo "development ${latest:-none}"
+}
+# homenv verify: is this copy a genuine, unchanged release?
+cmd_verify() {
+  [ $# -eq 0 ] || die "usage: homenv verify"
+  local state kind tag rc=0 bad changed sums="$HOMENV_DIR/release/SHA256SUMS"
+  state="$(release_state)"; kind="${state%% *}"; tag="${state#* }"
+  case "$kind" in
+    unknown) info "homenv at $HOMENV_DIR was not installed with git, so its origin cannot be checked."; return 1 ;;
+    release)
+      if verify_release "$tag"; then ok "release $tag: genuine ($VERIFY_HOW)"
+      else info "release $tag: NOT VERIFIED - $VERIFY_WHY"; rc=1; fi ;;
+    development) info "development copy (newer than ${tag}): not a release, so there is no signature to check" ;;
+  esac
+  changed="$(git -C "$HOMENV_DIR" status --porcelain 2>/dev/null || true)"
+  if [ -n "$changed" ]; then
+    info "files changed since that version was checked out:"; printf '%s\n' "$changed" | sed 's/^/    /' >&2
+    [ "$kind" = "development" ] || rc=1
+  else ok "files: unchanged since checkout"; fi
+  if [ "$kind" = "release" ] && [ -f "$sums" ]; then
+    bad="$(cd "$HOMENV_DIR" && sha_check release/SHA256SUMS 2>/dev/null | grep -v ': OK$' || true)"
+    if [ -z "$bad" ]; then ok "checksums: all $(wc -l < "$sums" | tr -d ' ') files match release/SHA256SUMS"
+    else info "checksums: these files do not match the release:"; printf '%s\n' "$bad" | sed 's/^/    /' >&2; rc=1; fi
+  elif [ "$kind" = "release" ]; then info "checksums: $tag was made before checksum lists were added"; fi
+  [ "$rc" -eq 0 ] || info "Reinstall or run 'homenv update --to VERSION' to get a clean copy."
+  return "$rc"
+}
+
 cmd_update() {
   local check=0 to="" main=0 before branch latest cur behind
   while [ $# -gt 0 ]; do
@@ -2662,14 +2734,10 @@ cmd_update() {
   git -C "$HOMENV_DIR" fetch -q --tags origin || die "could not reach the homenv repository"
   before="$HOMENV_VERSION"
   clean() { [ -z "$(git -C "$HOMENV_DIR" status --porcelain)" ] || die "$HOMENV_DIR has local changes, so it was not changed. Commit or discard them first."; }
-  # A signed release tag is checked when git can check it; an unsigned one is accepted as it is.
-  verify_tag() {
-    git -C "$HOMENV_DIR" cat-file -p "refs/tags/$1" 2>/dev/null | grep -q 'BEGIN \(PGP\|SSH\) SIGNATURE' || return 0
-    git -C "$HOMENV_DIR" verify-tag "$1" >/dev/null 2>&1 || die "the signature on $1 could not be verified, so nothing was changed"
-  }
+  verify_tag() { verify_release "$1" || die "$VERIFY_WHY, so nothing was changed. If you trust it anyway, check it out with git yourself."; }
   if [ -n "$to" ]; then
     git -C "$HOMENV_DIR" rev-parse --verify --quiet "refs/tags/$to" >/dev/null \
-      || die "there is no version '$to'. Versions: $(git -C "$HOMENV_DIR" tag --list 'v*' --sort=version:refname | tr '\n' ' ')"
+      || die "there is no version '$to'. Versions: $(release_tags | tr '\n' ' ')"
     clean; verify_tag "$to"
     git -C "$HOMENV_DIR" checkout -q "refs/tags/$to" || die "could not switch $HOMENV_DIR to $to"
     ok "homenv is now at $("$HOMENV_DIR/bin/homenv" version | awk '{ print $2 }') ($to). 'homenv update' moves to the latest release."
@@ -2689,11 +2757,12 @@ cmd_update() {
     if [ "$check" -eq 1 ]; then info "$behind new change(s) on the development line. Run 'homenv update --main' to get them."; return 0; fi
     clean
     git -C "$HOMENV_DIR" merge -q --ff-only '@{upstream}' || die "could not fast-forward $HOMENV_DIR; update it with git yourself"
+    warn "the development line is not a release and is not signature-checked"
     ok "Updated to the newest development code ($("$HOMENV_DIR/bin/homenv" version | awk '{ print $2 }'))."
     return 0
   fi
   # Default: the newest release.
-  latest="$(git -C "$HOMENV_DIR" tag --list 'v*' --sort=version:refname | tail -1)"
+  latest="$(release_tags | tail -1)"
   [ -n "$latest" ] || die "this copy of homenv has no releases to update to. Use 'homenv update --main' to follow the development line."
   cur="$(git -C "$HOMENV_DIR" describe --tags --exact-match HEAD 2>/dev/null || true)"
   if [ "$cur" = "$latest" ]; then ok "homenv $before ($latest) is the latest release."; return 0; fi
@@ -2773,7 +2842,7 @@ _homenv() {
   local cur prev cmd words=""
   cur="${COMP_WORDS[COMP_CWORD]}"; prev="${COMP_WORDS[COMP_CWORD-1]}"; cmd="${COMP_WORDS[1]}"
   if [ "$COMP_CWORD" -eq 1 ]; then
-    words="setup new init templates list proxy skill doctor update completion up stop down restart status url open env logs run exec build validate check trust seed promote snapshot add remove publish package db prune destroy help version"
+    words="setup new init templates list proxy skill doctor verify update completion up stop down restart status url open env logs run exec build validate check trust seed promote snapshot add remove publish package db prune destroy help version"
   else
     case "$prev" in
       --template|-t) words="$(homenv __complete templates)" ;;
@@ -2862,6 +2931,7 @@ Machine-wide:
   henv ...                                    short name for homenv: same commands, same arguments
   homenv skill install [--target DIR]         link the agent skill
   homenv doctor                               check the installation
+  homenv verify                               check that this copy is a genuine, unchanged release
 
 Inside a project (settings live in $PCONF; ENV defaults to dev):
   homenv up [ENV] [--open] [--attach] [--all] build, start and wait until the app answers
@@ -2944,6 +3014,7 @@ main() {
     proxy) cmd_proxy "$@" ;;
     setup) cmd_setup "$@" ;;
     doctor) cmd_doctor "$@" ;;
+    verify) cmd_verify "$@" ;;
     new) cmd_new "$@" ;;
     templates) cmd_templates "$@" ;;
     init) cmd_init "$@" ;;

@@ -174,4 +174,4 @@ Running `up` again is safe: it applies whatever changed.
 
 ---
 
-[← homenv doctor](doctor.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv stop →](stop.md)
+[← homenv verify](verify.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv stop →](stop.md)

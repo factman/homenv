@@ -26,6 +26,7 @@ Commands marked with * ask questions when run on a terminal. Every answer also h
 | [`homenv completion`](completion.md) | Print the tab-completion script for your shell. |
 | [`homenv skill`](skill.md) | Install the homenv agent skill for coding agents. |
 | [`homenv doctor`](doctor.md) | Check that homenv and its requirements are working. |
+| [`homenv verify`](verify.md) | Check that this copy of homenv is a genuine, unchanged release. |
 | [`homenv help`](help.md) | Show the command summary or the version. |
 
 ## Inside a project

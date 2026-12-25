@@ -33,8 +33,11 @@ A copy that is ahead of the newest release, such as a development checkout, is l
 
 It refuses to change a copy that has local changes.
 
-Releases are not signed yet. When a release tag does carry a signature, `update` verifies it and
-stops if it does not check out. A tag without a signature is accepted as it is. See
+A release is a tag of the form `vX.Y.Z`, signed with a key listed in `release/allowed_signers`.
+`update` checks the signature against the list in the copy you are running, before it changes
+anything, and stops if the tag is unsigned or signed with another key. Releases up to 0.7.0 were
+made before signing and are accepted only at their exact commits. `--main` is not a release and
+is not checked. [`homenv verify`](verify.md) checks the copy you have. See
 [Security](../guides/security.md).
 
 ## Arguments and options

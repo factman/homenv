@@ -54,4 +54,4 @@ PATH entry are reported but are not errors.
 
 ---
 
-[← homenv skill](skill.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv up →](up.md)
+[← homenv skill](skill.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv verify →](verify.md)

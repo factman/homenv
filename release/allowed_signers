@@ -1,0 +1,3 @@
+# Keys allowed to sign homenv releases. homenv update accepts a release only when its tag is
+# signed by one of these. To change the key, add the new one here in a release signed by the old one.
+homenv-release namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAl0OeiLwmLyoZuJUtHfuCh81brdf3uB6DK+Usnf6yOG
