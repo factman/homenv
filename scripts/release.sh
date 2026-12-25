@@ -57,8 +57,11 @@ printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$' || die "a
 [ -z "$(git status --porcelain)" ] || die "commit or discard your changes first"
 git rev-parse --verify --quiet "refs/tags/v$v" >/dev/null && die "v$v already exists"
 grep -q "^## $v\( \|$\)" CHANGELOG.md || die "CHANGELOG.md has no '## $v' section. Rename '## Unreleased' to '## $v - $(date +%Y-%m-%d)' first."
-key="${HOMENV_SIGNING_KEY:-$(git config user.signingkey || true)}"
+# git expands a leading ~ in this setting itself; ssh-keygen needs the real path.
+key="${HOMENV_SIGNING_KEY:-$(git config --type=path user.signingkey || true)}"
+case "$key" in "~/"*) key="$HOME/${key#\~/}" ;; esac
 [ -n "$key" ] || die "no signing key. Set it once with: git config user.signingkey ~/.ssh/YOUR_KEY"
+[ -f "$key" ] || die "the signing key $key does not exist"
 command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is needed to sign"
 if [ ! -t 0 ] && ! ssh-keygen -y -P "" -f "$key" >/dev/null 2>&1; then
   die "signing asks for the key's passphrase, so run this in your own terminal: scripts/release.sh $v"
@@ -74,10 +77,13 @@ write_sums
 write_release_data "$v"
 # Packages from npm and JSR carry no git tag, so the checksum list is signed as a file too.
 rm -f release/SHA256SUMS.sig
-ssh-keygen -Y sign -f "$key" -n file release/SHA256SUMS >/dev/null 2>&1 || die "could not sign release/SHA256SUMS"
+undo() { rm -f release/SHA256SUMS.sig; git checkout -q -- . ; }
+echo "Signing the checksum list (the first of two passphrase prompts)..."
+ssh-keygen -Y sign -f "$key" -n file release/SHA256SUMS >/dev/null \
+  || { undo; die "could not sign release/SHA256SUMS (ssh-keygen's message is above). Nothing was committed."; }
 ssh-keygen -Y verify -f release/allowed_signers -I "$(grep -v '^#' release/allowed_signers | awk 'NF { print $1; exit }')" -n file \
   -s release/SHA256SUMS.sig < release/SHA256SUMS >/dev/null 2>&1 \
-  || { git checkout -q -- . ; rm -f release/SHA256SUMS.sig; die "the checksum list was signed with a key that is not in release/allowed_signers. Nothing was committed."; }
+  || { undo; die "the checksum list was signed with a key that is not in release/allowed_signers. Nothing was committed."; }
 git add -A
 git commit -q -m "Release $v"
 publish_lines() {

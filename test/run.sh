@@ -520,6 +520,10 @@ t_release() {
   ( cd "$src" && printf '\n## 9.4.0 - test\n' >> CHANGELOG.md && git commit -qam cl2 ) 2>/dev/null
   refuses "release.sh refuses a key that is not listed" sh -c "cd '$src' && HOMENV_RELEASE_SKIP_TESTS=1 HOMENV_SIGNING_KEY='$r/other' scripts/release.sh 9.4.0"
   lacks "no tag is left by the refusal" "v9.4.0" "$(git -C "$src" tag --list)"
+  is "and the refusal leaves the tree as it was" "" "$(git -C "$src" status --porcelain)"
+  out="$(cd "$src" && HOME="$r" HOMENV_RELEASE_SKIP_TESTS=1 HOMENV_SIGNING_KEY='~/other' scripts/release.sh 9.4.0 2>&1)" || true
+  has "a key path that starts with ~ is found" "not in release/allowed_signers" "$out"
+  is "and that refusal leaves the tree clean too" "" "$(git -C "$src" status --porcelain)"
   # a beta release, and a copy installed as a package (npm, JSR): no git history, a signed checksum list
   ( cd "$src" && git checkout -q -- . && printf '\n## 9.5.0-beta.1 - test\n' >> CHANGELOG.md && git commit -qam cl3 ) 2>/dev/null
   out="$(cd "$src" && HOMENV_RELEASE_SKIP_TESTS=1 HOMENV_SIGNING_KEY="$r/key" scripts/release.sh 9.5.0-beta.1 2>&1)" && pass "release.sh cuts a beta" || fail "release.sh cuts a beta" "$out"
