@@ -1,6 +1,6 @@
 # homenv documentation
 
-Start at [index.md](index.md). This folder is also a GitHub Pages site: in the repository
-settings, under Pages, choose "Deploy from a branch", branch `main`, folder `/docs`.
+Start at [index.md](index.md). This folder is also the site at <https://homenv.vercel.app>,
+which Vercel builds from it on every push to `main` (settings in [vercel.json](vercel.json)).
 
 To preview it locally: `bundle install && bundle exec jekyll serve` in this folder.

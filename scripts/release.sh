@@ -3,10 +3,12 @@
 #
 #   scripts/release.sh 0.8.0     bump the version, write checksums, commit, create a signed tag
 #   scripts/release.sh sums      only rewrite release/SHA256SUMS for the files as they are now
+#   scripts/release.sh notes 0.8.0   print that version's section of CHANGELOG.md
 #
 # The tag is signed with your SSH key: the one in git's user.signingkey, or HOMENV_SIGNING_KEY.
 # Its public half must be listed in release/allowed_signers. Nothing is pushed; the last lines
-# say what to push.
+# say what to push. Without a terminal the script stops before the tag, when the key has a
+# passphrase, and prints the commands that create it.
 set -euo pipefail
 cd "$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -15,12 +17,37 @@ sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasu
 write_sums() {
   # Every tracked file except the list itself, in a fixed order.
   git ls-files -z | LC_ALL=C sort -z | while IFS= read -r -d '' f; do
-    case "$f" in release/SHA256SUMS) continue ;; esac
+    case "$f" in release/SHA256SUMS|docs/_data/release.yml) continue ;; esac
     [ -f "$f" ] && sha "$f"
   done > release/SHA256SUMS
 }
 
-[ $# -eq 1 ] || die "usage: scripts/release.sh VERSION | sums"
+# The docs site shows this file on its Release page. It holds the checksum of the list, so it
+# cannot be in the list itself.
+write_release_data() {
+  mkdir -p docs/_data
+  {
+    echo "# Written by scripts/release.sh. Do not edit by hand."
+    echo "version: \"$1\""
+    echo "tag: \"v$1\""
+    echo "date: \"$(date +%Y-%m-%d)\""
+    echo "files: $(wc -l < release/SHA256SUMS | tr -d ' ')"
+    echo "sums_sha256: \"$(sha release/SHA256SUMS | cut -d' ' -f1)\""
+    echo "homenv_sha256: \"$(sha bin/homenv | cut -d' ' -f1)\""
+    echo "install_sha256: \"$(sha install.sh | cut -d' ' -f1)\""
+  } > docs/_data/release.yml
+}
+
+notes() {
+  awk -v v="$1" '$1 == "##" { on = ($2 == v); next } on' CHANGELOG.md | sed -e '/./,$!d'
+}
+
+if [ "${1:-}" = "notes" ] && [ $# -eq 2 ]; then
+  n="${2#v}"
+  grep -q "^## $n\( \|$\)" CHANGELOG.md || die "CHANGELOG.md has no '## $n' section"
+  notes "$n"; exit 0
+fi
+[ $# -eq 1 ] || die "usage: scripts/release.sh VERSION | sums | notes VERSION"
 if [ "$1" = "sums" ]; then write_sums; echo "Wrote release/SHA256SUMS ($(wc -l < release/SHA256SUMS | tr -d ' ') files)."; exit 0; fi
 
 v="${1#v}"
@@ -37,11 +64,24 @@ if [ "${HOMENV_RELEASE_SKIP_TESTS:-0}" != "1" ]; then test/run.sh >/dev/null || 
 sed -i.bak "s/^HOMENV_VERSION=\".*\"/HOMENV_VERSION=\"$v\"/" bin/homenv && rm -f bin/homenv.bak
 sed -i.bak "s/\"version\": \".*\"/\"version\": \"$v\"/" .claude-plugin/plugin.json && rm -f .claude-plugin/plugin.json.bak
 write_sums
+write_release_data "$v"
 git add -A
 git commit -q -m "Release $v"
+publish_lines() {
+  echo "  git push origin main"
+  echo "  git push origin v$v"
+  echo "  scripts/release.sh notes $v | gh release create v$v --verify-tag --title \"homenv $v\" --notes-file -"
+}
+if [ ! -t 0 ] && ! ssh-keygen -y -P "" -f "$key" >/dev/null 2>&1; then
+  echo "Release $v is committed but not tagged: signing needs a terminal. Create the tag with:"
+  echo "  git -c gpg.format=ssh tag -s v$v -m \"homenv $v\""
+  echo "  git -c gpg.ssh.allowedSignersFile=release/allowed_signers verify-tag v$v"
+  echo "Then publish it with:"
+  publish_lines
+  exit 0
+fi
 git -c gpg.format=ssh -c user.signingkey="$key" tag -s "v$v" -m "homenv $v"
 git -c gpg.ssh.allowedSignersFile=release/allowed_signers verify-tag "v$v" >/dev/null 2>&1 \
   || { git tag -d "v$v" >/dev/null; die "the tag was signed with a key that is not in release/allowed_signers. The tag was removed; the commit is kept."; }
 echo "Release $v is committed and signed. Publish it with:"
-echo "  git push origin main"
-echo "  git push origin v$v"
+publish_lines

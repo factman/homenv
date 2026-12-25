@@ -3,6 +3,24 @@
 All notable changes to homenv. Versions follow [semantic versioning](https://semver.org);
 while homenv is below 1.0, a minor version may change behaviour.
 
+## 0.8.1 - 2026-12-25
+
+### Documentation
+- **The docs are a website**: <https://homenv.vercel.app>, built by Vercel from the `docs` folder
+  on every push to `main`. `docs/vercel.json` holds the build settings.
+- **Light and dark mode.** The site follows your system setting. A switch in the top bar picks
+  System, Light or Dark, and the choice is remembered.
+- **A Release page** shows the current version, its date, the signing key and the checksums of
+  `release/SHA256SUMS`, `bin/homenv` and `install.sh`.
+
+### Releasing
+- `scripts/release.sh` writes `docs/_data/release.yml` for the Release page. The file is not in
+  `release/SHA256SUMS`, because it holds that list's checksum.
+- `scripts/release.sh notes VERSION` prints a version's section of `CHANGELOG.md`, used as the
+  notes of the GitHub release.
+- Run without a terminal and with a key that has a passphrase, `scripts/release.sh` stops after
+  the release commit and prints the commands that create the signed tag.
+
 ## 0.8.0 - 2026-12-24
 
 ### Security

@@ -6,6 +6,7 @@
   border-radius: 14px;
   padding: 2.5rem 2rem;
   margin-bottom: 2rem;
+  border: 1px solid #24324a;
 }
 .hv-hero img { height: 3.5rem; width: auto; display: block; margin-bottom: 1.25rem; }
 .hv-hero p.hv-tag { font-size: 1.35rem; line-height: 1.35; font-weight: 600; margin: 0 0 0.75rem; color: #f8fafc; text-wrap: balance; }
@@ -20,6 +21,23 @@
 .hv-hero a.hv-btn.hv-ghost:hover { border-color: #f59e0b; }
 
 .hv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; margin: 1.5rem 0 2rem; }
-.hv-card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 1rem 1.1rem; border-top: 3px solid #f59e0b; }
+.hv-card { border: 1px solid $border-color; border-radius: 10px; padding: 1rem 1.1rem; border-top: 3px solid #f59e0b; }
 .hv-card h3 { margin: 0 0 0.35rem; font-size: 1rem; }
-.hv-card p { margin: 0; font-size: 0.9rem; color: #475569; }
+.hv-card p { margin: 0; font-size: 0.9rem; color: $body-text-color; }
+
+.hv-theme-toggle {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  flex-shrink: 0; align-self: center; margin: 0 0.75rem; padding: 0.3rem 0.75rem;
+  font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer;
+  color: $body-text-color; background: $base-button-color;
+  border: 1px solid $border-color; border-radius: 8px;
+}
+.hv-theme-toggle:hover { border-color: #f59e0b; }
+.hv-theme-toggle:focus-visible { outline: 2px solid #f59e0b; outline-offset: 2px; }
+.hv-theme-toggle svg { display: none; flex-shrink: 0; }
+html:not([data-hv-choice]) .hv-theme-toggle .hv-i-system,
+html[data-hv-choice="system"] .hv-theme-toggle .hv-i-system,
+html[data-hv-choice="light"] .hv-theme-toggle .hv-i-light,
+html[data-hv-choice="dark"] .hv-theme-toggle .hv-i-dark { display: block; }
+
+.hv-sum { word-break: break-all; }

@@ -1,2 +1,47 @@
 <link rel="icon" type="image/svg+xml" href="{{ '/assets/images/favicon.svg' | relative_url }}">
 <meta name="theme-color" content="#0f172a">
+<script>
+  // Colour mode: follows the reader's system unless they pick light or dark with the switch.
+  (function () {
+    var css = {
+      light: "{{ '/assets/css/just-the-docs-default.css' | relative_url }}",
+      dark: "{{ '/assets/css/just-the-docs-homenv-dark.css' | relative_url }}"
+    };
+    var order = ["system", "light", "dark"];
+    var names = { system: "System", light: "Light", dark: "Dark" };
+    var sheet = document.querySelector('link[rel="stylesheet"]');
+    var system = window.matchMedia("(prefers-color-scheme: dark)");
+    function choice() {
+      var s = null;
+      try { s = localStorage.getItem("hv-theme"); } catch (e) {}
+      return s === "light" || s === "dark" ? s : "system";
+    }
+    function apply() {
+      var c = choice();
+      var mode = c === "system" ? (system.matches ? "dark" : "light") : c;
+      if (sheet && sheet.getAttribute("href") !== css[mode]) sheet.setAttribute("href", css[mode]);
+      document.documentElement.setAttribute("data-hv-choice", c);
+      var button = document.getElementById("hv-theme-toggle");
+      var label = document.getElementById("hv-theme-label");
+      if (!button || !label) return;
+      var next = order[(order.indexOf(c) + 1) % order.length];
+      label.textContent = names[c];
+      button.setAttribute("aria-label", "Colour mode: " + names[c].toLowerCase() + ". Switch to " + names[next].toLowerCase());
+    }
+    apply();
+    document.addEventListener("DOMContentLoaded", function () {
+      apply();
+      var button = document.getElementById("hv-theme-toggle");
+      if (button) button.addEventListener("click", function () {
+        var next = order[(order.indexOf(choice()) + 1) % order.length];
+        try {
+          if (next === "system") localStorage.removeItem("hv-theme");
+          else localStorage.setItem("hv-theme", next);
+        } catch (e) {}
+        apply();
+      });
+    });
+    if (system.addEventListener) system.addEventListener("change", apply);
+    else if (system.addListener) system.addListener(apply);
+  })();
+</script>

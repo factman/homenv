@@ -54,3 +54,7 @@ myapp-dev is up (memory limits: 768m of 4.0g).
 ### [Guides](guides/index.md)
 
 [Routing](guides/routing.md) · [HTTPS](guides/https.md) · [Custom domains](guides/custom-domains.md) · [Memory](guides/memory.md) · [Data and volumes](guides/data-and-volumes.md) · [Branches and environments](guides/branching.md) · [Project layouts](guides/layouts.md) · [Editing compose files](guides/compose-files.md) · [Adding services](guides/add-ons.md) · [Deploying](guides/deploying.md) · [Publishing options](guides/publishing.md) · [Templates](guides/templates.md) · [Your own templates](guides/custom-templates.md) · [Coding agents](guides/coding-agents.md) · [Security](guides/security.md) · [Troubleshooting](guides/troubleshooting.md) · [Developing homenv](guides/developing.md)
+
+### [Release](release.md)
+
+The current version, its signature and its checksums.

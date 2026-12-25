@@ -20,9 +20,8 @@ choose to.
 
 Status: early, built for personal use.
 
-**Documentation:** the [docs](docs/index.md) folder has a page for every command, the settings
-files and the guides. It is also a ready GitHub Pages site (Settings → Pages → branch `main`,
-folder `/docs`).
+**Documentation:** [homenv.vercel.app](https://homenv.vercel.app) | [docs folder](docs/index.md).
+Both have a page for every command, the settings files and the guides.
 
 ## Requirements
 

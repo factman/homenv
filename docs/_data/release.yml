@@ -1,0 +1,8 @@
+# Written by scripts/release.sh. Do not edit by hand.
+version: "0.8.0"
+tag: "v0.8.0"
+date: "2026-12-24"
+files: 471
+sums_sha256: "7f4be2fd50324d94b4b8cda3aeee8866d41652622c5396c6b294a17aba630d09"
+homenv_sha256: "3a24d3896f741957d1ee42df940e46c9eb621776a2a070e9469afcc962e1bccb"
+install_sha256: "0a1dd84003f59a7fa09808e1433acc873420147a8117a7ee417c019cc331e96c"

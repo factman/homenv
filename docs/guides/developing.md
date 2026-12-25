@@ -65,15 +65,21 @@ default so it works as added. `test/run.sh addons compose` checks it.
 1. In `CHANGELOG.md`, rename `## Unreleased` to `## 0.8.0 - DATE`. Commit.
 2. Run `test/run.sh --docker`.
 3. Run `scripts/release.sh 0.8.0`. It sets the version in `bin/homenv` and
-   `.claude-plugin/plugin.json`, writes `release/SHA256SUMS`, commits, creates the tag `v0.8.0`
-   signed with your SSH key, and checks the signature against `release/allowed_signers`.
-4. Push what it tells you to: `main`, then the tag.
+   `.claude-plugin/plugin.json`, writes `release/SHA256SUMS` and `docs/_data/release.yml` (what
+   the [Release](../release.md) page shows), commits, creates the tag `v0.8.0` signed with your
+   SSH key, and checks the signature against `release/allowed_signers`. Run without a terminal
+   and with a key that has a passphrase, it stops after the commit and prints the commands
+   that create the tag.
+4. Run what it tells you to: push `main`, push the tag, then create the GitHub release with
+   `gh release create`. `scripts/release.sh notes 0.8.0` prints that version's section of
+   `CHANGELOG.md`, which becomes the release notes.
 
 The signing key is the one in git's `user.signingkey` (set once with
 `git config user.signingkey ~/.ssh/YOUR_KEY`), or `HOMENV_SIGNING_KEY`. Its public half must be in
 `release/allowed_signers`. To change keys, add the new public key to that file in a release
 signed with the old key; from the next release on, either key is accepted, and the old one can
-be removed a release later. `scripts/release.sh sums` only rewrites the checksum list.
+be removed a release later. `scripts/release.sh sums` only rewrites the checksum list. `docs/_data/release.yml` is not in
+that list, because it holds the list's own checksum.
 
 [`homenv update`](../commands/update.md) on other machines moves to the newest tag that starts
 with `v`, so a change reaches users only when it is tagged. `homenv update --main` follows
