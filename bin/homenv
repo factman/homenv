@@ -2266,8 +2266,8 @@ cmd_doctor() {
       if verify_release "$rt"; then ok "release: $rt ($VERIFY_HOW)"; else info "release: $rt NOT VERIFIED - $VERIFY_WHY (run 'homenv verify')"; fi ;;
     development\ *) info "release: development copy, not a signed release" ;;
     *) if [ "$(install_kind)" = "package" ]; then
-         if verify_package >/dev/null 2>&1; then ok "release: $HOMENV_VERSION, a package ($(package_source)) with a signed checksum list"
-         else info "release: $HOMENV_VERSION, a package ($(package_source)), NOT VERIFIED (run 'homenv verify')"; fi
+         if verify_package >/dev/null 2>&1; then ok "release: $HOMENV_VERSION, a package ($(package_label)) with a signed checksum list"
+         else info "release: $HOMENV_VERSION, a package ($(package_label)), NOT VERIFIED (run 'homenv verify')"; fi
        fi ;;
   esac
   local st
@@ -2295,7 +2295,8 @@ cmd_doctor() {
     *":$HOMENV_DIR/bin:"*) ok "PATH: ok" ;;
     *) if [ "$(install_kind)" != "package" ]; then info "PATH: $HOMENV_DIR/bin is not on PATH"
        elif [ "$(package_source)" = "npx" ]; then info "PATH: running through npx, so there is no 'homenv' command. To get one: npm install -g @arcstack/homenv@beta"
-       elif command -v homenv >/dev/null 2>&1; then ok "PATH: ok (installed as a package: $(package_source))"
+       elif [ "$(package_source)" = "npm-local" ]; then ok "PATH: installed inside a project ($(pkg_home)): run it there with 'npx homenv' or from a package.json script"
+       elif command -v homenv >/dev/null 2>&1; then ok "PATH: ok (installed as a package: $(package_label))"
        else info "PATH: 'homenv' is not on PATH; the package's bin folder is missing from it"; fi ;;
   esac
   return $rc
@@ -3542,22 +3543,117 @@ install_kind() {
   elif [ -f "$HOMENV_DIR/release/SHA256SUMS" ]; then echo package
   else echo unknown; fi
 }
-# package_source -> npx | npm | jsr | package, from where the copy sits.
+PKG_NAME="@arcstack/homenv"
+# pkg_home -> the folder whose node_modules holds this copy; nothing when it is not under one.
+pkg_home() { case "$HOMENV_DIR" in */node_modules/*) printf '%s\n' "${HOMENV_DIR%%/node_modules/*}" ;; esac; }
+# package_source -> npx | npm-global | npm-local | jsr | package, from where the copy sits.
+# npm-local is a copy inside one project's node_modules (npm, pnpm, yarn or bun put it there).
+PKG_SOURCE=""
 package_source() {
-  case "$HOMENV_DIR/" in
-    */_npx/*) echo npx ;;
-    */node_modules/*) echo npm ;;
-    */homenv/jsr/*) echo jsr ;;
-    *) echo package ;;
+  local home groot
+  if [ -z "$PKG_SOURCE" ]; then
+    case "$HOMENV_DIR/" in
+      */_npx/*) PKG_SOURCE=npx ;;
+      */homenv/jsr/*) PKG_SOURCE=jsr ;;
+      */node_modules/*)
+        home="$(pkg_home)"; groot="$(npm root -g 2>/dev/null || true)"
+        if [ -n "$groot" ] && [ "$(cd -P "$groot" 2>/dev/null && pwd)" = "$(cd -P "$home/node_modules" 2>/dev/null && pwd)" ]; then PKG_SOURCE=npm-global
+        elif [ -f "$home/package.json" ]; then PKG_SOURCE=npm-local
+        else PKG_SOURCE=npm-global; fi ;;
+      *) PKG_SOURCE=package ;;
+    esac
+  fi
+  printf '%s\n' "$PKG_SOURCE"
+}
+package_label() {
+  case "$(package_source)" in
+    npm-global) echo "npm, global" ;;
+    npm-local) echo "npm, local to $(pkg_home)" ;;
+    *) package_source ;;
   esac
 }
-package_update_hint() {
-  case "$(package_source)" in
-    npx) echo "npx always runs the version you name: npx @arcstack/homenv@beta ..." ;;
-    npm) echo "npm install -g @arcstack/homenv@beta" ;;
-    jsr) echo "run the newer version: deno run -A jsr:@arcstack/homenv@VERSION ..." ;;
-    *) echo "install the newer package with the tool that installed this one" ;;
+# pkg_manager DIR -> the tool that owns that project's node_modules.
+pkg_manager() {
+  if [ -f "$1/pnpm-lock.yaml" ]; then echo pnpm
+  elif [ -f "$1/yarn.lock" ]; then echo yarn
+  elif [ -f "$1/bun.lock" ] || [ -f "$1/bun.lockb" ]; then echo bun
+  else echo npm; fi
+}
+# ver_newer A B -> 0 when version A is newer than B. A beta is older than its release.
+ver_key() { printf '%s\n' "${1#v}" | awk -F'[.-]' '{ printf "%05d%05d%05d%d%05d\n", $1, $2, $3, ($4 == "beta" ? 0 : 1), ($4 == "beta" ? $5 : 0) }'; }
+ver_newer() { [ "$(ver_key "$1")" \> "$(ver_key "$2")" ]; }
+# registry_latest SOURCE TAG -> the newest version the registry offers: TAG is "latest"
+# (releases only) or "beta" (betas count too). Fails when the registry cannot be asked.
+registry_latest() {
+  local best="" v list=""
+  if [ "$1" = "jsr" ]; then
+    command -v curl >/dev/null 2>&1 || return 1
+    list="$(curl -fsSL --max-time 15 "https://jsr.io/$PKG_NAME/meta.json" 2>/dev/null | grep -Eo '"[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?"' | tr -d '"' || true)"
+  else
+    command -v npm >/dev/null 2>&1 || return 1
+    list="$(npm view "$PKG_NAME" dist-tags.latest 2>/dev/null | head -1 || true)"
+    [ "$2" != "beta" ] || list="$list $(npm view "$PKG_NAME" dist-tags.beta 2>/dev/null | head -1 || true)"
+  fi
+  for v in $list; do
+    matches "v$v" "$VERSION_RE" || continue
+    if [ "$2" != "beta" ]; then case "$v" in *-beta.*) continue ;; esac; fi
+    if [ -z "$best" ] || ver_newer "$v" "$best"; then best="$v"; fi
+  done
+  [ -n "$best" ] && printf '%s\n' "$best"
+}
+# update_package CHECK TO BETA WHERE - 'homenv update' for a copy that came from a registry.
+# WHERE is "global", "local" or empty (the install this copy is).
+update_package() {
+  local check="$1" to="$2" beta="$3" where="$4" src tag="latest" latest home="" mgr dev="" new what
+  local cmd=()
+  src="$(package_source)"
+  case "$HOMENV_VERSION$beta" in *beta*) tag="beta" ;; esac
+  if [ -n "$to" ]; then
+    latest="${to#v}"; matches "v$latest" "$VERSION_RE" || die "'$to' is not a version (for example 0.9.0-beta.1)"
+  else
+    latest="$(registry_latest "$src" "$tag")" \
+      || die "could not ask the registry for the newest version. Check the connection, or name one: homenv update --to VERSION"
+    if ! ver_newer "$latest" "$HOMENV_VERSION"; then ok "homenv $HOMENV_VERSION is the latest release ($(package_label))."; return 0; fi
+  fi
+  if [ "$check" -eq 1 ]; then
+    info "Release $latest is available (this is $HOMENV_VERSION, $(package_label)). Run 'homenv update' to install it."; return 0
+  fi
+  # Which install to change: the one this copy is, unless --global or --local says otherwise.
+  case "$where" in
+    global) src="npm-global" ;;
+    local) if [ "$src" != "npm-local" ]; then
+             home="$PWD"
+             [ -f "$home/package.json" ] || die "--local updates the homenv inside a project: run it in the folder that holds the project's package.json"
+             src="npm-local"
+           fi ;;
   esac
+  case "$src" in
+    npx) info "npx has no install to update. Run the new version with:"; info "  npx $PKG_NAME@$latest ..."; return 0 ;;
+    jsr) info "Deno runs the version you name. For $latest:"
+         info "  deno install -g -A -f -n homenv jsr:$PKG_NAME@$latest     (if you installed the command)"
+         info "  deno run -A jsr:$PKG_NAME@$latest ...                     (to run it once)"; return 0 ;;
+    package) info "Install $PKG_NAME@$latest with the tool that installed this copy."; return 0 ;;
+    npm-global) cmd=(npm install -g "$PKG_NAME@$latest"); what="the global install" ;;
+    npm-local)
+      [ -n "$home" ] || home="$(pkg_home)"
+      mgr="$(pkg_manager "$home")"
+      # Listed under devDependencies? Then it stays a development dependency.
+      awk -v n="\"$PKG_NAME\"" '{ all = all $0 " " } END { i = index(all, "\"devDependencies\""); if (!i) exit 1; rest = substr(all, i); j = index(rest, "}"); if (j) rest = substr(rest, 1, j); exit index(rest, n) ? 0 : 1 }' "$home/package.json" 2>/dev/null && dev=1
+      case "$mgr" in
+        npm) cmd=(npm install); [ -z "$dev" ] || cmd+=(--save-dev) ;;
+        bun) cmd=(bun add); [ -z "$dev" ] || cmd+=(-d) ;;
+        *) cmd=("$mgr" add); [ -z "$dev" ] || cmd+=(-D) ;;
+      esac
+      cmd+=("$PKG_NAME@$latest"); what="the install in $home" ;;
+  esac
+  command -v "${cmd[0]}" >/dev/null 2>&1 || die "${cmd[0]} is needed to update $what, and it is not on the PATH"
+  info "Updating $what: ${cmd[*]}"
+  ( [ -z "$home" ] || cd "$home"; "${cmd[@]}" ) || die "the install failed, so homenv was not updated"
+  if [ -n "$home" ]; then new="$home/node_modules/$PKG_NAME/bin/homenv"; else new="$(npm root -g 2>/dev/null)/$PKG_NAME/bin/homenv"; fi
+  if [ ! -x "$new" ]; then warn "the install finished, but there is no homenv at $new"; return 0; fi
+  if "$new" verify >/dev/null 2>&1; then ok "Updated $what: homenv $HOMENV_VERSION -> $("$new" version | awk '{ print $2 }'), checked against the release key."
+  else warn "homenv $("$new" version | awk '{ print $2 }') is installed, but 'homenv verify' fails on it: run it to see why"; fi
+  "$new" skill-refresh || true
 }
 # verify_release TAG -> 0 when TAG is genuine. On failure VERIFY_WHY says why.
 verify_release() {
@@ -3594,7 +3690,7 @@ release_state() {
 # names files a package leaves out (docs, tests), so files that are absent are not compared.
 verify_package() {
   local sums="$HOMENV_DIR/release/SHA256SUMS" sig="$HOMENV_DIR/release/SHA256SUMS.sig" rc=0 who="" tmp bad n f h
-  info "homenv $HOMENV_VERSION, installed as a package ($(package_source)) at $HOMENV_DIR"
+  info "homenv $HOMENV_VERSION, installed as a package ($(package_label)) at $HOMENV_DIR"
   if [ ! -s "$sig" ]; then info "release: NOT VERIFIED - the package has no signature (release/SHA256SUMS.sig)"; rc=1
   elif [ ! -s "$SIGNERS_FILE" ]; then info "release: NOT VERIFIED - the list of release keys ($SIGNERS_FILE) is missing"; rc=1
   elif ! command -v ssh-keygen >/dev/null 2>&1; then info "release: NOT VERIFIED - ssh-keygen is needed to check release signatures"; rc=1
@@ -3646,7 +3742,7 @@ cmd_verify() {
 }
 
 cmd_update() {
-  local check=0 to="" main=0 before branch latest cur behind allow_old=0 beta=""
+  local check=0 to="" main=0 before branch latest cur behind allow_old=0 beta="" where=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --check) check=1 ;;
@@ -3654,14 +3750,17 @@ cmd_update() {
       --to) shift; to="${1:-}"; [ -n "$to" ] || die "--to needs a version, for example: homenv update --to v0.6.0" ;;
       --allow-unsigned) allow_old=1 ;;
       --beta) beta="beta" ;;
-      *) die "usage: homenv update [--check] [--beta] [--to VERSION | --main]" ;;
+      --global) [ "$where" != "local" ] || die "use --global or --local, not both"; where="global" ;;
+      --local) [ "$where" != "global" ] || die "use --global or --local, not both"; where="local" ;;
+      *) die "usage: homenv update [--check] [--beta] [--global | --local] [--to VERSION | --main]" ;;
     esac; shift
   done
   if [ "$(install_kind)" = "package" ]; then
-    info "homenv $HOMENV_VERSION was installed as a package, so the tool that installed it updates it:"
-    info "  $(package_update_hint)"
-    return 0
+    [ "$main" -eq 0 ] || die "--main follows the git repository; this copy is a package. Use: homenv update [--to VERSION]"
+    update_package "$check" "$to" "$beta" "$where"
+    return $?
   fi
+  [ -z "$where" ] || die "--global and --local choose which package install to update; this copy is a git checkout, which 'homenv update' moves along its releases"
   # A copy that is itself a beta keeps following betas.
   case "$HOMENV_VERSION" in *-beta.*) beta="beta" ;; esac
   git -C "$HOMENV_DIR" rev-parse --git-dir >/dev/null 2>&1 \
@@ -3818,7 +3917,7 @@ _homenv() {
         proxy) words="up down status logs" ;;
         skill) words="install --target" ;;
         completion) words="bash zsh install uninstall" ;;
-        update) words="--check --beta --to --main" ;;
+        update) words="--check --beta --global --local --to --main" ;;
         seed) words="$(homenv __complete envs)" ;;
         trust) words="--yes --revoke" ;;
         promote) words="$(homenv __complete envs) --no-up" ;;
@@ -3884,7 +3983,7 @@ Machine-wide:
   homenv stop|down --global                   stop or remove every environment on this machine
 * homenv prune [--cache] [--yes]              clear leftovers: old image layers, orphaned environments
   homenv proxy up|down|status|logs            the shared reverse proxy (domain names only)
-  homenv update [--check] [--beta] [--to VERSION | --main]
+  homenv update [--check] [--beta] [--global | --local] [--to VERSION | --main]
                                               move to the latest release, a chosen one, or the
                                               development line
   homenv completion install | uninstall       turn Tab completion on or off in your shell profile

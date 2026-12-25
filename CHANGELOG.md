@@ -20,7 +20,12 @@ The first beta. From here on every release is a beta until 1.0 is near.
 - **`homenv verify` on a package.** A copy from npm or JSR has no git tag, so each release now
   carries `release/SHA256SUMS.sig`, a signature over the checksum list by the release key.
   `verify` checks that signature and every file in the package.
-- **`homenv update` on a package** prints the command that updates it and changes nothing.
+- **`homenv update` on a package** asks the registry for the newest version and installs it:
+  `npm install -g` for a global install, the project's own package manager (npm, pnpm, yarn or
+  bun) for a copy inside a project. `--global` and `--local` say which install to change. Run
+  through npx or Deno it prints the command with the new version. Afterwards it runs
+  `homenv verify` on the new copy and refreshes the agent skill copies. `update --check` only
+  reports. homenv contacts a registry only when you run `update`.
 - `scripts/publish.sh` publishes a release to npm, GitHub Packages and JSR.
 - **A `next` template**: a Next.js app, one service with pages and API routes.
   `next-node` remains the Next.js front end with a separate Node API.

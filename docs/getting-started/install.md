@@ -35,6 +35,17 @@ package belongs to the Node version that was active when you installed it: after
 another version, install it again there, or bring your global packages along with
 `nvm install NEW --reinstall-packages-from=OLD`.
 
+To keep homenv inside one project instead of installing it for the whole machine, add it to
+that project and run it with npx there:
+
+```bash
+npm install --save-dev @arcstack/homenv@beta
+```
+
+```bash
+npx homenv doctor
+```
+
 To run it once without installing, use npx:
 
 ```bash
@@ -44,8 +55,9 @@ npx @arcstack/homenv@beta doctor
 npx downloads the package into npm's cache and runs it from there. That suits a first look.
 For daily use install it, so `homenv` is a command of its own and Tab completion can find it.
 
-Update with the same install command. [`homenv update`](../commands/update.md) on a package
-only tells you that command.
+[`homenv update`](../commands/update.md) asks the registry for the newest version and installs
+it: globally for a global install, into the project for a copy inside one. `homenv update --check`
+only reports. Use `--global` or `--local` to say which install you mean.
 
 ## With Deno
 

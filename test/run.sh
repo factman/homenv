@@ -532,8 +532,50 @@ t_release() {
   local pk="$r/pkg/node_modules/homenv"; mkdir -p "$pk"; ( cd "$src" && git archive HEAD ) | tar xf - -C "$pk"
   out="$("$pk/bin/homenv" verify 2>&1)" && pass "a package verifies" || fail "a package verifies" "$out"
   has "by its signed checksum list" "checksum list signed by a release key" "$out"
-  has "and says where it came from" "(npm)" "$out"
-  has "a package is updated by npm" "npm install -g @arcstack/homenv@beta" "$("$pk/bin/homenv" update --check 2>&1)"
+  has "and says where it came from" "(npm, global)" "$out"
+  # updating a package: ask the registry, then install globally or into the project it sits in
+  local fb="$r/fakebin" gp="$r/g" lp="$r/proj" g l log="$r/npm.log"
+  g="$gp/node_modules/@arcstack/homenv"; l="$lp/node_modules/@arcstack/homenv"
+  mkdir -p "$fb" "$g" "$l" "$r/empty"
+  ( cd "$src" && git archive HEAD ) | tar xf - -C "$g"; ( cd "$src" && git archive HEAD ) | tar xf - -C "$l"
+  printf '{ "name": "proj", "devDependencies": { "@arcstack/homenv": "^9.5.0-beta.1" } }\n' > "$lp/package.json"
+  cat > "$fb/npm" <<'FAKE'
+#!/bin/sh
+echo "$(basename "$0") $*" >> "$FAKE_LOG"
+[ "$1 $2" != "root -g" ] || echo "$FAKE_GROOT"
+if [ "$1" = "view" ]; then case "$3" in dist-tags.beta) echo "$FAKE_BETA" ;; dist-tags.latest) echo "$FAKE_LATEST" ;; esac; fi
+exit 0
+FAKE
+  chmod +x "$fb/npm"; cp "$fb/npm" "$fb/pnpm"
+  P() { ( cd "${PDIR:-$r/empty}" && PATH="$fb:$PATH" FAKE_LOG="$log" FAKE_GROOT="$gp/node_modules" FAKE_BETA="${BETA-9.5.0-beta.2}" FAKE_LATEST="${LATEST-}" "$@" ); }
+  check "a beta is older than its release" fn ver_newer 0.9.0 0.9.0-beta.3
+  refuses "beta numbers compare as numbers" fn ver_newer 0.9.0-beta.2 0.9.0-beta.10
+  check "a later minor beats an earlier patch" fn ver_newer 0.10.0-beta.1 0.9.5
+  out="$(P "$g/bin/homenv" update --check 2>&1)"
+  has "update --check on a package asks the registry" "Release 9.5.0-beta.2 is available" "$out"
+  has "and names the kind of install" "npm, global" "$out"
+  has "a package on the newest version says so" "is the latest release" "$(BETA=9.5.0-beta.1 P "$g/bin/homenv" update --check 2>&1)"
+  has "a newer release beats an older beta" "Release 9.5.0 is available" "$(BETA=9.5.0-beta.1 LATEST=9.5.0 P "$g/bin/homenv" update --check 2>&1)"
+  refuses "update says so when the registry cannot be asked" env BETA= LATEST= PATH="$fb:$PATH" FAKE_LOG="$log" FAKE_GROOT="$gp/node_modules" FAKE_BETA= FAKE_LATEST= "$g/bin/homenv" update --check
+  : > "$log"; out="$(P "$g/bin/homenv" update 2>&1)"
+  has "update on a global package installs globally" "npm install -g @arcstack/homenv@9.5.0-beta.2" "$(cat "$log")"
+  has "and says which install it changes" "the global install" "$out"
+  has "a copy inside a project is seen as local" "local to $lp" "$(P "$l/bin/homenv" update --check 2>&1)"
+  : > "$log"; out="$(P "$l/bin/homenv" update 2>&1)"
+  has "update on a local package installs into that project" "npm install --save-dev @arcstack/homenv@9.5.0-beta.2" "$(cat "$log")"
+  lacks "and not globally" "install -g" "$(cat "$log")"
+  has "it names the project" "the install in $lp" "$out"
+  : > "$lp/pnpm-lock.yaml"; : > "$log"; P "$l/bin/homenv" update >/dev/null 2>&1
+  has "a pnpm project is updated with pnpm" "pnpm add -D @arcstack/homenv@9.5.0-beta.2" "$(cat "$log")"
+  rm -f "$lp/pnpm-lock.yaml"; : > "$log"; P "$l/bin/homenv" update --global >/dev/null 2>&1
+  has "--global updates the global install from a local copy" "npm install -g @arcstack/homenv@9.5.0-beta.2" "$(cat "$log")"
+  : > "$log"; PDIR="$lp" P "$g/bin/homenv" update --local >/dev/null 2>&1
+  has "--local updates the project you are in from a global copy" "npm install --save-dev @arcstack/homenv@9.5.0-beta.2" "$(cat "$log")"
+  refuses "--local needs a project folder" env PATH="$fb:$PATH" FAKE_LOG="$log" FAKE_GROOT="$gp/node_modules" FAKE_BETA=9.5.0-beta.2 sh -c "cd '$r/empty' && '$g/bin/homenv' update --local"
+  : > "$log"; P "$g/bin/homenv" update --to 9.4.0 >/dev/null 2>&1
+  has "update --to installs that version" "npm install -g @arcstack/homenv@9.4.0" "$(cat "$log")"
+  refuses "a package cannot follow --main" env PATH="$fb:$PATH" FAKE_LOG="$log" FAKE_GROOT="$gp/node_modules" "$g/bin/homenv" update --main
+  refuses "--global and --local are for packages, not a git checkout" U update --global
   printf '# changed\n' >> "$pk/addons/services/postgres/service.yaml"
   refuses "a package with a changed file fails verify" "$pk/bin/homenv" verify
   ( cd "$src" && git archive HEAD addons/services/postgres/service.yaml ) | tar xf - -C "$pk"

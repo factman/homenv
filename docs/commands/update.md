@@ -11,7 +11,7 @@ Move homenv to the latest release, to a chosen version, or to the development li
 ## Synopsis
 
 ```text
-homenv update [--check] [--beta] [--to VERSION [--allow-unsigned] | --main]
+homenv update [--check] [--beta] [--global | --local] [--to VERSION [--allow-unsigned] | --main]
 ```
 
 ## Description
@@ -29,8 +29,35 @@ project uses the new version at once, because the command is global.
 
 A plain `homenv update` after `--to` moves to the newest release again.
 
-A copy installed as a package (npm, npx, JSR) has no git history to move along. There `update`
-changes nothing and prints the command that updates it, such as `npm install -g @arcstack/homenv@beta`.
+## A copy installed as a package
+
+A copy from npm or JSR has no git history to move along, so `update` asks the registry which
+version is newest and installs it with the tool that installed this copy. What it does depends
+on where the copy sits:
+
+| This copy is | `homenv update` |
+|---|---|
+| A global npm install | Runs `npm install -g @arcstack/homenv@VERSION` |
+| Inside a project's `node_modules` | Runs the install in that project, with the tool whose lock file is there: `npm install`, `pnpm add`, `yarn add` or `bun add`. A development dependency stays one |
+| Run through npx | Installs nothing; prints the `npx` command for the new version |
+| From JSR, with Deno | Installs nothing; prints the `deno install` and `deno run` commands with the new version filled in |
+
+It prints which install it is about to change and the exact command before running it. After
+the install it runs [`homenv verify`](verify.md) on the new copy and refreshes the agent skill
+copies.
+
+| Form | What it does on a package |
+|---|---|
+| `homenv update --check` | Asks the registry and says whether a newer version is available. Installs nothing |
+| `homenv update --global` | Updates the global install, even when the copy you ran is inside a project |
+| `homenv update --local` | Updates the copy in a project. From a global copy, run it in the folder that holds the project's `package.json` |
+| `homenv update --to VERSION` | Installs that version |
+
+A copy that is a beta is offered betas and releases; `--beta` does the same for a copy that is
+not. `--main` is for git checkouts only. `--global` and `--local` are for packages only.
+
+`update` contacts the registry only when you run it. homenv never checks for new versions on its
+own.
 
 A copy that is ahead of the newest release, such as a development checkout, is left alone:
 `update` says so and changes nothing.
