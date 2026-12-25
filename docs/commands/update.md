@@ -30,7 +30,7 @@ project uses the new version at once, because the command is global.
 A plain `homenv update` after `--to` moves to the newest release again.
 
 A copy installed as a package (npm, npx, JSR) has no git history to move along. There `update`
-changes nothing and prints the command that updates it, such as `npm install -g homenv@beta`.
+changes nothing and prints the command that updates it, such as `npm install -g @arcstack/homenv@beta`.
 
 A copy that is ahead of the newest release, such as a development checkout, is left alone:
 `update` says so and changes nothing.

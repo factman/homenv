@@ -8,13 +8,12 @@ while homenv is below 1.0, a minor version may change behaviour.
 The first beta. From here on every release is a beta until 1.0 is near.
 
 ### Added
-- **Install from npm**: `npm install -g homenv@beta`, or run it once with `npx homenv@beta`.
-  It works with Node.js from nvm. The package is `homenv`; betas are published under the `beta`
-  tag, so a plain `npm install homenv` does not select one.
-- **Install with Deno from JSR**: `deno run -A jsr:@factman/homenv@VERSION`. The module fetches
+- **Install from npm**: `npm install -g @arcstack/homenv@beta`, or run it once with `npx @arcstack/homenv@beta`.
+  It works with Node.js from nvm. The package is `@arcstack/homenv` and the command it installs is `homenv`; betas are
+  published under the `beta` tag, so a plain install does not select one.
+- **Install with Deno from JSR**: `deno run -A jsr:@arcstack/homenv@VERSION`. The module fetches
   that release's archive, checks it and runs it.
-- **GitHub Packages**: the same npm package as `@factman/homenv`, private while the repository
-  is.
+- **GitHub Packages**: the same package, under the arcstack organization on GitHub.
 - **Beta versions.** A release may be `vX.Y.Z-beta.N`. `homenv update --beta` counts betas, and a
   copy that is itself a beta follows them without the option. `install.sh` installs a beta with
   `HOMENV_BETA=1`.

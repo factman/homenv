@@ -2268,7 +2268,7 @@ cmd_doctor() {
   case ":$PATH:" in
     *":$HOMENV_DIR/bin:"*) ok "PATH: ok" ;;
     *) if [ "$(install_kind)" != "package" ]; then info "PATH: $HOMENV_DIR/bin is not on PATH"
-       elif [ "$(package_source)" = "npx" ]; then info "PATH: running through npx, so there is no 'homenv' command. To get one: npm install -g homenv@beta"
+       elif [ "$(package_source)" = "npx" ]; then info "PATH: running through npx, so there is no 'homenv' command. To get one: npm install -g @arcstack/homenv@beta"
        elif command -v homenv >/dev/null 2>&1; then ok "PATH: ok (installed as a package: $(package_source))"
        else info "PATH: 'homenv' is not on PATH; the package's bin folder is missing from it"; fi ;;
   esac
@@ -3527,9 +3527,9 @@ package_source() {
 }
 package_update_hint() {
   case "$(package_source)" in
-    npx) echo "npx always runs the version you name: npx homenv@beta ..." ;;
-    npm) echo "npm install -g homenv@beta" ;;
-    jsr) echo "run the newer version: deno run -A jsr:@factman/homenv@VERSION ..." ;;
+    npx) echo "npx always runs the version you name: npx @arcstack/homenv@beta ..." ;;
+    npm) echo "npm install -g @arcstack/homenv@beta" ;;
+    jsr) echo "run the newer version: deno run -A jsr:@arcstack/homenv@VERSION ..." ;;
     *) echo "install the newer package with the tool that installed this one" ;;
   esac
 }
@@ -3584,7 +3584,6 @@ verify_package() {
   tmp="$(mktemp)"; n=0
   while IFS= read -r f; do
     h="${f#*  }"
-    [ "$h" != "package.json" ] || continue   # each registry gets its own name in this file
     if [ -f "$HOMENV_DIR/$h" ]; then printf '%s\n' "$f" >> "$tmp"; n=$((n + 1)); fi
   done < "$sums"
   bad="$(cd "$HOMENV_DIR" && sha_check "$tmp" 2>/dev/null | grep -v ': OK$' || true)"; rm -f "$tmp"

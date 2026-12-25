@@ -528,7 +528,7 @@ t_release() {
   out="$("$pk/bin/homenv" verify 2>&1)" && pass "a package verifies" || fail "a package verifies" "$out"
   has "by its signed checksum list" "checksum list signed by a release key" "$out"
   has "and says where it came from" "(npm)" "$out"
-  has "a package is updated by npm" "npm install -g homenv@beta" "$("$pk/bin/homenv" update --check 2>&1)"
+  has "a package is updated by npm" "npm install -g @arcstack/homenv@beta" "$("$pk/bin/homenv" update --check 2>&1)"
   printf '# changed\n' >> "$pk/addons/services/postgres/service.yaml"
   refuses "a package with a changed file fails verify" "$pk/bin/homenv" verify
   ( cd "$src" && git archive HEAD addons/services/postgres/service.yaml ) | tar xf - -C "$pk"

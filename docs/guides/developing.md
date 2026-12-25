@@ -77,22 +77,23 @@ default so it works as added. `test/run.sh addons compose` checks it.
 
 ### Packages
 
-`scripts/publish.sh` publishes the release that is checked out. It refuses anything but a clean
+`scripts/publish.sh` publishes the release that is checked out, as `@arcstack/homenv` on each
+registry. It refuses anything but a clean
 tree at a signed release tag.
 
 | Command | Publishes |
 |---|---|
-| `scripts/publish.sh npm` | `homenv` on the npm registry |
-| `scripts/publish.sh github` | `@factman/homenv` on GitHub Packages: the same files under the scoped name GitHub requires. Private while the repository is |
-| `scripts/publish.sh jsr` | `@factman/homenv` on JSR: the Deno entry point `deno/cli.ts` and the npm archive it unpacks |
+| `scripts/publish.sh npm` | The npm registry |
+| `scripts/publish.sh github` | GitHub Packages, under the arcstack organization on GitHub. Private unless the organization makes it public |
+| `scripts/publish.sh jsr` | JSR: the Deno entry point `deno/cli.ts` and the npm archive it unpacks |
 | `scripts/publish.sh all` | The three, in that order |
 | `scripts/publish.sh check` | Builds each package and shows what it would hold. Publishes nothing |
 
-A beta goes out under the `beta` tag on npm and GitHub Packages, so `npm install homenv` never
-selects it. JSR has no tags; a beta is a pre-release version there.
+A beta goes out under the `beta` tag on npm and GitHub Packages, so `npm install @arcstack/homenv`
+never selects it. JSR has no tags; a beta is a pre-release version there.
 
 The script holds no tokens. Sign in once per registry yourself: `npm login`, then
-`npm login --scope=@factman --registry=https://npm.pkg.github.com` with a GitHub token that has
+`npm login --scope=@arcstack --registry=https://npm.pkg.github.com` with a GitHub token that has
 the `write:packages` scope. JSR opens a browser page to approve each publish.
 
 What goes into the npm package is the `files` list in `package.json`. npm leaves out any file

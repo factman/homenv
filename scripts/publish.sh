@@ -2,19 +2,21 @@
 # Publish the release that is checked out to the package registries. Run from the repository
 # root, at a signed release tag, after scripts/release.sh and after pushing the tag.
 #
-#   scripts/publish.sh npm       the npm registry, as "homenv"
-#   scripts/publish.sh github    GitHub Packages, as "@factman/homenv" (private while the repo is)
-#   scripts/publish.sh jsr       JSR, as "@factman/homenv" (for Deno)
+# The package is "@arcstack/homenv" on all three registries.
+#
+#   scripts/publish.sh npm       the npm registry
+#   scripts/publish.sh github    GitHub Packages (the arcstack organization on GitHub; private by default)
+#   scripts/publish.sh jsr       JSR (for Deno)
 #   scripts/publish.sh all       the three, in that order
 #   scripts/publish.sh check     build the packages and show what each would hold; publish nothing
 #
 # A beta (X.Y.Z-beta.N) goes out under the "beta" tag on npm and GitHub Packages, so
-# "npm install homenv" never picks it and "npm install homenv@beta" does. JSR has no tags: there
-# a beta is a pre-release version, which a plain "jsr:@factman/homenv" does not select.
+# "npm install @arcstack/homenv" never picks it and "npm install @arcstack/homenv@beta" does. JSR has no tags: there
+# a beta is a pre-release version, which a plain "jsr:@arcstack/homenv" does not select.
 #
 # You sign in yourself, once per registry; this script holds no tokens:
 #   npm login
-#   npm login --scope=@factman --registry=https://npm.pkg.github.com     (a token with write:packages)
+#   npm login --scope=@arcstack --registry=https://npm.pkg.github.com     (a token with write:packages)
 #   JSR opens a browser page to approve each publish.
 set -euo pipefail
 cd "$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -50,24 +52,19 @@ pack() { # pack DIR -> prints the tarball path; DIR is a copy of what npm would 
 }
 
 do_npm() {
-  say "npm: homenv@$v (tag: $tag)"
+  say "npm: @arcstack/homenv@$v (tag: $tag)"
   if [ "$what" = "check" ]; then npm publish --dry-run --tag "$tag" 2>&1 | tail -6; return; fi
   npm publish --tag "$tag" --access public
 }
 
 do_github() {
-  say "GitHub Packages: @factman/homenv@$v (tag: $tag)"
-  # The same files under a scoped name, which GitHub Packages requires.
-  local dir="$work/github"
-  pack "$dir" >/dev/null
-  sed -i.bak 's|^  "name": "homenv"|  "name": "@factman/homenv"|' "$dir/package.json" && rm -f "$dir/package.json.bak"
-  grep -q '"name": "@factman/homenv"' "$dir/package.json" || die "could not rename the package"
-  if [ "$what" = "check" ]; then ( cd "$dir" && npm publish --dry-run --tag "$tag" --registry https://npm.pkg.github.com 2>&1 | tail -6 ); return; fi
-  ( cd "$dir" && npm publish --tag "$tag" --registry https://npm.pkg.github.com )
+  say "GitHub Packages: @arcstack/homenv@$v (tag: $tag)"
+  if [ "$what" = "check" ]; then npm publish --dry-run --tag "$tag" --registry https://npm.pkg.github.com 2>&1 | tail -6; return; fi
+  npm publish --tag "$tag" --registry https://npm.pkg.github.com
 }
 
 do_jsr() {
-  say "JSR: @factman/homenv@$v"
+  say "JSR: @arcstack/homenv@$v"
   # JSR reads every script in a package as a module, and the templates are not modules. So the
   # release goes up as one archive (the npm one) next to the small Deno entry point, which
   # checks the archive against the checksum written here before unpacking it.
@@ -97,6 +94,6 @@ esac
 if [ "$what" != "check" ]; then
   say ""
   say "Published. Testers install it with:"
-  say "  npm install -g homenv@$tag        or run it once:  npx homenv@$tag doctor"
-  say "  deno run -A jsr:@factman/homenv@$v doctor"
+  say "  npm install -g @arcstack/homenv@$tag        or run it once:  npx @arcstack/homenv@$tag doctor"
+  say "  deno run -A jsr:@arcstack/homenv@$v doctor"
 fi

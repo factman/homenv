@@ -3,8 +3,8 @@
 // unpacks it into a cache folder, and runs it. "homenv verify" then checks the unpacked copy
 // against the release's signed checksum list.
 //
-//   deno run -A jsr:@factman/homenv@VERSION doctor
-//   deno install -g -A -n homenv jsr:@factman/homenv@VERSION
+//   deno run -A jsr:@arcstack/homenv@VERSION doctor
+//   deno install -g -A -n homenv jsr:@arcstack/homenv@VERSION
 
 import { payload } from "./payload.ts";
 

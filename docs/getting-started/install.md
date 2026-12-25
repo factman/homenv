@@ -7,7 +7,8 @@ nav_order: 1
 # Install
 
 homenv is one shell script. There are three ways to get it: as a package from npm, as a package
-from JSR for Deno, or as a git checkout. All three give you the same `homenv` command.
+from JSR for Deno, or as a git checkout. The package is `@arcstack/homenv`; the command it
+installs is `homenv`. All three give you the same `homenv` command.
 
 homenv is in beta. A beta version looks like `0.9.0-beta.1`, and every package is published
 under the `beta` tag, so you ask for it by name.
@@ -26,7 +27,7 @@ Nothing else. The certificate tool for HTTPS is downloaded by homenv if you turn
 ## With npm
 
 ```bash
-npm install -g homenv@beta
+npm install -g @arcstack/homenv@beta
 ```
 
 This works the same whether Node.js comes from nvm, Homebrew or an installer. With nvm, a global
@@ -37,7 +38,7 @@ another version, install it again there, or bring your global packages along wit
 To run it once without installing, use npx:
 
 ```bash
-npx homenv@beta doctor
+npx @arcstack/homenv@beta doctor
 ```
 
 npx downloads the package into npm's cache and runs it from there. That suits a first look.
@@ -49,13 +50,13 @@ only tells you that command.
 ## With Deno
 
 ```bash
-deno install -g -A -n homenv jsr:@factman/homenv@VERSION
+deno install -g -A -n homenv jsr:@arcstack/homenv@VERSION
 ```
 
 Or run it once:
 
 ```bash
-deno run -A jsr:@factman/homenv@VERSION doctor
+deno run -A jsr:@arcstack/homenv@VERSION doctor
 ```
 
 Replace `VERSION` with the version on the [Release](../release.md) page, for example
@@ -67,16 +68,16 @@ unpacks it into `~/.cache/homenv/jsr/VERSION`. homenv itself still runs in bash.
 
 ## From GitHub Packages
 
-The same npm package is also on GitHub Packages as `@factman/homenv`. It is private while the
-repository is private: you need access to the repository and a GitHub token with the
-`read:packages` scope.
+The same package is also on GitHub Packages, under the arcstack organization. It is private
+unless the organization makes it public: you need access to it there and a GitHub token with
+the `read:packages` scope.
 
 ```bash
-npm login --scope=@factman --registry=https://npm.pkg.github.com
+npm login --scope=@arcstack --registry=https://npm.pkg.github.com
 ```
 
 ```bash
-npm install -g @factman/homenv@beta
+npm install -g @arcstack/homenv@beta
 ```
 
 ## Check what you installed

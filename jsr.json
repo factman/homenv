@@ -1,5 +1,5 @@
 {
-  "name": "@factman/homenv",
+  "name": "@arcstack/homenv",
   "version": "0.8.1",
   "license": "SEE LICENSE IN LICENSE",
   "exports": "./deno/cli.ts",

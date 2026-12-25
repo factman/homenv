@@ -32,11 +32,11 @@ Docker with the Compose plugin (Docker Desktop on macOS), git, bash and curl. No
 homenv is in beta. With npm (Node.js from nvm, Homebrew or an installer all work):
 
 ```bash
-npm install -g homenv@beta
+npm install -g @arcstack/homenv@beta
 ```
 
-Or run it once without installing: `npx homenv@beta doctor`. With Deno:
-`deno run -A jsr:@factman/homenv@VERSION doctor`. Then `homenv verify` checks the copy against
+Or run it once without installing: `npx @arcstack/homenv@beta doctor`. With Deno:
+`deno run -A jsr:@arcstack/homenv@VERSION doctor`. Then `homenv verify` checks the copy against
 the release's signed checksum list. The [install page](docs/getting-started/install.md) has
 every route, including GitHub Packages.
 
