@@ -3,7 +3,7 @@
 # Written for bash 3.2+ (the macOS default); needs only docker and git (mkcert for HTTPS).
 set -euo pipefail
 
-HOMENV_VERSION="0.8.0"
+HOMENV_VERSION="0.8.1"
 HOMENV_FORMAT_SUPPORTED=1
 # Helper images, pinned to exact versions so they change only with a homenv release.
 IMAGE_CLOUDFLARED="cloudflare/cloudflared:2026.12.2"
