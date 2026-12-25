@@ -6,13 +6,14 @@ Self-contained local dev environments on Docker Compose. Build, test and run who
 (frontend, API, database, storage) on your own machine, and push to the cloud only when you
 choose to.
 
-- **One environment per project, per branch.** `dev` and a local `prod` run side by side, and `homenv env add staging` adds more.
+- **One environment per project, per branch.** `dev` and a local `prod` run side by side, `homenv env add staging` adds more, and `homenv promote dev staging` moves code from one to the next.
 - **Isolated.** Each project has its own containers, private network, addresses and memory caps.
 - **Nothing hidden.** All data lives in the project's `.homenv/` folder. Delete the folder and it is gone.
 - **Ports, names, or both.** `http://localhost:3000` as usual, and `http://myapp-dev.localhost` on top.
 - **Settings and variables kept apart.** Memory and CPU limits per environment live in `homenv.yaml`. Your `.env` files reach the containers with no dotenv package.
 - **Services on tap.** `homenv add postgres` (or redis, storage, mailpit, ...) adds a working service in one command.
-- **Out when you want.** `homenv publish` gives a temporary public link; `homenv deploy` builds images that run on any Docker host.
+- **Starting data and undo points.** `seed:` commands fill a new environment on its first start. `homenv snapshot` saves all its data and restores it.
+- **Out when you want.** `homenv publish` gives a temporary public link you can list and close; `homenv package` builds images and a bundle that run on any Docker host.
 - **One settings file.** `homenv.yaml` at the project root, safe to commit.
 - **Agent-ready.** Ships a skill so coding agents can scaffold and operate environments.
 
@@ -84,7 +85,7 @@ Dockerfile targets.
 - **`blank`** is the compose files plus a general Node.js container and no imposed structure.
   It idles until a `package.json` exists, so you can scaffold anything inside it:
   `homenv run app npm create vite@latest .`, then `homenv restart dev`.
-- **Service templates** accept `--db postgres|mysql|mariadb|mongo` and `--with redis,mailpit,...` where a server process exists.
+- **Service templates** accept `--with postgres,redis,mailpit,...` where a server process exists. A database (`postgres`, `mysql`, `mariadb`, `mongo`) is added like any other add-on.
 - **CLI templates** give you a toolchain container in dev and the release binary in prod.
 - **Library templates** have a dev environment only.
 
@@ -204,8 +205,9 @@ config:
 ```
 
 **Variables** are what your app reads at run time. They live in ordinary dotenv files at the
-project root, and homenv passes every one of them into every container, so apps need no dotenv
-loader. Later files win:
+project root, and homenv passes every one of them into the containers of your services, so apps
+need no dotenv loader. Services from `homenv add` (databases and the like) do not receive them:
+they carry the label `homenv.inject_env: "false"`, which you can put on any service of your own. Later files win:
 
 `.env` → `.env.<env>` → `.env.local` → `.env.<env>.local`
 
@@ -213,6 +215,10 @@ New projects git-ignore these files and ship a `.env.example`. The variables als
 `${VAR}` in compose files, and a value under `environment:` in a compose file wins.
 `homenv env` shows the settings and which files supply variables. `inject_env: false` stops the
 passing into containers, and `env_files: false` ignores the files.
+
+`homenv validate` flags what looks like a secret in `homenv.yaml` (an error) or in a `.env` file
+that git would commit (a warning): by name, such as `PASSWORD` or `TOKEN`, and by value, such as
+one starting `sk_live_` or `ghp_`. It is a heuristic, not a secret scanner.
 
 ## Adding services
 
@@ -223,15 +229,19 @@ homenv add postgres
 writes `compose.d/postgres.yaml`, gives your app a `DATABASE_URL` and keeps the data in
 `.homenv/data/<env>/postgres`. `homenv add` with no name lists what is on offer: PostgreSQL,
 MySQL, MariaDB, MongoDB, Redis, Valkey, Memcached, S3-compatible storage, Mailpit, RabbitMQ,
-NATS, Meilisearch, Adminer and a web application firewall. `homenv remove NAME` takes one out.
+NATS, Meilisearch and Adminer. `homenv remove NAME` takes one out.
 
-## Memory
+## Memory and CPU
 
 - Give a service its own cap with `mem_limit` in the compose file (the templates read it from
   the `config:` section of `homenv.yaml`, so dev and prod can differ).
 - A service without one gets `default_memory`.
 - The limits of one environment must add up to no more than `memory`, the project budget.
   `homenv validate` and `homenv up` refuse to go over it. Set `memory: 0` for no budget.
+- `cpus` in `homenv.yaml` is the same kind of budget for the services' `cpus`. Absent or `0`
+  means none.
+- `BUDGET_MEMORY` and `BUDGET_CPUS` in an environment's `config:` section give that environment
+  its own budget.
 
 Docker has no single cap for a whole Compose project, so the budget is a check on the sum of
 the per-service caps, which are what Docker enforces.
@@ -249,6 +259,20 @@ Set `named_volumes: true` in `homenv.yaml` to allow them. They are faster on mac
 and large dependency folders, but the data then lives inside Docker's VM: deleting the project
 folder no longer removes it. Run `homenv destroy --data` first, which removes the volumes too.
 
+**Starting data.** List commands under `seed:` in `homenv.yaml`, and homenv runs them once per
+environment, after its first successful start. `homenv seed [ENV]` runs them again.
+
+```yaml
+seed:
+  - homenv exec app npm run db:migrate
+  - homenv exec app npm run db:seed
+```
+
+**Snapshots.** `homenv snapshot save [ENV] [NAME]` stores a compressed copy of the environment's
+whole data folder in `.homenv/snapshots/`, and `homenv snapshot restore ENV NAME` puts it back,
+replacing the current data. `homenv db dump` is one database as portable SQL; a snapshot is
+everything, fast, for the same service versions. Snapshots do not cover named volumes.
+
 ## Commands
 
 Run `homenv help` for the full list.
@@ -257,44 +281,48 @@ Run `homenv help` for the full list.
 |---|---|
 | `homenv setup` | Routing mode, domain, proxy ports, HTTPS, memory defaults |
 | `homenv templates` | List the project templates |
-| `homenv new [NAME] [PATH] [--template T] [--db ...] [--with ...]` | Create a project from a template |
+| `homenv new [NAME] [PATH] [--template T] [--with ADDON,...]` | Create a project from a template, with a database or other services if wanted |
 | `homenv init [PATH]` | Add homenv to an existing project without overwriting anything |
-| `homenv up [ENV] [--open]` | Build, start and wait until the app answers (`dev` by default). `--all` starts every project below the current folder |
+| `homenv up [ENV] [--open]` | Build, start, wait until the app answers and check that every service runs (`dev` by default). Seeds an environment on its first start. `--all` starts every project below the current folder |
 | `homenv stop` / `down [ENV]` | Stop, or stop and remove containers. Data is kept. `--global` acts on every environment on the machine |
-| `homenv status [--json]` / `url` / `open` | State and addresses; open the app in the browser |
-| `homenv publish [ENV] [SERVICE] [--via ngrok]` | A temporary public link, for demos and webhooks |
+| `homenv status [--json]` / `url [--json]` / `open` | State and addresses; open the app in the browser |
+| `homenv publish [ENV] [SERVICE] [--detach] [--via ngrok]` | A temporary public link, for demos and webhooks. `--detach` keeps it open in the background |
+| `homenv publish list` / `publish stop [ENV] [SERVICE] [--all]` | See what is published on this machine; close links |
 | `homenv env [ENV]` | The settings, and which `.env` files supply variables |
-| `homenv env add NAME` / `list` / `remove NAME` | Add an environment such as `staging`, tied to a branch; list or remove them |
+| `homenv env add NAME [--commit]` / `list [--json]` / `remove NAME` | Add an environment such as `staging`, tied to a branch; list or remove them |
+| `homenv promote FROM_ENV TO_ENV [--no-up]` | Bring one environment's code into the next one's branch and rebuild it: `homenv promote dev staging` |
 | `homenv logs`, `run`, `exec`, `build` | Day-to-day work inside the environment |
 | `homenv add [NAME]` / `remove NAME` | Add or remove a ready-made service |
 | `homenv db dump` / `restore` / `copy` | Back up, restore or copy an environment's database |
-| `homenv deploy [ENV] [--registry R --push] [--save]` | Build an environment into images that run on any Docker host |
+| `homenv snapshot save` / `restore` / `list` / `delete` | Save all data of an environment, and go back to it |
+| `homenv package [ENV] [--registry R --push] [--save]` | Build an environment into images and a bundle that run on any Docker host |
 | `homenv validate` | Check the compose files and `homenv.yaml` against the rules |
 | `homenv check` | Run the `check` commands from `homenv.yaml` |
+| `homenv seed [ENV]` | Run the `seed` commands from `homenv.yaml` again |
 | `homenv destroy [--data]` | Remove a project's containers, images and build files |
-| `homenv list` | Every environment on the machine, with memory use against its limit |
-| `homenv prune [--cache]` | Clear orphaned environments and leftover image layers |
+| `homenv list [--json]` | Every environment on the machine, with memory use against its limit |
+| `homenv prune [--cache]` | Clear homenv's own leftovers: orphaned environments, their certificates, old image layers of homenv projects |
 | `homenv proxy up\|down\|status` | The shared proxy (domain names only) |
-| `homenv update` / `completion` | Update homenv; print the tab-completion script |
+| `homenv update [--check] [--to VERSION]` / `completion` | Update homenv or pin it to a version; print the tab-completion script |
 | `homenv skill install` | Link the agent skill into `~/.claude/skills` |
 
 ## How a project is laid out
 
 ```
 myapp/
-├── homenv.yaml           tracked: name, routes, config, memory, checks
+├── homenv.yaml           tracked: name, routes, config, budgets, checks, seed
 ├── compose.yaml          services shared by all environments
 ├── compose.dev.yaml      dev: source bind-mounted, live reload
 ├── compose.prod.yaml     prod: self-contained images
 ├── compose.d/            services added with 'homenv add'
 ├── .env, .env.dev, ...   git-ignored: variables for your app
-├── .homenv/              git-ignored, all generated: data/ build/ run/
+├── .homenv/              git-ignored, all generated: data/ build/ run/ snapshots/ package/
 └── src/, apps/, ...      yours
 ```
 
 Rules, enforced by `homenv validate`:
 
-1. Service memory limits fit the project budget.
+1. Service memory and CPU limits fit the environment's budget.
 2. No named volumes unless `named_volumes: true`.
 3. No `ports:` in compose files: routed services are listed under `routes`.
 4. No secrets in `homenv.yaml`.
@@ -318,25 +346,54 @@ is the `branches:` section of `homenv.yaml`. `homenv up prod --working-tree` bui
 files, and `--from REF` from another ref.
 
 ```bash
-homenv env add staging     # compose.staging.yaml, settings, the staging branch, myapp-staging.localhost
+homenv env add staging --commit   # compose.staging.yaml, settings, the staging branch, committed
 homenv env list
+homenv env remove staging         # takes it out again; data and the branch are kept
 ```
 
-## Publishing and deploying
+A branch environment is built from committed files. `--commit` commits the new compose file and
+the `homenv.yaml` change and puts them on the environment's branch, so `homenv up staging` works
+at once.
+
+To promote is to move code one step closer to real use:
+
+```bash
+homenv promote dev staging    # bring your committed dev work into the staging branch, rebuild staging
+homenv promote staging prod   # release what staging runs
+```
+
+`homenv promote` never switches your checkout and never pushes. On a conflict it changes nothing
+and tells you to merge by hand. It moves code; `homenv db copy` moves data.
+
+## Publishing and packaging
 
 ```bash
 homenv publish                      # temporary public link through a Cloudflare quick tunnel
 homenv publish dev api --via ngrok  # or through your ngrok account (fixed address with --domain)
+homenv publish dev api --detach     # print the link and keep it open in the background
+homenv publish list                 # everything published on this machine, with the links
+homenv publish stop                 # close this project's links (--all: every link on the machine)
 ```
+
+Stopping or removing an environment closes its links too.
 
 ```bash
-homenv deploy                                                  # build prod into an image
-homenv deploy prod --registry docker.io/yourname --tag 1.0 --push
-homenv deploy prod --save                                      # images in a file, no registry
+homenv package                                                  # build prod into an image
+homenv package prod --registry docker.io/yourname --tag 1.0 --push
+homenv package prod --save                                      # every image in a file, no registry
 ```
 
-`homenv deploy` also writes `.homenv/deploy/<env>/`: a plain `compose.yaml` and `.env` that run
-the images on any Docker host. Values from your `.env` files are never copied into it.
+`homenv package` builds images and writes a bundle. It does not deploy anything. The bundle,
+`.homenv/package/<env>/`, runs the images on any Docker host with `docker compose up -d`:
+
+| File | Role |
+|---|---|
+| `compose.yaml` | The services, with images instead of builds |
+| `.env` | Read by Docker Compose to fill `${NAME}` in `compose.yaml`: settings, ports, addresses, and the passwords of added services. Not passed into containers |
+| `app.env` | The variables your app reads, as names without values. Passed into your own services only |
+| `images.tar.gz` | With `--save`: every image the bundle needs, built and pulled |
+
+Values from your `.env` files are never copied into it.
 
 ## Using it with coding agents
 
@@ -351,8 +408,8 @@ homenv is built so an agent can run a project without guessing. Three pieces mak
 | `.claude/settings.json` | Pre-approves the non-destructive `homenv` commands in Claude Code, so it can start, inspect and test without asking each time. `destroy` is left out on purpose |
 
 **2. The skill.** [skills/homenv](skills/homenv) is a portable Agent Skill: a `SKILL.md` plus
-reference files on scaffolding, layouts, compose editing, routing, branching and
-troubleshooting. An agent loads it when you ask for something like "set up a local environment
+reference files on scaffolding, layouts, compose editing, add-ons, routing, branching,
+packaging and publishing, and troubleshooting. An agent loads it when you ask for something like "set up a local environment
 for this repo" or "add Postgres to this project".
 
 ```bash
@@ -364,13 +421,15 @@ It is a link, not a copy, so the skill updates whenever homenv does. This reposi
 laid out as a Claude Code plugin (`.claude-plugin/plugin.json`).
 
 **3. Machine-readable output.** `homenv status --json` gives the state and addresses of every
-service, `homenv validate` reports rule breaks with the fix, and `homenv check` is the single
+service; `homenv list --json`, `homenv env list --json` and `homenv url --json` do the same for
+the machine, the project's environments and the addresses; `homenv validate` reports rule breaks with the fix, and `homenv check` is the single
 "is this ready" command. Agents should read addresses from `homenv url` or
 `homenv status --json` rather than assume a port, because ports can shift.
 
 A typical exchange: you ask the agent to add a Redis cache. It runs `homenv add redis`, then
 `homenv validate`, runs `homenv up dev`, and reads `homenv status --json` to confirm the
-service is running. It asks you before `homenv destroy` or anything that deletes data.
+service is running. It asks you before `homenv destroy`, `homenv snapshot restore`, opening a public link, or
+anything else that deletes data or reaches outside your machine.
 
 ## Without homenv
 

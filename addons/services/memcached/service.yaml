@@ -1,4 +1,6 @@
   __NAME__:
     image: memcached:1.6-alpine
     command: ["memcached", "-m", "64"]
+    labels:
+      homenv.inject_env: "false"   # this service does not need your app's variables
     mem_limit: ${MEMCACHED_MEM:-96m}

@@ -30,7 +30,7 @@ ORDER=15
 |---|---|
 | `DESCRIPTION` | Shown in the list and the menu |
 | `KIND` | `service`, `cli` or `library` |
-| `DB_SERVICE` | Service that add-ons from `--db` and `--with` are connected to. Leave empty if a database makes no sense |
+| `DB_SERVICE` | Service that add-ons from `--with` are connected to. Leave empty if a database makes no sense |
 | `ORDER` | Position in the list; lower comes first |
 
 ## Placeholders

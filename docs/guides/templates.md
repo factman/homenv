@@ -69,9 +69,11 @@ The dev server must listen on `0.0.0.0:3000`. `DEV_COMMAND` under `config: dev:`
 
 ## Databases
 
-`--db postgres` (or `mysql`, `mariadb`, `mongo`) adds the database and a `DATABASE_URL` for
-templates that have a server process. `--with redis,mailpit` adds other services the same way.
-Both are shortcuts for [`homenv add`](../commands/add.md), which works at any time later.
+`--with postgres` (or `mysql`, `mariadb`, `mongo`) adds the database and a `DATABASE_URL` for
+templates that have a server process. Other services go in the same flag:
+`--with postgres,redis,mailpit`. It is a shortcut for [`homenv add`](../commands/add.md), which
+works at any time later. On a terminal, `homenv new` offers a database choice when you give no
+`--with`.
 
 ## First start
 

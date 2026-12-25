@@ -11,4 +11,6 @@
       interval: 5s
       timeout: 3s
       retries: 20
+    labels:
+      homenv.inject_env: "false"   # this service does not need your app's variables
     mem_limit: ${POSTGRES_MEM:-384m}

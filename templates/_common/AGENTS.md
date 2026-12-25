@@ -15,9 +15,13 @@ Do not start services with bare `docker` or `npm run dev` on the host: use the c
 | Add a database, cache, storage, mail catcher... | `homenv add` (lists them), `homenv add NAME` |
 | See the settings and which `.env` files supply variables | `homenv env dev` |
 | List the environments and the branch each is built from | `homenv env list` |
-| Add an environment such as staging | `homenv env add staging` |
+| Add an environment such as staging (ready to start) | `homenv env add staging --commit` |
+| Move committed code from one environment to the next | `homenv promote dev staging` |
 | Back up the database | `homenv db dump dev` |
-| Build images that run on any Docker host | `homenv deploy` (never `--push` without asking) |
+| Save all data of an environment before a risky change | `homenv snapshot save dev NAME` |
+| Fill a running environment with its starting data again | `homenv seed dev` |
+| See or close public links | `homenv publish list`, `homenv publish stop` |
+| Build images and a bundle that run on any Docker host | `homenv package` (never `--push` without asking) |
 | Check the compose files and settings after editing them | `homenv validate` |
 | Run lint, tests and a production build | `homenv check` |
 | Stop and release memory | `homenv stop dev` |
@@ -55,8 +59,10 @@ Do not start services with bare `docker` or `npm run dev` on the host: use the c
 
 - `homenv destroy`, and anything that deletes `.homenv/data`.
 - Any change to the prod environment's data, including `homenv db restore` and `homenv db copy`.
-- `homenv publish` (it gives the app a public link), `homenv deploy --push` (it uploads images) and
+- `homenv publish` (it gives the app a public link), `homenv package --push` (it uploads images) and
   `homenv stop --global` (other projects).
+- `homenv snapshot restore` (it replaces all data of an environment), `homenv env remove`, and
+  `homenv promote` into `prod`.
 - Pushing to a remote.
 
 If the homenv skill is installed, it has the full reference (layouts, routing, branching, troubleshooting).

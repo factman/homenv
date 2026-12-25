@@ -27,6 +27,35 @@ homenv publish
 
 Both run as a container beside your service, so homenv starts and removes them itself.
 
+## Foreground or background
+
+| | Command | The link lasts |
+|---|---|---|
+| Foreground | `homenv publish` | Until you press Ctrl-C |
+| Background | `homenv publish --detach` | Until you close it, or stop the environment |
+
+A background link is easy to forget, so homenv gives you the two commands to stay in control:
+
+```bash
+homenv publish list
+```
+
+```text
+ENVIRONMENT  SERVICE  VIA         SINCE           PUBLIC LINK
+myapp-dev    api      cloudflare  12 minutes ago  https://example-words.trycloudflare.com
+```
+
+```bash
+homenv publish stop
+```
+
+`publish list` shows every link on the machine, from any folder. `publish stop` closes the
+links of the current project; `publish stop dev api` closes one; `publish stop --all` closes
+every link on the machine.
+
+Stopping or removing an environment closes its links too: `homenv stop`, `homenv down`,
+`homenv env remove`, `homenv destroy` and `homenv prune` all do it.
+
 ### Which one for webhooks
 
 A provider stores the address you register. With a random address you must re-register after
@@ -89,13 +118,16 @@ Point any of them at the address from `homenv url`.
 - A published service is open to anyone who has the link. There is no password in front of it.
 - Publish the service that needs it, not the whole project: `homenv publish dev api`.
 - Development servers show stack traces and debug pages. Check what yours exposes.
-- Stop publishing when you are done. Ctrl-C ends it, and [`homenv stop --global`](../commands/stop.md)
-  ends any that is left.
+- Stop publishing when you are done. Ctrl-C ends a foreground link. For background links, run
+  `homenv publish list` to see what is open and `homenv publish stop --all` to close everything.
+  [`homenv stop --global`](../commands/stop.md) also ends any that is left.
+- The ngrok flags homenv uses were checked against the current ngrok image. A run with a real
+  ngrok account is still untested.
 
 ## Publishing is not deploying
 
 A tunnel depends on your machine being on. For something that should stay up, build images
-with [`homenv deploy`](../commands/deploy.md) and run them on a host: see [Deploying](deploying.md).
+with [`homenv package`](../commands/package.md) and run them on a host: see [Deploying](deploying.md).
 
 See [`homenv publish`](../commands/publish.md) for every option and for how the tunnel works.
 

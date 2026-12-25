@@ -13,7 +13,7 @@ homenv keeps two things apart:
 | What they are | How an environment is built and sized: memory, CPUs, the dev command | What your app reads at run time: API keys, feature switches, addresses |
 | Where they live | The `config:` section of `homenv.yaml` | `.env` files at the project root |
 | In git | Yes | No, they are git-ignored |
-| Reach the containers | No. Compose files use them as `${NAME}` | Yes, every one of them |
+| Reach the containers | No. Compose files use them as `${NAME}` | Yes: every variable reaches each of your own services. Added services such as a database are left out |
 | May hold secrets | No | Yes |
 
 ## Settings: `config:` in homenv.yaml
@@ -59,7 +59,7 @@ a `HOMENV_*` value with `${...}`.
 ## Variables: `.env` files
 
 Use ordinary dotenv files in the project folder. homenv reads them and passes every variable
-into every container, so your app reads `process.env`, `os.Getenv` or `std::env` directly. You
+into the containers of your services, so your app reads `process.env`, `os.Getenv` or `std::env` directly. You
 need no dotenv package, no editor extension and no `env_file:` lines.
 
 | File | Used by |
@@ -85,9 +85,56 @@ FEATURE_SEARCH=false
 New projects git-ignore `.env` and `.env.*`, because these files tend to hold secrets. Commit a
 `.env.example` that lists the names your app needs, without the values. If you would rather
 commit a `.env` that holds nothing secret, remove its line from `.gitignore`;
-[`homenv validate`](../commands/validate.md) then warns if a secret-looking name turns up in it.
+[`homenv validate`](../commands/validate.md) then warns if something that looks like a secret
+turns up in it.
 
 The same variables also work as `${VAR}` in compose files.
+
+## Which services receive the variables
+
+Every service receives them, except a service that carries this label:
+
+```yaml
+services:
+  db:
+    labels:
+      homenv.inject_env: "false"
+```
+
+Every service from [`homenv add`](../commands/add.md) carries it. A database, a cache or a mail
+catcher has no use for your app's keys, and should not hold them. Put the same label on any
+service of your own to opt it out.
+
+The label only stops the passing into the container. `${NAME}` references in compose files
+still see every variable, whatever the label says. That is how an added service is configured:
+
+```bash
+# .env.local
+POSTGRES_PASSWORD=something-else
+```
+
+```yaml
+# compose.d/postgres.yaml (written by homenv add)
+environment:
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-localdev}
+```
+
+The database gets its password, and nothing else from your `.env` files.
+
+## The secret check
+
+`homenv validate` and `homenv up` look for secrets in the wrong place: an error for `config:` in
+`homenv.yaml`, which is committed, and a warning for a `.env` or `.env.<env>` file that git
+would commit.
+
+| Looked at | Flagged when |
+|---|---|
+| The name | It contains `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`, `API_KEY`, `PRIVATE_KEY`, `ACCESS_KEY` or `CREDENTIAL` |
+| The value | It starts like a known key, whatever the name: `sk_live_`, `sk_test_`, `rk_live_`, `ghp_`, `gho_`, `ghs_`, `github_pat_`, `glpat-`, `xoxb-`, `xoxa-`, `xoxp-`, `xoxs-`, `AKIA...`, `AIza...`, `-----BEGIN `, or a JSON Web Token (`eyJ....eyJ`) |
+
+An empty value or a plain `${NAME}` reference is not flagged. This is a heuristic that catches
+common slips. It is not a secret scanner: a key in a format it does not know, under an innocent
+name, passes.
 
 For `prod`, the `.env` files are read from your project folder, not from the committed branch,
 because they are not in git.
@@ -103,7 +150,7 @@ Variable values are never printed. See [`homenv env`](../commands/env.md).
 
 ## Values homenv provides
 
-Inside every container:
+Inside the container of every service that receives the variables (see above):
 
 | Variable | Example | Meaning |
 |---|---|---|
@@ -140,7 +187,7 @@ with a matching `ARG VITE_API_URL` in the Dockerfile. In dev they work like any 
 
 | In `homenv.yaml` | Effect |
 |---|---|
-| `inject_env: false` | The `.env` variables are no longer passed into containers. They still work as `${VAR}` in compose files, so you can hand them to each service yourself. Use this when one service must not see another's variables |
+| `inject_env: false` | The `.env` variables are no longer passed into containers. They still work as `${VAR}` in compose files, so you can hand them to each service yourself. Use this when one service must not see another's variables. To leave out single services only, use the `homenv.inject_env: "false"` label instead |
 | `env_files: false` | The `.env` files are not read at all |
 
 ---

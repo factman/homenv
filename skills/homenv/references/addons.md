@@ -12,7 +12,8 @@ homenv add postgres --as analytics --to api   # a second instance under another 
 homenv remove mailpit            # data folder is kept
 ```
 
-Without `--to`, the main service receives the connection variables. After adding: `homenv
+There are 13 add-ons, all in the table below. Without `--to`, the main service receives the
+connection variables. After adding: `homenv
 validate`, then `homenv up`.
 
 ## What each one gives
@@ -36,7 +37,6 @@ works with its defaults and no settings.
 | `nats` | `nats:2-alpine` | `NATS_URL=nats://nats:4222` | none | `NATS_MEM` (128m) | `nats/` |
 | `meilisearch` | `getmeili/meilisearch` | `MEILI_URL=http://meilisearch:7700` `MEILI_MASTER_KEY` | a local master key | `MEILI_MASTER_KEY` `MEILI_MEM` (512m) | `meilisearch/` |
 | `adminer` | `adminer` | nothing | log in with the database's credentials | `ADMINER_SERVER` `ADMINER_MEM` (96m) | none |
-| `waf` | `owasp/modsecurity-crs:nginx-alpine` | nothing | none | `WAF_PARANOIA` `WAF_MEM` (256m) | none |
 
 With `--as NAME`, the host in each address and the data folder use that name.
 
@@ -51,24 +51,38 @@ These add a route to `homenv.yaml`, so they get an address like any routed servi
 | `rabbitmq` | 15672 | Management console |
 | `meilisearch` | 7700 | Search preview and the HTTP API |
 | `adminer` | 8080 | Database browser. Server name is the database's service name, for example `postgres` |
-| `waf` | 8080 | Your app, through the firewall |
 
 When a project had a single route and an add-on adds a second, homenv writes `main:` for the
 original service so the app keeps the bare name `myapp-dev.localhost`.
 
-## The firewall
+## Add-ons do not receive the app's variables
 
-`homenv add waf --to web` puts ModSecurity with the OWASP Core Rule Set in front of `web`.
-Requests to the `waf` address are filtered and passed on; `web` stays reachable directly as
-well. An attack-like request gets `403`. `WAF_PARANOIA` (1 to 4, default 1) sets strictness. It
-needs `--to`.
+Every add-on service carries the label `homenv.inject_env: "false"`. homenv passes the project's
+`.env` variables into every service except those with that label, so a database or cache never
+holds the app's keys. What still works:
+
+- The add-on's own settings. They are `${NAME}` references in `compose.d/NAME.yaml`, and
+  `${NAME}` sees every variable. `POSTGRES_PASSWORD=...` in `.env.local` still sets the
+  database's password.
+- The connection variables (`DATABASE_URL` and the like). They are written under `environment:`
+  of the `--to` services, which are the project's own.
+
+If an add-on must see one more variable, add it under `environment:` in its `compose.d/` file.
+Keep the label.
+
+## Starting data and saving it
+
+A new database is empty. Put the commands that fill it under `seed:` in `homenv.yaml`
+(`homenv exec app npm run db:migrate`); they run once per environment on its first successful
+start. See `compose.md`. `homenv snapshot save [ENV] [NAME]` saves the data of every add-on at
+once; `homenv db dump` saves one database as SQL. See `commands.md`.
 
 ## Storage buckets
 
 The `storage` add-on speaks the S3 API. In app code, set the S3 client's endpoint to
 `S3_ENDPOINT`, its credentials to `S3_ACCESS_KEY` and `S3_SECRET_KEY`, its region to `S3_REGION`,
-and turn on path-style addressing. Create buckets through the client (`CreateBucket`) at start-up
-or in a setup script run with `homenv run`. Files land in
+and turn on path-style addressing. Create buckets through the client (`CreateBucket`) at start-up,
+or in a `seed:` command in `homenv.yaml` (`homenv run app node scripts/create-buckets.js`). Files land in
 `.homenv/data/<env>/storage/buckets/<bucket>/` as ordinary files.
 
 ## Changing a setting

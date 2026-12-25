@@ -12,8 +12,8 @@ Show an environment's settings, and add, list or remove environments.
 
 ```text
 homenv env [ENV]
-homenv env list
-homenv env add NAME [--like ENV] [--branch BRANCH | --live]
+homenv env list [--json]
+homenv env add NAME [--like ENV] [--branch BRANCH | --live] [--commit | --no-commit]
 homenv env remove NAME [--yes]
 ```
 
@@ -27,7 +27,10 @@ them is made of, and its subcommands manage further ones such as `staging`, `tes
 | `homenv env [ENV]` | Prints the environment's settings and where its variables come from |
 | `homenv env list` | Lists the project's environments, what each runs, its name and its state |
 | `homenv env add NAME` | Creates a new environment |
-| `homenv env remove NAME` | Takes one out again |
+| `homenv env remove NAME` | Takes one out again: its compose file, its settings and its containers |
+
+Anything `env add` creates, `env remove` takes away. Data and the git branch are kept, so a
+removal can be reversed.
 
 ## homenv env [ENV]
 
@@ -69,10 +72,30 @@ prod         the committed 'main' branch     myapp-prod.localhost     not create
 staging      the committed 'staging' branch  myapp-staging.localhost  running
 ```
 
+`--json` prints the same as a JSON array, for scripts and coding agents:
+
+```bash
+homenv env list --json
+```
+
+```json
+[{"env":"dev","name":"myapp-dev","host":"myapp-dev.localhost","branch":null,"live":true,"state":"running"},
+ {"env":"prod","name":"myapp-prod","host":"myapp-prod.localhost","branch":"main","live":false,"state":"not created"}]
+```
+
+| Field | Meaning |
+|---|---|
+| `env` | The environment's name |
+| `name` | Its Compose project name |
+| `host` | Its domain name |
+| `branch` | The branch it is built from, or `null` for a live environment |
+| `live` | `true` when it runs your working tree |
+| `state` | The states of its containers, `not created`, or `null` when Docker is not running |
+
 ## homenv env add
 
 ```text
-homenv env add NAME [--like ENV] [--branch BRANCH | --live]
+homenv env add NAME [--like ENV] [--branch BRANCH | --live] [--commit | --no-commit]
 ```
 
 | Name | Meaning |
@@ -81,6 +104,8 @@ homenv env add NAME [--like ENV] [--branch BRANCH | --live]
 | `--like ENV` | The environment to copy the compose file and settings from. Defaults to `prod`, or to `dev` with `--live` |
 | `--branch BRANCH` | The git branch the environment is built from. Defaults to a branch named after the environment |
 | `--live` | Run your working tree with live reload, like `dev`, instead of a branch |
+| `--commit` | Commit the new `compose.<name>.yaml` and the `homenv.yaml` change, and put them on the environment's branch, so it can start at once |
+| `--no-commit` | Do not commit, and do not ask |
 
 Add a staging environment, built from a `staging` branch:
 
@@ -117,18 +142,46 @@ Then use it like any other environment:
 homenv up staging
 ```
 
-An environment tied to a branch is built from that branch's **committed** files. So after
-adding one, commit `compose.staging.yaml` and `homenv.yaml`, and bring them onto the branch:
+### Committing the new files
+
+An environment tied to a branch is built from that branch's **committed** files. So its new
+`compose.staging.yaml` and the `homenv.yaml` change must be on its branch before it can start.
+`--commit` does that for you:
 
 ```bash
-git add -A && git commit -m "Add staging environment"
+homenv env add staging --commit
 ```
 
 ```bash
-git checkout staging && git merge dev && git checkout dev
+homenv up staging
 ```
 
-To try it at once from your current files, use `homenv up staging --working-tree`.
+homenv commits those two files, and nothing else, with the message "Add the staging
+environment". Then it moves the environment's branch to that commit, when the branch was just
+created or has no commits of its own.
+
+If the branch already has its own commits, homenv does not move it. It says so, and you bring
+the change over with [`homenv promote dev staging`](promote.md) or a merge by hand.
+
+| How you run it | What happens |
+|---|---|
+| With `--commit` | Commits and updates the branch |
+| With `--no-commit` | Commits nothing and prints the steps to do by hand |
+| With neither, on a terminal | Asks |
+| With neither, without a terminal | Commits nothing and prints the steps |
+
+By hand, the steps are:
+
+```bash
+git add compose.staging.yaml homenv.yaml && git commit -m "Add the staging environment"
+```
+
+```bash
+homenv promote dev staging
+```
+
+To try it at once from your current files, use `homenv up staging --working-tree`. A `--live`
+environment needs no commit.
 
 ## homenv env remove
 
@@ -137,7 +190,9 @@ homenv env remove staging
 ```
 
 Removes the environment's containers, its `compose.staging.yaml`, and its entries under
-`config:` and `branches:` in `homenv.yaml`. It asks first; `--yes` skips the question.
+`config:` and `branches:` in `homenv.yaml`. It also closes any public link of the environment
+and deletes its HTTPS certificate. It asks first; `--yes` skips the question, and is required
+when there is no terminal.
 
 Kept on purpose: the data in `.homenv/data/staging/`, the `.env.staging` files and the git
 branch. Delete those yourself if you no longer want them. `dev` cannot be removed.
@@ -156,7 +211,13 @@ project folder:
 `homenv env add` writes exactly these: it copies the compose file of the `--like` environment,
 copies that environment's `config:` section under the new name, adds the line under
 `branches:`, and creates the git branch if it is missing. The rest of `homenv.yaml` is left as
-it is, comments included.
+it is, comments included. With `--commit` it then runs `git add` and `git commit` on those two
+files only, and `git branch -f <branch> HEAD` when the branch is new or is an ancestor of your
+current commit. Your checkout is not switched.
+
+`homenv env remove` runs `docker compose -p <project>-<env> down --remove-orphans`, deletes
+`compose.<env>.yaml`, and drops the environment's block under `config:` and its line under
+`branches:`.
 
 Everything else follows from the name. The Compose project is `<project>-<env>`, so the
 containers, network, ports and data folder are separate from other environments. The address
@@ -174,9 +235,10 @@ them instead of using them.
 ## See also
 
 - [Branches and environments](../guides/branching.md)
+- [homenv promote](promote.md)
 - [Settings and variables](../configuration/environment-variables.md)
 - [homenv.yaml](../configuration/homenv-yaml.md)
 
 ---
 
-[← homenv publish](publish.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv logs →](logs.md)
+[← homenv publish](publish.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv promote →](promote.md)

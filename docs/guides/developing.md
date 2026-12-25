@@ -53,7 +53,7 @@ Create `addons/services/<name>/` with:
 
 | File | Content |
 |---|---|
-| `addon.conf` | `DESCRIPTION`, `KIND`, and optionally `ROUTE` (the port of its web page), `GIVES` (variables a connected service receives), `SETTINGS` (variables that tune it), `NEEDS_TARGET="yes"` |
+| `addon.conf` | `DESCRIPTION`, `KIND`, and optionally `ROUTE` (the port of its web page), `GIVES` (variables a connected service receives), `SETTINGS` (variables that tune it) |
 | `service.yaml` | The service, indented as it sits under `services:`. Use `__NAME__` for its name |
 | `connect.yaml` | Optional. What a connected service gets: its `environment:` and `depends_on:` |
 

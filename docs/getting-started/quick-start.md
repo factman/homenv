@@ -89,8 +89,12 @@ Stopped environments use no memory. Your data stays in `.homenv/data/`.
 | Start and open the browser in one go | `homenv up --open` |
 | Add a database, cache or mail catcher | [`homenv add`](../commands/add.md) |
 | Show your work to someone, or receive webhooks | [`homenv publish`](../commands/publish.md) |
-| Add a staging environment | [`homenv env add staging`](../commands/env.md) |
-| Build images to run on a server | [`homenv deploy`](../commands/deploy.md) |
+| See or close public links | `homenv publish list`, `homenv publish stop` |
+| Add a staging environment | [`homenv env add staging --commit`](../commands/env.md) |
+| Move your work from dev to staging | [`homenv promote dev staging`](../commands/promote.md) |
+| Fill a new environment with starting data | [`seed:` in `homenv.yaml`](../commands/seed.md) |
+| Save all data before a risky change | [`homenv snapshot save`](../commands/snapshot.md) |
+| Build images and a bundle to run on a server | [`homenv package`](../commands/package.md) |
 | Stop everything on the machine | `homenv stop --global` |
 
 ---

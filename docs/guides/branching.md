@@ -46,6 +46,16 @@ The same holds for every environment tied to a branch.
 
 ## Promoting dev to prod
 
+To promote is to move a version one step closer to real use. Here it means: bring what is
+committed on your dev branch onto `main`, and rebuild prod from it.
+
+```bash
+homenv promote dev prod
+```
+
+[`homenv promote`](../commands/promote.md) does the git work without switching the branch you
+have checked out, then runs `homenv up prod`. It is the same as this by hand:
+
 ```bash
 git checkout main && git merge dev && git checkout dev
 ```
@@ -53,6 +63,13 @@ git checkout main && git merge dev && git checkout dev
 ```bash
 homenv up prod
 ```
+
+What it is careful about:
+
+- Only committed work moves. It warns when you have uncommitted changes.
+- When the two branches conflict, it changes nothing and tells you to merge by hand.
+- It never pushes. `git push` stays your decision.
+- It moves code, not data. [`homenv db copy`](../commands/db.md) moves a database.
 
 | Want | Command |
 |---|---|
@@ -71,27 +88,32 @@ the line `staging: staging` under `branches:`, and the git branch `staging` if t
 The environment gets its own address (`myapp-staging.localhost`), ports, data folder and
 `.env.staging` file without further setup.
 
-Commit the new files and bring them onto the branch, then start it:
+A branch environment is built from committed files, so the two changed files must be on its
+branch before it can start. `--commit` does that in the same step:
 
 ```bash
-git add -A && git commit -m "Add staging environment"
-```
-
-```bash
-git checkout staging && git merge dev && git checkout dev
+homenv env add staging --commit
 ```
 
 ```bash
 homenv up staging
 ```
 
+homenv commits `compose.staging.yaml` and `homenv.yaml`, and nothing else, and moves the
+`staging` branch to that commit when the branch is new or has no commits of its own. If the
+branch has its own commits, it is left alone and you run `homenv promote dev staging`.
+
+On a terminal, `homenv env add staging` without the flag asks whether to commit. In a script it
+commits nothing and prints the steps; `--no-commit` says so explicitly.
+
 A typical flow with three environments:
 
 | Step | Command |
 |---|---|
 | Work | on `dev`, with `homenv up` |
-| Hand over for testing | `git checkout staging && git merge dev && git checkout dev`, then `homenv up staging` |
-| Release | `git checkout main && git merge staging && git checkout dev`, then `homenv up prod` |
+| Hand over for testing | `homenv promote dev staging` |
+| Release | `homenv promote staging prod` |
+| Ship | [`homenv package prod`](../commands/package.md) |
 
 All three can run at the same time.
 
@@ -103,7 +125,21 @@ All three can run at the same time.
 | Copied from dev instead of prod | `homenv env add testing --like dev` |
 
 [`homenv env list`](../commands/env.md) shows every environment and what it runs.
-[`homenv env remove`](../commands/env.md) takes one out and keeps its data.
+`homenv env list --json` prints the same for scripts.
+
+## Removing an environment
+
+```bash
+homenv env remove staging
+```
+
+This removes the environment's containers, `compose.staging.yaml`, and its entries under
+`config:` and `branches:` in `homenv.yaml`. It closes any public link of the environment. It
+asks first; `--yes` skips the question.
+
+Kept on purpose: the data in `.homenv/data/staging/`, snapshots, the `.env.staging` files and
+the git branch. So adding the environment again brings it back with its data. `dev` cannot be
+removed.
 
 ## Parallel work with git worktrees
 

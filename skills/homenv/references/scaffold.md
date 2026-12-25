@@ -4,12 +4,13 @@
 
 ```bash
 homenv templates                                   # list what is available
-homenv new myapp ~/code/myapp --template fastify --db postgres --with redis,mailpit
+homenv new myapp ~/code/myapp --template fastify --with postgres,redis,mailpit
 cd ~/code/myapp
 homenv up dev
 ```
 
-Always pass the name, `--template` and (if wanted) `--db`. Without them `homenv new` asks
+Always pass the name, `--template` and (if wanted) `--with`. A database is an add-on like any
+other: `--with postgres` (or `mysql`, `mariadb`, `mongo`). There is no separate database flag. Without them `homenv new` asks
 questions on a terminal; agents and scripts have no terminal, so missing values fall back to the
 defaults (`blank`, no database, `./NAME`). `--yes` forces the defaults.
 
@@ -18,8 +19,8 @@ defaults (`blank`, no database, `./NAME`). `--yes` forces the defaults.
 1. Copies the chosen template, then the shared files every project gets (`AGENTS.md`,
    `CLAUDE.md`, `.claude/settings.json`, `.gitignore`, `.dockerignore`).
 2. Writes the project name into `homenv.yaml` and the source files.
-3. For `--db postgres|mysql|mariadb|mongo` and `--with ADDON,...`, runs the equivalent of
-   `homenv add` for each: a file in `compose.d/`, connected to the template's main service.
+3. For each name in `--with ADDON,...`, runs the equivalent of
+   `homenv add`: a file in `compose.d/`, connected to the template's main service.
 4. Runs `git init` with a first commit on `main`, switches to `dev`, and installs a pre-push
    hook that runs `homenv check`. Inside an existing git repo it creates files only.
 
@@ -102,18 +103,24 @@ files (only if absent), `.env.example`, `AGENTS.md`, `CLAUDE.md`, and ignore ent
    settings in `compose.prod.yaml`.
 3. List the routed services under `routes` in `homenv.yaml`.
 4. `homenv validate`, then `homenv up dev`.
-5. Commit to `main` before the first `homenv up prod`.
+5. If the project needs starting data (migrations, demo rows), add a `seed:` list to
+   `homenv.yaml`, for example `- homenv exec app npm run db:migrate`. It runs once per
+   environment on its first successful start.
+6. Commit to `main` before the first `homenv up prod`.
 
 ## Files in a project
 
 ```
 myapp/
-├── homenv.yaml           tracked: project, routes, config settings, memory, check commands
+├── homenv.yaml           tracked: project, routes, config settings, budgets, check and seed commands
 ├── .env, .env.<env>      ignored: variables for the app (.env.example is tracked)
 ├── .homenv/              ignored entirely, all generated
-│   ├── data/<env>/       databases, uploads, language caches
+│   ├── data/<env>/       databases, uploads, language caches; .seeded marks that seed ran
 │   ├── build/            source snapshot used for prod
-│   └── run/              generated compose override, remembered ports
+│   ├── run/              generated compose override, remembered ports
+│   ├── snapshots/<env>/  data snapshots from 'homenv snapshot save'
+│   ├── backups/          database dumps from 'homenv db dump'
+│   └── package/<env>/    bundle from 'homenv package'
 ├── compose.yaml          services shared by all environments
 ├── compose.dev.yaml      dev overrides
 ├── compose.prod.yaml     prod overrides

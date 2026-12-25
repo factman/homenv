@@ -7,7 +7,7 @@ nav_order: 9
 # Adding services
 
 [`homenv add`](../commands/add.md) drops a ready-made service into a project: a database, a
-cache, storage buckets, a mail catcher, a queue, a search engine, a firewall. Each one works as
+cache, storage buckets, a mail catcher, a queue, a search engine. Each one works as
 added, keeps its data in the project folder and stays private to the project.
 
 ```bash
@@ -38,7 +38,6 @@ ready.
 | `nats` | queue | NATS messaging with JetStream persistence | `NATS_URL` | `NATS_MEM` |
 | `meilisearch` | search | Meilisearch full-text search | `MEILI_URL`, `MEILI_MASTER_KEY` | `MEILI_MASTER_KEY`, `MEILI_MEM` |
 | `adminer` | tool | A web page for browsing a SQL database | none | `ADMINER_SERVER`, `ADMINER_MEM` |
-| `waf` | security | Web application firewall in front of one of your services | none | `WAF_PARANOIA`, `WAF_MEM` |
 
 Run `homenv add` with no name for the same list from the command itself.
 
@@ -82,6 +81,22 @@ config:
 POSTGRES_PASSWORD=something-else
 ```
 
+### Added services do not see your app's variables
+
+homenv passes the variables from your `.env` files into your own services. Added services are
+left out: a database has no use for your Stripe key. Each add-on carries this label, which is
+what opts it out:
+
+```yaml
+labels:
+  homenv.inject_env: "false"
+```
+
+The add-on's own settings still work, because they are `${NAME}` references in its compose
+file, and those see every variable. So `POSTGRES_PASSWORD` in `.env.local` still sets the
+database's password. Put the same label on a service of your own to opt it out as well. See
+[Settings and variables](../configuration/environment-variables.md).
+
 A database keeps the password it was first started with. To change it later, change it inside
 the database too, or delete that service's folder in `.homenv/data/<env>/` and start again.
 
@@ -96,19 +111,23 @@ Add-ons with a web page get an address automatically, because `homenv add` lists
 | `rabbitmq` | The management page (sign in with the RabbitMQ user and password) |
 | `meilisearch` | The search preview |
 | `adminer` | The database browser |
-| `waf` | Your app, seen through the firewall |
 
 [`homenv url`](../commands/url.md) prints them and `homenv open dev mailpit` opens one.
 Pass `--no-route` to keep a page private.
 
-## The firewall
+## Starting data
 
-`homenv add waf --to web` puts ModSecurity with the OWASP Core Rule Set in front of the `web`
-service. Requests to the firewall's address are checked and then passed on; requests that look
-like attacks get a `403`. The plain address of `web` stays unfiltered, so you can compare the
-two and see what a rule would block before you meet it in production.
+A fresh database is empty. List the commands that fill it under `seed` in `homenv.yaml`, and
+homenv runs them once on each environment's first start:
 
-`WAF_PARANOIA` sets how strict it is, from `1` (fewest false alarms) to `4`.
+```yaml
+seed:
+  - homenv exec app npm run db:migrate
+  - homenv exec app npm run db:seed
+```
+
+See [`homenv seed`](../commands/seed.md). To save and restore everything the added services
+hold, see [`homenv snapshot`](../commands/snapshot.md).
 
 ## More than one of a kind
 

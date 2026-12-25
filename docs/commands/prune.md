@@ -6,7 +6,7 @@ nav_order: 6
 
 # homenv prune
 
-Clear leftovers that pile up over time.
+Clear homenv's own leftovers that pile up over time.
 
 ## Synopsis
 
@@ -19,9 +19,12 @@ homenv prune [--cache] [--yes]
 Removes, across the machine:
 
 - environments whose project folder no longer exists (their containers and locally built images)
-- HTTPS certificates of environments that no longer exist
-- leftover image layers from old builds. These are Docker's "dangling" images and may come from
-  any project on the machine, not only homenv ones
+- HTTPS certificates of environments whose project folder no longer exists
+- leftover image layers from old builds of homenv projects: Docker's "dangling" images that
+  carry the `homenv.project` label
+
+It only removes what homenv made. Images of other Docker projects on the machine are left alone.
+The certificate of an environment that is merely stopped or removed with `homenv down` is kept.
 
 It lists what it will remove and asks first. Project data, running environments and tagged
 images are not touched.
@@ -30,8 +33,8 @@ images are not touched.
 
 | Name | Meaning |
 |---|---|
-| `--cache` | Also clear Docker's build cache. This frees the most space, and makes the next build of every project slower |
-| `--yes` | Do not ask for confirmation |
+| `--cache` | Also clear Docker's whole build cache. This frees the most space. It is the one part that is not limited to homenv: the next build of every Docker project on the machine is slower. homenv says so before it asks |
+| `--yes` | Do not ask for confirmation. Required when there is no terminal |
 
 ## Examples
 
@@ -53,15 +56,19 @@ homenv prune --cache
    `homenv.root` label, the project folder recorded at `up`. An environment is orphaned when
    that folder no longer holds a `homenv.yaml`.
 2. It prints what it will do and asks, unless `--yes` is given.
-3. For each orphaned environment it runs
+3. For each orphaned environment it closes any public link (the tunnel containers labelled
+   `homenv.publish=<name>`) and runs
    `docker compose -p <name> down --remove-orphans --rmi local`.
-4. It goes through the certificates in `~/.config/homenv/certs`. Where no container of that
-   environment exists any more, it deletes the certificate, its key and the proxy's
+4. It goes through the certificates in `~/.config/homenv/certs`. Each has a `<name>.root` file
+   that records its project folder. Where that folder no longer holds a `homenv.yaml`, it deletes the certificate, its key and the proxy's
    `dynamic/<name>.yaml` entry.
-5. It runs `docker image prune -f`. With `--cache` it also runs `docker builder prune -f`.
+5. It runs `docker image prune -f --filter label=homenv.project`, which removes untagged images
+   that carry that label and nothing else. With `--cache` it also runs
+   `docker builder prune -f`.
 
-Step 4 also covers an environment you removed with [`homenv down`](down.md), since it has no
-containers. Its certificate is created again on the next `homenv up`.
+homenv puts the `homenv.project` label on every image it builds. Images built by a homenv
+version from before that change have no label, so `prune` does not remove them. Clear those
+once with `docker image prune`, which covers every project on the machine.
 
 ## Notes
 

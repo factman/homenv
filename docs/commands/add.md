@@ -35,7 +35,7 @@ Each service works as added, with local-only default credentials. See
 | Name | Meaning |
 |---|---|
 | `NAME` | The add-on to add. Leave out to list them |
-| `--to SERVICE` | Service or services (comma-separated) that receive the connection variables. Defaults to the main service. For `waf`, the service it protects |
+| `--to SERVICE` | Service or services (comma-separated) that receive the connection variables. Defaults to the main service |
 | `--as SERVICE_NAME` | Name the new service differently, for example to add a second Redis |
 | `--no-route` | Do not add the service's web page to `routes` |
 
@@ -65,12 +65,6 @@ Add a second Redis under another name:
 homenv add redis --as sessions
 ```
 
-Put the firewall in front of the web service:
-
-```bash
-homenv add waf --to web
-```
-
 ## How it works
 
 1. With no name, it reads `addons/services/*/addon.conf` in the homenv install and prints the
@@ -81,8 +75,7 @@ homenv add waf --to web
 3. It stops if `compose.d/<name>.yaml` already exists. `--as` gives the new service another name.
 4. It writes `compose.d/<name>.yaml`: the contents of `service.yaml`, then one block per
    connected service holding `connect.yaml`. The placeholder `__NAME__` in those files becomes
-   the service name. For an add-on that sits in front of a service (`waf`), `__TARGET__` and
-   `__TARGET_PORT__` become the `--to` service and its container port from `routes`.
+   the service name.
 5. If `addon.conf` names a web page port and you did not pass `--no-route`, it appends
    `<name>:<port>` to the `routes` list in `homenv.yaml`. When the project had exactly one route
    and no `main`, it also writes `main:` for that service, so your app keeps the root name.
@@ -91,6 +84,11 @@ No Docker command runs. On the next `homenv up`, every `compose.d/*.yaml` file i
 Compose after `compose.yaml` and `compose.<env>.yaml`.
 
 ## Notes
+
+Added services do not receive your app's `.env` variables: each carries the label
+`homenv.inject_env: "false"`. Their own settings, such as `POSTGRES_PASSWORD`, still come from
+`${NAME}` references, so a value in `.env.local` still applies. See
+[Settings and variables](../configuration/environment-variables.md).
 
 The file in `compose.d/` is yours to edit. Data is kept in `.homenv/data/<env>/<name>/`, so each
 environment has its own.

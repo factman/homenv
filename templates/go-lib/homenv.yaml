@@ -31,7 +31,13 @@ branches:
 # named_volumes: false   # true allows Docker named volumes (data then lives outside this folder)
 # inject_env: true       # false stops passing the .env variables into containers
 # env_files: true        # false ignores the .env files altogether
-# registry: docker.io/yourname   # where 'homenv deploy --push' sends images
+# registry: docker.io/yourname   # where 'homenv package --push' sends images
+# cpus: 4                # CPU budget for one environment (service 'cpus' must fit; 0 = none)
+
+# Commands that fill a new environment with starting data. They run once, after its first
+# start; 'homenv seed' runs them again. 'homenv exec' here addresses that environment.
+# seed:
+#   - homenv exec app npm run db:seed
 
 # Commands run by 'homenv check' (and the pre-push hook), in order.
 check:

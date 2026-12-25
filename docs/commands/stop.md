@@ -45,7 +45,10 @@ homenv stop dev --all
 
 1. It reads `homenv.yaml` only to work out the Compose project name: `<project>-<env>`, plus a
    suffix in a linked git worktree.
-2. It runs `docker compose -p <name> stop`. The environment is addressed by name and no compose
+2. It removes any tunnel container labelled `homenv.publish=<name>`, so a public link from
+   [`homenv publish --detach`](publish.md) does not outlive its app, and prints
+   `Closed the public link(s) of <name>.`
+3. It runs `docker compose -p <name> stop`. The environment is addressed by name and no compose
    file is read, so this works even if the files changed since `up`.
 
 The ports stay reserved because the stopped containers keep their `homenv.hostports` label.

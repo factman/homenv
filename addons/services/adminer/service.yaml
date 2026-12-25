@@ -3,4 +3,6 @@
     environment:
       # The database service to offer on the sign-in page (its service name).
       ADMINER_DEFAULT_SERVER: ${ADMINER_SERVER:-postgres}
+    labels:
+      homenv.inject_env: "false"   # this service does not need your app's variables
     mem_limit: ${ADMINER_MEM:-96m}

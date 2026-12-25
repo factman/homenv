@@ -6,4 +6,6 @@
       MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-localdev-master-key}
     volumes:
       - ${HOMENV_DATA}/__NAME__:/meili_data
+    labels:
+      homenv.inject_env: "false"   # this service does not need your app's variables
     mem_limit: ${MEILI_MEM:-512m}

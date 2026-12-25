@@ -54,8 +54,9 @@ check:
 ## See also
 
 - [homenv.yaml](../configuration/homenv-yaml.md)
+- [`homenv seed`](seed.md), the same kind of list for starting data
 - [Branches and environments](../guides/branching.md)
 
 ---
 
-[← homenv validate](validate.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv destroy →](destroy.md)
+[← homenv validate](validate.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv seed →](seed.md)

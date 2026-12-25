@@ -63,4 +63,4 @@ them. Logs of a container that was removed with [`homenv down`](down.md) are gon
 
 ---
 
-[← homenv env](env.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv run →](run.md)
+[← homenv promote](promote.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv run →](run.md)

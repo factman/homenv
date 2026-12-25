@@ -64,6 +64,16 @@ homenv update
 Every project uses the new version at once, because the command is global.
 `homenv update --check` only tells you whether there is one.
 
+To stay on one version, pin it: `homenv update --to v0.6.0`. A plain `homenv update` returns to
+the latest. To install a chosen version from the start, set `HOMENV_REF` when you run the
+installer:
+
+```bash
+HOMENV_REF=v0.6.0 ~/.homenv/install.sh
+```
+
+See [`homenv update`](../commands/update.md).
+
 ## Uninstalling
 
 Run [`homenv destroy`](../commands/destroy.md) in each project you want cleaned up, then

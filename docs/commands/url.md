@@ -11,7 +11,7 @@ Print the addresses of the routed services.
 ## Synopsis
 
 ```text
-homenv url [ENV]
+homenv url [ENV] [--json]
 ```
 
 ## Description
@@ -25,14 +25,26 @@ not the environment is running.
 | Name | Meaning |
 |---|---|
 | `ENV` | Environment name. Defaults to `dev` |
+| `--json` | Print a JSON array instead of the tab-separated lines |
 
 ## Examples
-
-
 
 ```bash
 homenv url
 ```
+
+For a script or a coding agent:
+
+```bash
+homenv url dev --json
+```
+
+```json
+[{"service":"app","url":"http://myapp-dev.localhost","local_url":"http://localhost:3000"}]
+```
+
+`url` is the domain name and `local_url` the localhost address. Each is `null` when that
+routing mode is off.
 
 Open the dev app in a browser (macOS):
 

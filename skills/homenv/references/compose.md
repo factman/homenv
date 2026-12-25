@@ -26,10 +26,33 @@ Settings and variables are separate:
   the app, map it under `environment:`.
 - **Variables** come from dotenv files in the project folder, later ones winning: `.env`,
   `.env.<env>`, `.env.local`, `.env.<env>.local`. They are available for `${VAR}` substitution in
-  compose files **and are passed into every service's container**, along with `HOMENV_ENV`,
-  `HOMENV_PROJECT` and each `HOMENV_URL_<SVC>`. They are git-ignored and may hold secrets.
+  compose files **and are passed into the container of every service that has not opted out**,
+  along with `HOMENV_ENV`, `HOMENV_PROJECT` and each `HOMENV_URL_<SVC>`. They are git-ignored and
+  may hold secrets.
 
-A value under `environment:` wins. `inject_env: false` in `homenv.yaml` turns the passing off.
+### Which services receive the variables
+
+Every service does, except one that carries this label:
+
+```yaml
+services:
+  postgres:
+    labels:
+      homenv.inject_env: "false"
+```
+
+| Fact | Detail |
+|---|---|
+| Add-ons | Every service from `homenv add` carries the label, so databases, caches and the like do not receive the app's `.env` variables |
+| Your own services | Receive them. Put the label on one to opt it out, for example a third-party image that must not see the app's keys |
+| An opted-out service | Gets no `env_file` and none of `HOMENV_ENV`, `HOMENV_PROJECT`, `HOMENV_URL_<SVC>`. Give it what it needs under `environment:` |
+| `${NAME}` in compose files | Still sees every variable, label or not. `POSTGRES_PASSWORD` in `.env.local` still configures the database, because `compose.d/postgres.yaml` reads `${POSTGRES_PASSWORD:-localdev}` |
+| `inject_env: false` in `homenv.yaml` | Turns the passing off for every service at once |
+
+So if an add-on service needs one of the app's variables, map it explicitly:
+`environment: { MY_VAR: ${MY_VAR} }` in its `compose.d/` file. Do not remove the label.
+
+A value under `environment:` wins.
 Run `homenv env` to see both. Variables that a front-end build bakes in (`VITE_*`,
 `NEXT_PUBLIC_*`) must be passed as build arguments for prod images.
 
@@ -38,11 +61,10 @@ Run `homenv env` to see both. Variables that a front-end build bakes in (`VITE_*
 Prefer `homenv add` over writing a common service by hand:
 
 ```bash
-homenv add                      # list: postgres mysql mariadb mongo redis valkey memcached storage
-                                #       mailpit rabbitmq nats meilisearch adminer waf
+homenv add                      # list (13): postgres mysql mariadb mongo redis valkey memcached storage
+                                #            mailpit rabbitmq nats meilisearch adminer
 homenv add postgres --to api    # writes compose.d/postgres.yaml, gives 'api' DATABASE_URL
 homenv add mailpit              # also adds its web page to routes
-homenv add waf --to web         # firewall in front of 'web'
 homenv remove mailpit
 ```
 
@@ -107,5 +129,52 @@ frontend 256–384 MB, API 256–384 MB, Postgres 384 MB, MySQL 640 MB. Check re
 `homenv list`.
 
 A service with no `mem_limit` gets `default_memory`. The limits of one environment must add up
-to no more than the `memory` budget in `homenv.yaml` (machine default from `homenv setup`); if
-`homenv validate` says the budget is exceeded, lower a limit or ask the user before raising it.
+to no more than the memory budget; if `homenv validate` says the budget is exceeded, lower a
+limit or ask the user before raising it.
+
+### Budgets
+
+| Budget | Project-wide key in `homenv.yaml` | Per environment, inside `config:` | What is added up |
+|---|---|---|---|
+| Memory | `memory` (machine default `4g`; `0` for none) | `BUDGET_MEMORY` | Each service's `mem_limit`; a service without one counts as `default_memory` |
+| CPU | `cpus` (a number; `0` or absent for none) | `BUDGET_CPUS` | Each service's `cpus`; a service without one counts as zero |
+
+```yaml
+memory: 4g
+cpus: 4
+config:
+  default:
+    APP_CPUS: 1
+  prod:
+    BUDGET_MEMORY: 2g     # wins over 'memory' for prod only
+    BUDGET_CPUS: 2        # wins over 'cpus' for prod only
+```
+
+`BUDGET_*` under `config: default:` applies to every environment that does not set its own.
+`homenv validate` and `homenv up` fail with `service memory limits add up to X, over the budget
+of Y for 'ENV'` or `service CPU limits add up to X, over the budget of Y for 'ENV'`.
+
+## Seed commands
+
+`seed:` in `homenv.yaml` lists shell commands that give a new environment its starting data.
+Same form as `check:`.
+
+```yaml
+seed:
+  - homenv exec app npm run db:migrate
+  - homenv exec app npm run db:seed
+```
+
+| Fact | Detail |
+|---|---|
+| When | Once per environment, automatically, after its first successful `homenv up`. Again with `homenv seed [ENV]` (the environment must be running) |
+| Where | From the project root, on the host, each line as its own `bash -euo pipefail -c`, with no terminal input |
+| Which environment | Inside a seed command, `homenv exec` and `homenv run` address the environment being seeded. Do not put an environment in the command. `HOMENV_ENV` holds its name for commands that want it |
+| Marker | `.homenv/data/<env>/.seeded`. Deleting the data (or `destroy --data`) makes the next start seed again |
+| Failure | Stops at the failing line with `seeding failed at: ...`; no marker is written, so the next `up` retries |
+| Good content | Schema migrations, demo users, sample products, a search index, a storage bucket. Anything a command can fill: SQL databases, MongoDB, Redis, Meilisearch, object storage |
+| Never | Secrets (the file is committed), or real customer data |
+
+Never put an environment name as the first word after `exec` or `run`: they take the
+environment only as `--env ENV`, and the first word is read as the service. Write commands that
+are safe to run twice.

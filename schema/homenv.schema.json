@@ -131,6 +131,16 @@
         "0"
       ]
     },
+    "cpus": {
+      "description": "CPU budget for one environment of this project: the 'cpus' of the services must add up to no more than this. 0 or absent means no budget. An environment can override it with BUDGET_CPUS in its config section (and the memory budget with BUDGET_MEMORY).",
+      "type": [
+        "number",
+        "string"
+      ],
+      "examples": [
+        4
+      ]
+    },
     "default_memory": {
       "description": "Limit given to a service that sets no mem_limit in the compose files. Forms like 512m or 1g. Defaults to the machine-wide value.",
       "type": "string",
@@ -166,7 +176,7 @@
       }
     },
     "registry": {
-      "description": "Where 'homenv deploy --push' sends images, for example docker.io/yourname or ghcr.io/yourname.",
+      "description": "Where 'homenv package --push' sends images, for example docker.io/yourname or ghcr.io/yourname.",
       "type": "string"
     },
     "publish_via": {
@@ -187,6 +197,19 @@
         "examples": [
           "homenv run app npm test",
           "homenv build prod --working-tree"
+        ]
+      }
+    },
+    "seed": {
+      "description": "Commands that fill a new environment with starting data (migrations, demo records). They run in order, once per environment, after its first successful 'homenv up'; 'homenv seed' runs them again. Inside them 'homenv exec' and 'homenv run' address the environment being seeded and HOMENV_ENV holds its name. Never put secrets here.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string",
+        "examples": [
+          "homenv exec app npm run db:seed"
         ]
       }
     }

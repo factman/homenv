@@ -6,4 +6,6 @@
       MP_SMTP_AUTH_ALLOW_INSECURE: "1"
     volumes:
       - ${HOMENV_DATA}/__NAME__:/data
+    labels:
+      homenv.inject_env: "false"   # this service does not need your app's variables
     mem_limit: ${MAILPIT_MEM:-96m}

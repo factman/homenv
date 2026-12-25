@@ -11,8 +11,7 @@ Create a new project from a template.
 ## Synopsis
 
 ```text
-homenv new [NAME] [PATH] [--template TEMPLATE] [--db postgres|mysql|mariadb|mongo]
-           [--with ADDON[,ADDON]] [--yes]
+homenv new [NAME] [PATH] [--template TEMPLATE] [--with ADDON[,ADDON]] [--yes]
 ```
 
 ## Description
@@ -22,7 +21,8 @@ with a `main` branch (for prod), a `dev` branch (checked out) and a pre-push hoo
 [`homenv check`](check.md). Inside an existing git repository it only creates the files and
 commits nothing.
 
-On a terminal, anything you leave out is asked for. Without a terminal, `NAME` is required and
+On a terminal, anything you leave out is asked for, including a choice of database when you
+gave no `--with`. Without a terminal, `NAME` is required and
 the rest take their defaults.
 
 ## Arguments and options
@@ -32,8 +32,7 @@ the rest take their defaults.
 | `NAME` | Project name: lowercase letters, digits and dashes, starting with a letter |
 | `PATH` | Folder to create. Default `./NAME`. Must not exist or must be empty |
 | `--template, -t TEMPLATE` | Template to use. Default `blank`. List them with [`homenv templates`](templates.md) |
-| `--db KIND` | Add a database service: `postgres`, `mysql`, `mariadb` or `mongo`. Only for templates with a server process |
-| `--with ADDONS` | Add other services from [`homenv add`](add.md), comma-separated: `--with redis,mailpit` |
+| `--with ADDONS` | Add services from [`homenv add`](add.md), comma-separated: `--with postgres,redis,mailpit`. A database (`postgres`, `mysql`, `mariadb`, `mongo`) is added this way, like any other add-on. Only for templates with a server process |
 | `--yes, -y` | Do not ask; use defaults for anything not given |
 
 ## Examples
@@ -53,7 +52,13 @@ homenv new shop --template react
 A Fastify API with Postgres, in a chosen folder:
 
 ```bash
-homenv new api ~/code/api --template fastify --db postgres
+homenv new api ~/code/api --template fastify --with postgres
+```
+
+The same with Redis and a mail catcher:
+
+```bash
+homenv new api ~/code/api --template fastify --with postgres,redis,mailpit
 ```
 
 ## How it works
@@ -64,7 +69,7 @@ homenv new api ~/code/api --template fastify --db postgres
    it copies the shared files from `templates/_common` (such as `AGENTS.md` and `.gitignore`)
    where the template has no file of its own.
 3. It replaces the placeholder `__PROJECT__` with the project name in every file.
-4. For `--db` and each `--with` name it does what [`homenv add`](add.md) does: it writes
+4. For each `--with` name it does what [`homenv add`](add.md) does: it writes
    `compose.d/<addon>.yaml`, connected to the service that `template.conf` names in `DB_SERVICE`.
 5. It copies the settings schema to `.homenv/homenv.schema.json`.
 6. Outside a git repository it runs `git init -b main`, commits everything, runs

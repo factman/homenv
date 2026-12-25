@@ -124,7 +124,7 @@ t_templates() {
   refuses "new refuses a non-empty folder" "$HOMENV" new again "$WORK/tpl/p-blank" --yes
   refuses "new refuses a bad name" "$HOMENV" new Bad_Name "$WORK/tpl/bad" --yes
   refuses "new refuses an unknown template" "$HOMENV" new zz "$WORK/tpl/zz" --template nope --yes
-  refuses "a library template takes no add-on" "$HOMENV" new lib "$WORK/tpl/lib" --template go-lib --db postgres --yes
+  refuses "a library template takes no add-on" "$HOMENV" new lib "$WORK/tpl/lib" --template go-lib --with postgres --yes
   mkdir -p "$WORK/tpl/existing" && echo hi > "$WORK/tpl/existing/README.md"
   check "init adopts an existing folder" "$HOMENV" init "$WORK/tpl/existing" --yes
   is "init keeps existing files" "hi" "$(cat "$WORK/tpl/existing/README.md")"
@@ -136,12 +136,12 @@ t_addons() {
   mkdir -p "$WORK/addons"
   "$HOMENV" new proj "$d" --template express --yes >/dev/null 2>&1 || { fail "scaffold for add-ons"; return; }
   for a in $(fn addon_names); do
-    if [ "$a" = "waf" ]; then out="$(cd "$d" && "$HOMENV" add waf --to app 2>&1)"; else out="$(cd "$d" && "$HOMENV" add "$a" 2>&1)"; fi
+    out="$(cd "$d" && "$HOMENV" add "$a" 2>&1)"
     if [ -f "$d/compose.d/$a.yaml" ] && ! grep -q '__NAME__\|__TARGET' "$d/compose.d/$a.yaml"; then pass "add $a"; else fail "add $a" "$out"; fi
   done
   refuses "adding twice is refused" sh -c "cd '$d' && '$HOMENV' add redis"
   check "--as gives a second copy its own name" sh -c "cd '$d' && '$HOMENV' add redis --as sessions && grep -q 'redis://sessions:6379' compose.d/sessions.yaml"
-  refuses "waf needs --to" sh -c "cd '$WORK/tpl/p-go-lib' && '$HOMENV' add waf"
+  has "add-on services opt out of the app's variables" 'homenv.inject_env: "false"' "$(cat "$d/compose.d/postgres.yaml")"
   has "web add-ons are routed" "mailpit:8025" "$(fn y_list "$d/homenv.yaml" routes | tr '\n' ' ')"
   is "the app stays the main service" "app" "$(fn y_get "$d/homenv.yaml" main)"
   check "remove takes a service out" sh -c "cd '$d' && '$HOMENV' remove mailpit && [ ! -f compose.d/mailpit.yaml ]"
@@ -207,7 +207,56 @@ t_envs() {
   is "other settings are kept" 'APP_MEM="512m" APP_CPUS="1"' "$(fn y_env "$d/homenv.yaml" qa | tr '\n' ' ' | sed 's/ $//')"
   refuses "dev cannot be removed" sh -c "cd '$d' && '$HOMENV' env remove dev --yes"
   refuses "publish rejects an unknown provider" sh -c "cd '$d' && '$HOMENV' publish dev --via carrier-pigeon"
-  refuses "deploy --push needs a registry" sh -c "cd '$d' && '$HOMENV' deploy prod --push"
+  refuses "package --push needs a registry" sh -c "cd '$d' && '$HOMENV' package prod --push"
+  refuses "the old name is gone" sh -c "cd '$d' && '$HOMENV' deploy prod --push"
+  has "env list --json" '"env":"demo"' "$(cd "$d" && "$HOMENV" env list --json 2>&1)"
+  has "url --json" '"service":"app"' "$(cd "$d" && "$HOMENV" url dev --json 2>&1)"
+  # env add --commit puts the files on the new branch, ready to start
+  out="$(cd "$d" && git add -A >/dev/null 2>&1 && git commit -qm base >/dev/null 2>&1; "$HOMENV" env add uat --commit 2>&1)"
+  has "env add --commit says it is ready" "Start it with:  homenv up uat" "$out"
+  check "the new branch holds the new files" sh -c "git -C '$d' show uat:compose.uat.yaml >/dev/null && git -C '$d' show uat:homenv.yaml | grep -q 'uat: uat'"
+  # promote: bring one environment's branch into another's
+  echo change > "$d/promoted.txt"; git -C "$d" add -A >/dev/null 2>&1; git -C "$d" commit -qm change >/dev/null 2>&1
+  check "promote dev uat" sh -c "cd '$d' && '$HOMENV' promote dev uat --no-up"
+  check "the target branch has the change" git -C "$d" show uat:promoted.txt
+  is "promote leaves your checkout alone" "dev" "$(git -C "$d" symbolic-ref --short HEAD)"
+  git -C "$d" checkout -q uat && echo side > "$d/side.txt" && git -C "$d" add -A >/dev/null 2>&1 && git -C "$d" commit -qm side >/dev/null 2>&1; git -C "$d" checkout -q dev
+  echo more > "$d/more.txt"; git -C "$d" add -A >/dev/null 2>&1; git -C "$d" commit -qm more >/dev/null 2>&1
+  check "promote merges when both branches moved" sh -c "cd '$d' && '$HOMENV' promote dev uat --no-up"
+  check "the merge kept both sides" sh -c "git -C '$d' show uat:more.txt >/dev/null && git -C '$d' show uat:side.txt >/dev/null"
+  refuses "promote refuses a live target" sh -c "cd '$d' && '$HOMENV' promote uat dev --no-up"
+  refuses "promote needs two environments" sh -c "cd '$d' && '$HOMENV' promote dev"
+  refuses "snapshot needs a subcommand" sh -c "cd '$d' && '$HOMENV' snapshot"
+  has "snapshot list with none" "No snapshots yet" "$(cd "$d" && "$HOMENV" snapshot list 2>&1)"
+  has "secret check reads values too" "PAYMENTS" "$(printf 'PAYMENTS=sk_live_abc123\nPLAIN=hello\n' | fn secret_names)"
+  lacks "an ordinary value is not flagged" "PLAIN" "$(printf 'PAYMENTS=sk_live_abc123\nPLAIN=hello\n' | fn secret_names)"
+  # CPU and memory budgets per environment
+  awk '/^  dev:/ && !done { print; print "    BUDGET_MEMORY: 64m"; done = 1; next } { print }' "$d/homenv.yaml" > "$d/h.tmp" && cp "$d/homenv.yaml" "$d/h.bak" && mv "$d/h.tmp" "$d/homenv.yaml"
+  if docker info >/dev/null 2>&1; then
+    refuses "an environment's own memory budget is enforced" sh -c "cd '$d' && '$HOMENV' validate dev"
+    check "other environments keep the project budget" sh -c "cd '$d' && '$HOMENV' validate prod"
+  fi
+  mv "$d/h.bak" "$d/homenv.yaml"
+}
+
+t_install() {
+  group "install and update"
+  local h="$WORK/inst" out
+  if ! git -C "$REPO" rev-parse --verify --quiet refs/tags/v0.6.0 >/dev/null || ! git -C "$REPO" rev-parse --verify --quiet refs/tags/v0.5.0 >/dev/null; then
+    pass "skipped: this checkout has no version tags to install from"; return
+  fi
+  mkdir -p "$WORK/inst-home"
+  out="$(HOME="$WORK/inst-home" HOMENV_HOME="$h" HOMENV_REPO="$REPO" HOMENV_REF=v0.6.0 HOMENV_NO_PROFILE=1 bash "$REPO/install.sh" 2>&1)" \
+    && pass "install.sh installs a chosen version" || { fail "install.sh" "$out"; return; }
+  is "the installed copy runs" "homenv 0.6.0" "$("$h/bin/homenv" version 2>&1)"
+  check "no shell profile was touched" sh -c "test -z \"\$(ls -A '$WORK/inst-home')\""
+  # The update code under test is this checkout's; it works on the installed copy.
+  has "update --check sees the pin" "pinned" "$(HOMENV_DIR="$h" "$HOMENV" update --check 2>&1)"
+  check "update --to switches version" env HOMENV_DIR="$h" "$HOMENV" update --to v0.5.0
+  is "the version changed" "homenv 0.5.0" "$("$h/bin/homenv" version 2>&1)"
+  refuses "update --to refuses an unknown version" env HOMENV_DIR="$h" "$HOMENV" update --to v9.9.9
+  has "update returns to the latest" "up to date" "$(HOMENV_DIR="$h" "$HOMENV" update 2>&1)"
+  is "it is back on the main line" "$(git -C "$REPO" rev-parse HEAD)" "$(git -C "$h" rev-parse HEAD)"
 }
 
 t_completion() {
@@ -221,6 +270,8 @@ t_completion() {
   if command -v zsh >/dev/null 2>&1; then
     check "zsh script loads" zsh -fc "eval \"\$('$HOMENV' completion zsh)\" && whence _homenv >/dev/null"
   fi
+  out="$(bash -c 'eval "$("'"$HOMENV"'" completion bash)"; COMP_WORDS=(homenv sn); COMP_CWORD=1; _homenv; echo "${COMPREPLY[*]}"')"
+  is "completes the new commands" "snapshot" "$out"
   refuses "completion needs a shell name" "$HOMENV" completion
 }
 
@@ -228,15 +279,41 @@ t_docker() {
   group "a real project in Docker"
   if ! docker info >/dev/null 2>&1; then fail "Docker is not running"; return; fi
   local d="$WORK/live" out port
-  "$HOMENV" new live "$d" --template express --db postgres --yes >/dev/null 2>&1 || { fail "scaffold"; return; }
+  "$HOMENV" new live "$d" --template express --with postgres --yes >/dev/null 2>&1 || { fail "scaffold"; return; }
   cd "$d" || return
   printf 'GREETING=hello there\nSHARED=base\n' > .env
   printf 'SHARED=dev\n' > .env.dev
   printf 'SHARED=prod\n' > .env.prod
   printf '%s\n' 'POSTGRES_PASSWORD=fromlocal' "API_TOKEN='s3\$cret'" > .env.local
+  awk '/^check:/ { print "seed:"; print "  - homenv exec app sh -c \"echo seeded-$HOMENV_ENV > /tmp/seeded\""; print "" } { print }' homenv.yaml > h.tmp && mv h.tmp homenv.yaml
   check "validate passes" "$HOMENV" validate
   out="$("$HOMENV" up dev --timeout 300 2>&1)" && pass "up dev" || { fail "up dev" "$(printf '%s' "$out" | tail -15)"; "$HOMENV" destroy --yes --data >/dev/null 2>&1; cd "$REPO"; return; }
   has "up waits until the app answers" "Ready." "$out"
+  has "the first start seeds the environment" "Seeded 'dev'" "$out"
+  is "the seed command ran in the container" "seeded-dev" "$("$HOMENV" exec app cat /tmp/seeded 2>&1)"
+  is "the database does not get the app's variables" "unset" "$(docker exec live-dev-postgres-1 sh -c 'echo "${GREETING:-unset}"' 2>&1)"
+  has "list --json" '"environment":"live-dev"' "$("$HOMENV" list --json 2>&1)"
+  # snapshots: all data of an environment, saved and brought back
+  "$HOMENV" exec postgres psql -U app -d app -c "create table t (v text); insert into t values ('before')" >/dev/null 2>&1
+  check "snapshot save" "$HOMENV" snapshot save dev s1
+  has "snapshot list" "s1" "$("$HOMENV" snapshot list 2>&1)"
+  "$HOMENV" exec postgres psql -U app -d app -c "update t set v = 'after'" >/dev/null 2>&1
+  refuses "snapshot restore needs --yes" "$HOMENV" snapshot restore dev s1
+  check "snapshot restore" "$HOMENV" snapshot restore dev s1 --yes
+  sleep 4
+  is "the data is back as it was" "before" "$("$HOMENV" exec postgres psql -U app -d app -Atc 'select v from t' 2>&1)"
+  check "snapshot delete" "$HOMENV" snapshot delete dev s1
+  # publish in the background, list, stop (a stand-in image plays the tunnel)
+  printf 'FROM alpine:3\nENTRYPOINT ["sh","-c","echo https://homenv-test.trycloudflare.com; sleep 600"]\n' | docker build -q -t homenv-test-tunnel - >/dev/null 2>&1
+  out="$(HOMENV_PUBLISH_IMAGE=homenv-test-tunnel "$HOMENV" publish dev --detach 2>&1)"
+  has "publish --detach returns with the link" "https://homenv-test.trycloudflare.com" "$out"
+  has "publish list shows it" "https://homenv-test.trycloudflare.com" "$("$HOMENV" publish list 2>&1)"
+  check "publish stop" "$HOMENV" publish stop
+  HOMENV_PUBLISH_IMAGE=homenv-test-tunnel "$HOMENV" publish dev --detach >/dev/null 2>&1
+  check "stop closes a link left open" sh -c "'$HOMENV' stop dev && test -z \"\$(docker ps -aq --filter label=homenv.publish=live-dev)\""
+  check "up after stop" "$HOMENV" up dev --timeout 300
+  is "the tunnel is gone" "0" "$(docker ps -aq --filter label=homenv.publish=live-dev | wc -l | tr -d ' ')"
+  docker rmi homenv-test-tunnel >/dev/null 2>&1 || true
   port="$("$HOMENV" url dev | awk -F'\t' '{ print $NF }' | head -1)"
   is "the app answers on its port" "200" "$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$port/")"
   if [ "$(fn global_port)" = "80" ]; then
@@ -253,7 +330,8 @@ t_docker() {
   refuses "db restore needs --yes" "$HOMENV" db restore dev "$WORK/dump.sql"
   check "open" "$HOMENV" open dev
   check "add redis" "$HOMENV" add redis
-  check "up again with the new service" "$HOMENV" up dev --timeout 300
+  out="$("$HOMENV" up dev --timeout 300 2>&1)" && pass "up again with the new service" || fail "up again with the new service" "$(printf '%s' "$out" | tail -8)"
+  lacks "a second start does not seed again" "Seeded" "$out"
   is "the new service is wired in" "redis://redis:6379" "$("$HOMENV" exec app sh -c 'echo $REDIS_URL' 2>&1)"
   awk '/^config:/ { print; print "  default:"; print "    STRIPE_SECRET_KEY: sk_live_x"; next } { print }' homenv.yaml > h.tmp && cp homenv.yaml h.bak && mv h.tmp homenv.yaml
   refuses "validate refuses a secret in homenv.yaml" "$HOMENV" validate dev
@@ -265,9 +343,10 @@ t_docker() {
   check "db copy prod dev" "$HOMENV" db copy prod dev --yes
   has "logs returns when read by a program" "app" "$("$HOMENV" logs dev app --tail 5 2>&1)"
   # a third environment, built from its own branch
-  check "env add staging" "$HOMENV" env add staging
+  check "env add staging" "$HOMENV" env add staging --no-commit
   refuses "staging waits for its branch to have the files" "$HOMENV" up staging --timeout 60
-  git add -A >/dev/null 2>&1; git commit -qm staging >/dev/null 2>&1; git branch -f staging dev >/dev/null 2>&1
+  git add -A >/dev/null 2>&1; git commit -qm staging >/dev/null 2>&1
+  check "promote dev staging brings the files over" "$HOMENV" promote dev staging --no-up
   check "up staging (built from the staging branch)" "$HOMENV" up staging --timeout 300
   out="$("$HOMENV" url staging 2>&1)"
   has "staging gets its own domain name" "live-staging.localhost" "$out"
@@ -276,23 +355,31 @@ t_docker() {
   is "staging knows its name" "staging" "$("$HOMENV" exec --env staging app sh -c 'echo "$HOMENV_ENV"' 2>&1)"
   check "env remove staging" "$HOMENV" env remove staging --yes
   is "its containers are gone" "0" "$(docker ps -aq --filter label=com.docker.compose.project=live-staging | wc -l | tr -d ' ')"
-  # deploy: images and a bundle that run without homenv
-  check "deploy prod" "$HOMENV" deploy prod --tag t1 --save
+  # package: images and a bundle that run without homenv
+  check "package prod" "$HOMENV" package prod --tag t1 --save
   check "the image exists" docker image inspect live:t1
   has "the prod image holds the code" "package.json" "$(docker run --rm live:t1 ls /app 2>&1)"
-  check "the bundle has its files" sh -c "test -s .homenv/deploy/prod/compose.yaml && test -s .homenv/deploy/prod/.env && test -s .homenv/deploy/prod/images.tar.gz"
-  has "the bundle uses the image" "image: live:t1" "$(cat .homenv/deploy/prod/compose.yaml)"
-  lacks "the bundle has no build step" "build:" "$(cat .homenv/deploy/prod/compose.yaml)"
-  lacks "the bundle copies no variable values" "fromlocal" "$(cat .homenv/deploy/prod/.env)"
-  has "the bundle lists the variable names" "# API_TOKEN=" "$(cat .homenv/deploy/prod/.env)"
-  check "the bundle is a valid compose project" docker compose --project-directory .homenv/deploy/prod -f .homenv/deploy/prod/compose.yaml config -q
-  check "deploy dev" "$HOMENV" deploy dev
+  local b=.homenv/package/prod
+  check "the bundle has its files" sh -c "test -s $b/compose.yaml && test -s $b/.env && test -s $b/app.env && test -s $b/images.tar.gz"
+  has "the bundle uses the image" "image: live:t1" "$(cat $b/compose.yaml)"
+  lacks "the bundle has no build step" "build:" "$(cat $b/compose.yaml)"
+  lacks "the bundle copies no variable values" "fromlocal" "$(cat $b/.env $b/app.env)"
+  has "app.env lists the app's variable names" "# API_TOKEN=" "$(cat $b/app.env)"
+  lacks "settings are kept out of app.env" "APP_MEM" "$(cat $b/app.env)"
+  has ".env lists what the services need" "# POSTGRES_PASSWORD=" "$(cat $b/.env)"
+  out="$(awk '/^  postgres:/ { on = 1 } /^  app:/ { on = 0 } on' $b/compose.yaml)"
+  lacks "the bundle's database gets no app variables" "app.env" "$out"
+  out="$(gunzip -c $b/images.tar.gz | tar -xO manifest.json 2>/dev/null)"
+  has "--save includes the built image" "live:t1" "$out"
+  has "--save includes the database image" "postgres:" "$out"
+  check "the bundle is a valid compose project" docker compose --project-directory $b -f $b/compose.yaml config -q
+  check "package dev" "$HOMENV" package dev
   has "the dev image holds the code too" "package.json" "$(docker run --rm live:dev ls /app 2>&1)"
-  lacks "the dev bundle does not mount the project" "source: ." "$(cat .homenv/deploy/dev/compose.yaml)"
+  lacks "the dev bundle does not mount the project" "source: ." "$(cat .homenv/package/dev/compose.yaml)"
   check "stop" "$HOMENV" stop dev
   check "destroy" "$HOMENV" destroy --yes --data
   is "nothing is left behind" "0" "$(docker ps -aq --filter label=homenv.project=live | wc -l | tr -d ' ')"
-  is "deploy images are removed too" "" "$(docker images -q live:t1 live:dev 2>/dev/null)"
+  is "package images are removed too" "" "$(docker images -q live:t1 live:dev 2>/dev/null)"
   cd "$REPO" || true
 }
 
@@ -311,7 +398,7 @@ t_compose() {
 }
 
 # --- run --------------------------------------------------------------------------------
-GROUPS_FAST="basics yaml templates addons env envs completion"
+GROUPS_FAST="basics yaml templates addons env envs install completion"
 GROUPS_DOCKER="compose docker"
 run="$ONLY"
 if [ -z "$run" ]; then run="$GROUPS_FAST"; [ "$DOCKER" -eq 0 ] || run="$run $GROUPS_DOCKER"; fi

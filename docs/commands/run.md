@@ -24,7 +24,7 @@ and tests.
 
 | Name | Meaning |
 |---|---|
-| `--env ENV` | Environment to use. Default `dev`. Must come before `SERVICE` |
+| `--env ENV` | Environment to use. Default `dev`; inside a [`seed`](seed.md) command, the environment being seeded. Must come before `SERVICE` |
 | `SERVICE` | Service to run in |
 | `COMMAND...` | Command and arguments. Default: the service's own command |
 

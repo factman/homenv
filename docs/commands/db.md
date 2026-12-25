@@ -94,11 +94,17 @@ homenv db copy prod dev
 SQL dumps are plain text; MongoDB dumps are an archive file. `.homenv/` is git-ignored, so backups
 are not committed. [`homenv destroy`](destroy.md) leaves `.homenv/backups/` in place.
 
+A dump is one database as portable SQL. To save everything an environment holds at once
+(every database, uploaded files, search indexes), and go back to it quickly, use
+[`homenv snapshot`](snapshot.md). `db copy` moves data between environments;
+[`homenv promote`](promote.md) moves code.
+
 ## See also
 
+- [homenv snapshot](snapshot.md)
 - [Data and volumes](../guides/data-and-volumes.md)
 - [homenv add](add.md)
 
 ---
 
-[← homenv remove](remove.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv deploy →](deploy.md)
+[← homenv remove](remove.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv snapshot →](snapshot.md)

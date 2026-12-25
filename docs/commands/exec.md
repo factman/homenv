@@ -22,7 +22,7 @@ Runs the command inside the already running container of a service. The environm
 
 | Name | Meaning |
 |---|---|
-| `--env ENV` | Environment to use. Default `dev`. Must come before `SERVICE` |
+| `--env ENV` | Environment to use. Default `dev`; inside a [`seed`](seed.md) command, the environment being seeded. Must come before `SERVICE` |
 | `SERVICE` | Service whose container to use |
 | `COMMAND...` | Command and arguments |
 

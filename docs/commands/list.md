@@ -11,8 +11,8 @@ Show every homenv environment on the machine, with memory use.
 ## Synopsis
 
 ```text
-homenv list
-homenv ls
+homenv list [--json]
+homenv ls [--json]
 ```
 
 ## Description
@@ -20,13 +20,31 @@ homenv ls
 One row per service, across all projects: environment, service, state, current memory use
 against its limit, and addresses. Use it to see what is running and what to stop.
 
+## Arguments and options
+
+| Name | Meaning |
+|---|---|
+| `--json` | Print a JSON array instead of the table |
+
 ## Examples
-
-
 
 ```bash
 homenv list
 ```
+
+For a script or a coding agent:
+
+```bash
+homenv list --json
+```
+
+```json
+[{"environment":"myapp-dev","service":"app","state":"running","memory":"61MiB / 768MiB","url":"http://myapp-dev.localhost","local_url":"http://localhost:3000"},
+ {"environment":"myapp-dev","service":"postgres","state":"running","memory":"28MiB / 512MiB","url":null,"local_url":null}]
+```
+
+`memory`, `url` and `local_url` are `null` when there is nothing to show: a stopped container,
+or a service without a route. With no environments at all, the output is `[]`.
 
 ## How it works
 

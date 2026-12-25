@@ -7,4 +7,6 @@
       ROOT_SECRET_KEY: ${S3_SECRET_KEY:-localdev-secret}
     volumes:
       - ${HOMENV_DATA}/__NAME__:/data
+    labels:
+      homenv.inject_env: "false"   # this service does not need your app's variables
     mem_limit: ${STORAGE_MEM:-128m}
