@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# henv: the short name for homenv. Same command, same arguments.
+_s="${BASH_SOURCE[0]}"
+while [ -L "$_s" ]; do
+  _d="$(cd -P "$(dirname "$_s")" && pwd)"; _s="$(readlink "$_s")"
+  case "$_s" in /*) ;; *) _s="$_d/$_s" ;; esac
+done
+exec "$(cd -P "$(dirname "$_s")" && pwd)/homenv" "$@"

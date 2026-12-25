@@ -15,6 +15,12 @@ Everything needed to use homenv is in this skill and its `references/` files. Do
 web for homenv usage; if something is not covered here, run `homenv help` or read the error
 message, which says what to do next.
 
+## Always type `homenv` in full
+
+A short name, `henv`, is installed for people typing by hand. Never use it: in a sandbox or on
+another machine a different program may answer to that name. Every command you run, write into
+a script, a `check:` or `seed:` line, or show the user is spelled `homenv`.
+
 ## First steps in any session
 
 1. `homenv doctor` - confirms Docker is running and homenv is installed.

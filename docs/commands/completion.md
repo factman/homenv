@@ -6,11 +6,12 @@ nav_order: 9
 
 # homenv completion
 
-Print the tab-completion script for your shell.
+Turn Tab completion on or off in your shell, or print its script.
 
 ## Synopsis
 
 ```text
+homenv completion install | uninstall
 homenv completion bash|zsh
 ```
 
@@ -19,33 +20,39 @@ homenv completion bash|zsh
 Prints a script that makes the Tab key complete homenv commands, options, environment names,
 service names, templates and add-ons.
 
-Load it from your shell profile so every new terminal has it.
+The installer and [`homenv setup`](setup.md) turn it on for you, so most people never run this
+command. `install` does the same by hand: it adds one line to your shell profile so every new
+terminal has completion. `uninstall` takes that line out again.
+
+Completion covers the short name `henv` as well.
 
 ## Arguments and options
 
 | Name | Meaning |
 |---|---|
-| `bash` | Script for bash |
-| `zsh` | Script for zsh |
+| `install` | Add completion to the profile of your shell (`$SHELL`): `~/.zshrc` for zsh, `~/.bash_profile` on macOS or `~/.bashrc` on Linux for bash. Does nothing if it is already there |
+| `uninstall` | Remove what `install` added |
+| `bash` | Print the script for bash |
+| `zsh` | Print the script for zsh |
 
 ## Examples
 
-For zsh, add this line to `~/.zshrc`:
+Turn it on, then open a new terminal:
+
+```bash
+homenv completion install
+```
+
+To load it yourself, in a profile homenv does not know about:
 
 ```bash
 eval "$(homenv completion zsh)"
 ```
 
-For bash, add this line to `~/.bashrc`:
-
-```bash
-eval "$(homenv completion bash)"
-```
-
 ## How it works
 
 The script defines one shell function, `_homenv`, and registers it with
-`complete -F _homenv homenv`. For zsh it first prints three lines that load `compinit` and
+`complete -F _homenv homenv henv`. For zsh it first prints three lines that load `compinit` and
 `bashcompinit`, so the same function works in both shells.
 
 Command names, option names and fixed choices (such as `ports domains both` after `--routing`)
@@ -62,6 +69,11 @@ moment you press Tab, through a hidden command:
 
 When nothing matches after `new`, `init`, `db`, `--out` or `--target`, it falls back to file
 names.
+
+`install` appends two lines to the profile: the comment `# homenv tab completion` and
+`command -v homenv >/dev/null 2>&1 && eval "$(homenv completion zsh)"` (or `bash`). The comment
+is how it recognises its own line, so running it twice adds nothing and `uninstall` removes
+exactly those two lines. A shell other than bash or zsh gets a warning and no change.
 
 ## Notes
 

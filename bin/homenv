@@ -1273,7 +1273,7 @@ EOF
 }
 
 cmd_setup() {
-  local domain="" port="" https="" https_port="" routing="" dmem="" pmem="" yes=0
+  local domain="" port="" https="" https_port="" routing="" dmem="" pmem="" yes=0 comp=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --domain) shift; domain="${1:-}" ;;
@@ -1284,8 +1284,10 @@ cmd_setup() {
       --routing) shift; routing="${1:-}" ;;
       --default-memory) shift; dmem="${1:-}" ;;
       --project-memory) shift; pmem="${1:-}" ;;
+      --completion) comp="on" ;;
+      --no-completion) comp="off" ;;
       --yes|-y) yes=1 ;;
-      *) die "usage: homenv setup [--routing ports|domains|both] [--domain NAME] [--http-port N] [--https|--no-https] [--https-port N] [--default-memory 1g] [--project-memory 4g] [--yes]" ;;
+      *) die "usage: homenv setup [--routing ports|domains|both] [--domain NAME] [--http-port N] [--https|--no-https] [--https-port N] [--default-memory 1g] [--project-memory 4g] [--completion|--no-completion] [--yes]" ;;
     esac; shift
   done
   local cur_https="off"; if global_https; then cur_https="on"; fi
@@ -1372,6 +1374,11 @@ cmd_setup() {
     *) info ""; info "Add homenv to your PATH by adding this line to ~/.zshrc:"
        info "  export PATH=\"$HOMENV_DIR/bin:\$PATH\"" ;;
   esac
+  # Tab completion: asked for with --completion, or offered when it is not set up yet.
+  if [ -z "$comp" ] && [ $prompt -eq 1 ] && [ "$(user_shell)" != "other" ] && ! completion_installed; then
+    if confirm "Turn on Tab completion for homenv in your shell (adds one line to $(profile_file "$(user_shell)"))?" y; then comp="on"; fi
+  fi
+  case "$comp" in on) completion_install || true ;; off) completion_uninstall ;; esac
   info "Any of these can be overridden per project in $PCONF. Running environments pick changes up on their next 'homenv up'."
 }
 
@@ -2470,8 +2477,43 @@ complete_words() { # hidden helper behind the completion script
                 | awk '/^services:/ { on = 1; next } /^[A-Za-z]/ { on = 0 } on && /^  [A-Za-z0-9._-]+:[[:space:]]*$/ { sub(/:.*/, "", $1); print $1 }' | sort -u ;;
   esac
 }
+# The shell whose profile homenv edits, and that profile.
+user_shell() { case "$(basename "${SHELL:-sh}")" in zsh) echo zsh ;; bash) echo bash ;; *) echo other ;; esac; }
+profile_file() { # profile_file SHELL
+  case "$1" in
+    zsh) printf '%s\n' "${ZDOTDIR:-$HOME}/.zshrc" ;;
+    bash) if [ "$(uname -s)" = "Darwin" ]; then printf '%s\n' "$HOME/.bash_profile"; else printf '%s\n' "$HOME/.bashrc"; fi ;;
+    *) printf '%s\n' "$HOME/.profile" ;;
+  esac
+}
+COMPLETION_MARK="# homenv tab completion"
+completion_installed() { grep -qF "$COMPLETION_MARK" "$(profile_file "$(user_shell)")" 2>/dev/null; }
+# Add one line to the shell profile that loads completion in every new terminal.
+completion_install() {
+  local sh f
+  sh="$(user_shell)"
+  [ "$sh" != "other" ] || { warn "Tab completion works in bash and zsh; your shell is $(basename "${SHELL:-sh}"), so nothing was added."; return 1; }
+  f="$(profile_file "$sh")"
+  if grep -qF "$COMPLETION_MARK" "$f" 2>/dev/null; then info "Tab completion is already set up in $f."; return 0; fi
+  printf '\n%s\ncommand -v homenv >/dev/null 2>&1 && eval "$(homenv completion %s)"\n' "$COMPLETION_MARK" "$sh" >> "$f" \
+    || { warn "could not write to $f"; return 1; }
+  ok "Tab completion added to $f (for homenv and henv). Open a new terminal to use it."
+}
+completion_uninstall() {
+  local f
+  f="$(profile_file "$(user_shell)")"
+  grep -qF "$COMPLETION_MARK" "$f" 2>/dev/null || { info "Tab completion is not set up in $f."; return 0; }
+  awk -v m="$COMPLETION_MARK" '$0 == m { skip = 1; next } skip { skip = 0; next } { print }' "$f" > "$f.homenv-tmp" \
+    && cat "$f.homenv-tmp" > "$f" && rm -f "${f:?}.homenv-tmp"
+  ok "Tab completion removed from $f."
+}
 cmd_completion() {
-  case "${1:-}" in bash|zsh) ;; *) die "usage: homenv completion bash|zsh   (add to your shell profile:  eval \"\$(homenv completion zsh)\")" ;; esac
+  case "${1:-}" in
+    install) completion_install; return ;;
+    uninstall) completion_uninstall; return ;;
+    bash|zsh) ;;
+    *) die "usage: homenv completion install | uninstall | bash | zsh   (install adds it to your shell profile; bash and zsh print the script)" ;;
+  esac
   if [ "$1" = "zsh" ]; then
     printf '%s\n' 'autoload -Uz compinit bashcompinit' '(( $+functions[compdef] )) || compinit' 'bashcompinit'
   fi
@@ -2511,10 +2553,10 @@ _homenv() {
         db) if [ "$COMP_CWORD" -eq 2 ]; then words="dump restore copy"; else words="$(homenv __complete envs) --service --out --yes"; fi ;;
         new) words="--template --with --yes" ;;
         init) words="--name --yes" ;;
-        setup) words="--routing --domain --http-port --https --no-https --https-port --default-memory --project-memory --yes" ;;
+        setup) words="--routing --domain --http-port --https --no-https --https-port --default-memory --project-memory --completion --no-completion --yes" ;;
         proxy) words="up down status logs" ;;
         skill) words="install --target" ;;
-        completion) words="bash zsh" ;;
+        completion) words="bash zsh install uninstall" ;;
         update) words="--check --to" ;;
         seed) words="$(homenv __complete envs)" ;;
         promote) words="$(homenv __complete envs) --no-up" ;;
@@ -2528,7 +2570,7 @@ _homenv() {
   COMPREPLY=($(compgen -W "$words" -- "$cur"))
   if [ ${#COMPREPLY[@]} -eq 0 ]; then case "$cmd:$prev" in new:*|init:*|*:--out|*:--target|db:*) COMPREPLY=($(compgen -f -- "$cur")) ;; esac; fi
 }
-complete -F _homenv homenv
+complete -F _homenv homenv henv
 EOF
 }
 
@@ -2561,7 +2603,9 @@ Machine-wide:
 * homenv prune [--cache] [--yes]              clear leftovers: old image layers, orphaned environments
   homenv proxy up|down|status|logs            the shared reverse proxy (domain names only)
   homenv update [--check] [--to VERSION]      update homenv itself, or pin it to a version
+  homenv completion install | uninstall       turn Tab completion on or off in your shell profile
   homenv completion bash|zsh                  print the shell completion script
+  henv ...                                    short name for homenv: same commands, same arguments
   homenv skill install [--target DIR]         link the agent skill
   homenv doctor                               check the installation
 

@@ -37,8 +37,11 @@ git clone https://github.com/factman/homenv ~/.homenv
 ~/.homenv/install.sh
 ```
 
-The installer puts homenv on your PATH. Update later with `homenv update`, and turn on tab
-completion with `eval "$(homenv completion zsh)"` in your shell profile.
+The installer puts homenv on your PATH and turns on Tab completion in the same shell profile.
+Update later with `homenv update`.
+
+`henv` is the short name for the same command: `henv up` is `homenv up`. The docs, and any AI
+agent, use the full name.
 
 Then:
 
@@ -303,7 +306,8 @@ Run `homenv help` for the full list.
 | `homenv list [--json]` | Every environment on the machine, with memory use against its limit |
 | `homenv prune [--cache]` | Clear homenv's own leftovers: orphaned environments, their certificates, old image layers of homenv projects |
 | `homenv proxy up\|down\|status` | The shared proxy (domain names only) |
-| `homenv update [--check] [--to VERSION]` / `completion` | Update homenv or pin it to a version; print the tab-completion script |
+| `homenv update [--check] [--to VERSION]` / `completion install` | Update homenv or pin it to a version; turn Tab completion on in your shell profile |
+| `henv ...` | Short name for `homenv`: same commands and arguments |
 | `homenv skill install` | Link the agent skill into `~/.claude/skills` |
 
 ## How a project is laid out

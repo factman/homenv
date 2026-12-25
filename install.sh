@@ -10,7 +10,8 @@
 #   HOMENV_HOME        where to install            (default: ~/.homenv)
 #   HOMENV_REPO        git address to clone from
 #   HOMENV_REF         branch or tag to install    (default: main)
-#   HOMENV_NO_PROFILE  1 = do not touch the shell profile; just print the PATH line
+#   HOMENV_NO_PROFILE  1 = do not touch the shell profile; just print the lines to add
+#   HOMENV_NO_COMPLETION  1 = add homenv to the PATH but leave Tab completion out
 set -euo pipefail
 
 REPO="${HOMENV_REPO:-https://github.com/factman/homenv.git}"
@@ -60,11 +61,18 @@ case ":$PATH:" in
     fi ;;
 esac
 
+# Tab completion goes into the same profile, so it works from the first new terminal.
+if [ "${HOMENV_NO_PROFILE:-0}" = "1" ] || [ "${HOMENV_NO_COMPLETION:-0}" = "1" ]; then
+  say "Tab completion was not set up. Turn it on any time with:  homenv completion install"
+else
+  PATH="$DEST/bin:$PATH" "$DEST/bin/homenv" completion install || true
+fi
+
 say ""
 say "Installed $("$DEST/bin/homenv" version)."
 say "Next:"
 say "  homenv doctor        check that Docker and git are ready"
 say "  homenv setup         choose ports, domain names and memory limits"
 say "  homenv new myapp     create your first project"
-say "Tab completion: add  eval \"\$(homenv completion $(basename "${SHELL:-bash}" | sed 's/^sh$/bash/'))\"  to $profile"
+say "  henv ...             the short name: henv up is the same as homenv up"
 say "Update later with:  homenv update"

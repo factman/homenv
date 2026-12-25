@@ -26,6 +26,9 @@ Do not start services with bare `docker` or `npm run dev` on the host: use the c
 | Run lint, tests and a production build | `homenv check` |
 | Stop and release memory | `homenv stop dev` |
 
+Always type `homenv` in full. A short name, `henv`, exists for people typing by hand; do not use
+it in commands, scripts or `homenv.yaml`, because another program may answer to it elsewhere.
+
 ## Facts
 
 - Project name: `__PROJECT__`. Settings live in `homenv.yaml` at the project root (tracked in git, never secrets).

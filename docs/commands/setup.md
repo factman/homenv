@@ -13,7 +13,8 @@ Set the machine-wide defaults: how apps are reached, the domain, HTTPS and memor
 ```text
 homenv setup [--routing ports|domains|both] [--domain NAME] [--http-port N]
              [--https | --no-https] [--https-port N]
-             [--default-memory SIZE] [--project-memory SIZE] [--yes]
+             [--default-memory SIZE] [--project-memory SIZE]
+             [--completion | --no-completion] [--yes]
 ```
 
 ## Description
@@ -37,6 +38,7 @@ and trust a local certificate authority. That last step asks for your system pas
 | `--https-port N` | Port the proxy listens on for HTTPS. Default `443` |
 | `--default-memory SIZE` | Limit for a service that sets no `mem_limit`. Default `1g` |
 | `--project-memory SIZE` | Budget for the service limits of one environment. Default `4g`; `0` for none |
+| `--completion / --no-completion` | Add Tab completion to your shell profile, or take it out. Without either flag, setup offers it in a terminal when it is not set up yet; with `--yes` it leaves the profile alone |
 | `--yes, -y` | Do not ask; keep current values for anything not given as a flag |
 
 ## Examples

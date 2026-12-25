@@ -47,13 +47,23 @@ answers. [`homenv doctor`](../commands/doctor.md) confirms everything is in plac
 
 ## Tab completion
 
-Add one line to your shell profile:
+The installer turns it on: next to the PATH line it adds one line to your shell profile
+(`~/.zshrc`, or `~/.bash_profile` / `~/.bashrc` for bash) that loads completion in every new
+terminal. Nothing else is needed.
 
-```bash
-eval "$(homenv completion zsh)"
-```
+- Skip it at install with `HOMENV_NO_COMPLETION=1`. `HOMENV_NO_PROFILE=1` leaves the profile
+  alone altogether.
+- Turn it on or off later with `homenv completion install` and `homenv completion uninstall`.
+  [`homenv setup`](../commands/setup.md) also offers it when it is not set up.
 
-Use `bash` in place of `zsh` for bash. See [`homenv completion`](../commands/completion.md).
+See [`homenv completion`](../commands/completion.md).
+
+## The short name: henv
+
+`henv` is installed next to `homenv` and is the same command: `henv up`, `henv logs`,
+`henv stop`. Tab completion covers it too. It is a convenience for typing; nothing depends on
+it. The documentation, scripts and AI agents use the full name `homenv`, which cannot be
+mistaken for another program.
 
 ## Updating
 

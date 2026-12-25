@@ -6,6 +6,12 @@ while homenv is below 1.0, a minor version may change behaviour.
 ## Unreleased
 
 ### Added
+- **`henv`**, a short name for `homenv`, is installed next to it: same commands, same arguments,
+  same Tab completion. Documentation and AI agents keep using the full name.
+- **Tab completion is set up for you.** The installer adds it to the shell profile next to the
+  PATH line (`HOMENV_NO_COMPLETION=1` skips it), `homenv setup` offers it when it is missing
+  (`--completion` / `--no-completion`), and `homenv completion install | uninstall` does it by
+  hand.
 - **`homenv publish --detach`** (`-d`) starts the tunnel, prints the link and returns; the link
   stays open in the background. **`homenv publish list`** shows everything published on this
   machine with its link. **`homenv publish stop [ENV] [SERVICE] [--all]`** closes the links of

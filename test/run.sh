@@ -250,6 +250,12 @@ t_install() {
     && pass "install.sh installs a chosen version" || { fail "install.sh" "$out"; return; }
   is "the installed copy runs" "homenv 0.6.0" "$("$h/bin/homenv" version 2>&1)"
   check "no shell profile was touched" sh -c "test -z \"\$(ls -A '$WORK/inst-home')\""
+  # a full install into a throwaway home: PATH and completion both land in the profile
+  mkdir -p "$WORK/inst-home2"
+  out="$(env -u ZDOTDIR HOME="$WORK/inst-home2" SHELL=/bin/zsh HOMENV_HOME="$REPO" PATH="/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin" bash "$REPO/install.sh" 2>&1)" \
+    && pass "install.sh from a checkout" || fail "install.sh from a checkout" "$out"
+  has "the installer adds the PATH line" "$REPO/bin" "$(cat "$WORK/inst-home2/.zshrc" 2>/dev/null)"
+  has "the installer adds Tab completion" "homenv completion zsh" "$(cat "$WORK/inst-home2/.zshrc" 2>/dev/null)"
   # The update code under test is this checkout's; it works on the installed copy.
   has "update --check sees the pin" "pinned" "$(HOMENV_DIR="$h" "$HOMENV" update --check 2>&1)"
   check "update --to switches version" env HOMENV_DIR="$h" "$HOMENV" update --to v0.5.0
@@ -272,6 +278,25 @@ t_completion() {
   fi
   out="$(bash -c 'eval "$("'"$HOMENV"'" completion bash)"; COMP_WORDS=(homenv sn); COMP_CWORD=1; _homenv; echo "${COMPREPLY[*]}"')"
   is "completes the new commands" "snapshot" "$out"
+  is "henv is the same command" "$("$HOMENV" version)" "$("$REPO/bin/henv" version 2>&1)"
+  mkdir -p "$WORK/ln" && ln -s "$REPO/bin/henv" "$WORK/ln/henv"
+  is "henv works through a symlink" "$("$HOMENV" version)" "$("$WORK/ln/henv" version 2>&1)"
+  out="$(bash -c 'eval "$("'"$HOMENV"'" completion bash)"; complete -p henv')"
+  has "henv is completed too" "_homenv" "$out"
+  # completion install writes one line to the shell profile of a throwaway home
+  local hh="$WORK/comp-home"; mkdir -p "$hh"
+  check "completion install" env -u ZDOTDIR HOME="$hh" SHELL=/bin/zsh "$HOMENV" completion install
+  has "the profile loads completion" 'eval "$(homenv completion zsh)"' "$(cat "$hh/.zshrc" 2>/dev/null)"
+  env -u ZDOTDIR HOME="$hh" SHELL=/bin/zsh "$HOMENV" completion install >/dev/null 2>&1
+  is "installing twice adds it once" "1" "$(grep -c 'homenv completion zsh' "$hh/.zshrc")"
+  if command -v zsh >/dev/null 2>&1; then
+    check "the profile line loads in zsh" env -u ZDOTDIR HOME="$hh" zsh -fc "source '$hh/.zshrc' && whence _homenv >/dev/null"
+  fi
+  check "setup --completion" env -u ZDOTDIR HOME="$hh" SHELL=/bin/bash "$HOMENV" setup --yes --completion
+  check "bash gets its own profile" sh -c "grep -q 'homenv completion bash' '$hh/.bash_profile' '$hh/.bashrc' 2>/dev/null"
+  check "completion uninstall" env -u ZDOTDIR HOME="$hh" SHELL=/bin/zsh "$HOMENV" completion uninstall
+  is "uninstall leaves the profile clean" "0" "$(grep -c 'homenv' "$hh/.zshrc")"
+  check "setup --yes alone does not touch a profile" sh -c "mkdir -p '$WORK/h2' && env -u ZDOTDIR HOME='$WORK/h2' SHELL=/bin/zsh '$HOMENV' setup --yes >/dev/null 2>&1; test ! -e '$WORK/h2/.zshrc'"
   refuses "completion needs a shell name" "$HOMENV" completion
 }
 
