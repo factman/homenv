@@ -41,8 +41,9 @@ asks again when the `seed:` or `check:` lines change. See [`homenv trust`](trust
 
 On a terminal both show the commands and ask instead. Without one they print the hint
 `approve in your own terminal with:  homenv trust`. A project made with `homenv new` from one
-of homenv's own templates starts approved. The approval covers the lines as written, not the
-scripts they call. A line that holds control characters is refused.
+of homenv's own templates starts approved. The approval covers the lines and each project file
+they name, as they are now. It does not cover what those start further down, such as a package
+script. A line that holds control characters or Unicode text-direction marks is refused.
 
 Inside a seed command, `homenv exec` and `homenv run` address the environment being seeded, so
 the same list works for `dev`, `staging` and `prod` without naming any of them. The

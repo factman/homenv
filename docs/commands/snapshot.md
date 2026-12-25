@@ -45,6 +45,11 @@ the snapshot and the environment is back where it was.
 
 Use a snapshot as an undo point on your own machine. Use a dump to move data somewhere else.
 
+When a script or a coding agent starts `homenv snapshot restore` or `homenv snapshot delete` without a terminal, `--yes` is not taken as
+your consent. The command stops with `This command waits for a person` and exit status 4 until
+you ran [`homenv approve`](approve.md) in your own terminal. Then the same command is run again.
+`homenv setup --agent-confirm off` switches this step off for the machine.
+
 ## Arguments and options
 
 | Name | Meaning |

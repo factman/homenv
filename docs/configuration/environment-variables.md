@@ -90,6 +90,12 @@ turns up in it.
 
 The same variables also work as `${VAR}` in compose files.
 
+Variables of your shell do not. homenv runs Compose with only `PATH`, `HOME`, a few terminal,
+locale and Docker variables, and `HOMENV_*`, so a compose file cannot pick up a token that
+happens to be exported in your terminal. To let one shell variable through, name it under
+[`pass_env`](homenv-yaml.md#pass_env) in `homenv.yaml` and approve it with
+[`homenv trust`](../commands/trust.md).
+
 The `.env` files stay out of images too. The `.dockerignore` of a new project has the lines
 `.env`, `.env.*`, `!.env.example`, `**/.env`, `**/.env.*` and `!**/.env.example`. homenv checks
 every `.env` file in each build folder, sub-folders included, against the whole `.dockerignore`:

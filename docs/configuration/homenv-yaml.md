@@ -61,7 +61,7 @@ Only `project` is required.
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `version` | number | `1` | Format version of the file |
-| `project` | text | required | Project name: lowercase letters, digits, dashes. Part of container names, hostnames and paths |
+| `project` | text | required | Project name: lowercase letters, digits, dashes. Part of container names, hostnames and paths. The name `homenv` is reserved |
 | `routes` | list | none | Services reachable from your machine, as `service:port`. The port is what the process listens on inside its container. A third part asks for a specific localhost port: `web:3000:8000`. Ports are digits only; anything else is refused |
 | `main` | text | the only route | The routed service that also answers on the bare name `myapp-dev.localhost`. Must be a service name |
 | `routing` | `ports`, `domains`, `both` | machine setting | How routed services are reached. See [Routing](../guides/routing.md) |
@@ -69,9 +69,11 @@ Only `project` is required.
 | `memory` | size | machine setting | Memory budget: the `mem_limit`s of one environment's services must add up to no more than this. `0` for none. `BUDGET_MEMORY` in an environment's `config:` section overrides it for that environment |
 | `cpus` | number | none | CPU budget: the `cpus` of one environment's services must add up to no more than this. `0` or absent for none. `BUDGET_CPUS` in an environment's `config:` section overrides it for that environment |
 | `default_memory` | size | machine setting | Limit for a service with no `mem_limit` |
-| `named_volumes` | true/false | `false` | Allow Docker named volumes. See [Data and volumes](../guides/data-and-volumes.md) |
-| `no_new_privileges` | true/false | `true` | Start every service with Docker's `no-new-privileges` option, so a process in a container cannot gain more rights than it started with. Set `false` only for an image that needs setuid programs such as `sudo` |
-| `protect_repo` | true/false | `true` | When a service mounts the project folder, mount `.git`, `.claude` and `.homenv` read-only inside it, so code in a container cannot plant git hooks, change agent permissions or alter homenv's files. Set `false` only if a tool in the container must write to `.git`. See the `protect_repo` section below |
+| `named_volumes` | true/false | `false` | Allow Docker named volumes. `true` needs your approval ([`homenv trust`](../commands/trust.md)). See [Data and volumes](../guides/data-and-volumes.md) |
+| `no_new_privileges` | true/false | `true` | Start every service with Docker's `no-new-privileges` option, so a process in a container cannot gain more rights than it started with. Set `false` only for an image that needs setuid programs such as `sudo`. `false` needs your approval |
+| `protect_repo` | true/false | `true` | Inside containers, make the files that run or steer tools on your machine read-only: `.git`, `.claude`, `.homenv`, `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, editor and hook settings, `homenv.yaml` and the compose files. `false` needs your approval. See the [`protect_repo`](#protect_repo) section below |
+| `pass_env` | list | none | Names of variables from your shell that compose files may read. Each name needs your approval. See [`pass_env`](#pass_env) below |
+| `egress` | `open`, `none` | `open` | `none` closes the project's network: its containers cannot reach the internet or your machine. See [`egress`](#egress) below |
 | `config` | sections | none | Settings for the environments (memory, CPUs, commands), in a `default` section and one per environment. Compose files use them as `${NAME}`; they are not passed into containers. See [Settings and variables](environment-variables.md) |
 | `inject_env` | true/false | `true` | Pass the variables from the `.env` files into the containers of your services. A service labelled `homenv.inject_env: "false"` in a compose file is always left out; every service from `homenv add` carries that label |
 | `env_files` | true/false | `true` | Read the project's `.env` files |
@@ -127,13 +129,19 @@ homenv runs them only after you approved them, and asks again whenever those lin
 |---|---|
 | Approve | [`homenv trust`](../commands/trust.md) shows the lines and asks, in your own terminal |
 | Stored | Outside the project, in `~/.config/homenv/trust/`, as a hash of the exact lines. A project cannot approve itself |
-| Covers | The lines as written, not the scripts they call |
+| Covers | The lines, and the project files they name, as they are now. Not what those start further down |
 | New project | One made with `homenv new` from one of homenv's own templates starts approved. One made from your own templates folder does not |
 | Not approved | `homenv up` starts the environment and skips seeding with a warning. `homenv seed` and `homenv check` refuse |
-| Refused | A line that holds control characters |
+| Refused | A line that holds control characters or Unicode text-direction marks |
+
+The approval of a line includes each project file the line names, such as `./scripts/seed.sh`:
+when that file changes, homenv asks again. It does not include what runs further down, such as
+a package script or a Makefile target.
 
 Compose settings that reach outside the project need the same kind of approval, per
-environment. See [Rules](rules.md).
+environment. So do four settings of this file: `protect_repo: false`,
+`no_new_privileges: false`, `named_volumes: true` and each name under `pass_env:`. See
+[Rules](rules.md).
 
 ## no_new_privileges
 
@@ -153,37 +161,102 @@ no_new_privileges: false
 
 The key applies to the whole project. It does not change who the container runs as. A
 container still runs as the user its image names, which is often root, and its filesystem is
-writable. Running as another user is the Dockerfile's job (`USER`). The bundle from
+writable. Running as another user is the Dockerfile's job (`USER`). Setting the key to `false`
+needs your approval with [`homenv trust`](../commands/trust.md), like a risky compose setting. The bundle from
 [`homenv package`](../commands/package.md) sets the option on every service whatever this key
 says.
 
 ## protect_repo
 
-By default, when a service mounts the project folder, homenv mounts three of its folders
-read-only on top:
+A container that has the project mounted can write to it. Some files in a project are run by
+tools on your machine, or steer them. By default homenv mounts those read-only inside every
+container:
 
-| Folder | Why it is read-only in the container |
+| Read-only in a container | Why |
 |---|---|
-| `.git` | Git runs hook files from it on your machine. Code in a container could plant one |
-| `.claude` | It holds the permissions of a coding agent |
-| `.homenv` | It holds homenv's own files |
+| `.git` | Git runs hook files from it on your machine, and its config can name programs |
+| `.claude`, `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `.mcp.json`, `.cursor` | They hold the permissions and instructions of coding agents, and the programs an agent may start |
+| `.vscode`, `.idea`, `.devcontainer` | Editors run tasks and extensions from them |
+| `.husky`, `.pre-commit-config.yaml`, `lefthook.yml`, `.envrc`, `.github` | Hooks, shell setup and workflows that run later, on your machine or elsewhere |
+| `.homenv`, `homenv.yaml`, `compose.yaml`, every `compose.<env>.yaml`, `compose.d`, `.dockerignore` | They decide what homenv starts and builds next |
+
+| Detail | |
+|---|---|
+| Where it applies | Under any mount that contains one of these, and for a direct mount of one of them. `./.git:/g` is read-only too |
+| What stays writable | `.homenv/data` and `.homenv/build`: an environment's own data and source copy |
+| Files that do not exist yet | A missing `.claude`, `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md` or `AGENTS.md` is masked, so a container cannot create it |
 
 Reading still works, so tools that only look at the repository are not affected. A write fails
-with `Read-only file system`. Run git on your machine, not in the container. For a tool in the
-container that must write to `.git`:
+with `Read-only file system`.
+
+The consequence: a tool inside a container cannot write those files. A formatter that rewrites
+`.github/` or `.vscode/`, a generator that updates `compose.yaml`, or a git command does not
+work there. Run those on your machine.
+
+To turn the protection off for the whole project:
 
 ```yaml
 protect_repo: false
 ```
 
-The key applies to the whole project. It only has an effect when the environment runs the
-working tree, as `dev` does. An environment built from a branch mounts an exported copy of the
-committed files, not your repository.
+That needs your approval with [`homenv trust`](../commands/trust.md): `homenv validate` prints
+`needs approval: homenv.yaml sets protect_repo: false`, and `homenv up` stops until you
+approved. An environment built from a branch mounts an exported copy of the committed files,
+not your repository, so there is nothing of yours to protect in it.
+
+## pass_env
+
+homenv runs Docker Compose with a small, known set of variables: `PATH`, `HOME`, a few terminal
+and locale variables (`TERM`, `LANG`, `LC_ALL`, `USER`, `LOGNAME`, `TMPDIR`), Docker's own
+(`DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG` and the like) and homenv's `HOMENV_*`. The
+other variables of your shell, such as `GITHUB_TOKEN` or `AWS_SECRET_ACCESS_KEY`, are not
+visible to compose files. So a compose file cannot copy one into a container with
+`environment: [GITHUB_TOKEN]`.
+
+To let a variable through, name it:
+
+```yaml
+pass_env:
+  - NPM_TOKEN
+```
+
+| | |
+|---|---|
+| Form | A list of variable names: letters, digits and underscores |
+| Not allowed | `PATH`, `HOME` and any `HOMENV_*` name |
+| Approval | Each name is listed by [`homenv trust`](../commands/trust.md) as `homenv.yaml passes your shell's variable NPM_TOKEN into this project (pass_env)`. `homenv up` stops until you approved |
+| Without it | `${NPM_TOKEN}` in a compose file is empty, unless a `.env` file or the `config:` section sets it |
+
+Variables for your app belong in `.env` files. See
+[Settings and variables](environment-variables.md).
+
+## egress
+
+```yaml
+egress: none
+```
+
+| Value | Meaning |
+|---|---|
+| `open` (default) | Containers can reach the internet |
+| `none` | The project's network is internal. Containers cannot reach the internet or your machine, so a command run in them cannot send anything out |
+
+With `egress: none`:
+
+| | |
+|---|---|
+| How you reach the apps | By domain name through the proxy only. `routing` must be `domains` or `both`; with `ports` homenv stops with `'egress: none' needs 'routing: domains' or 'both'` |
+| Localhost ports | Not published. Docker cannot publish ports on a closed network |
+| Images | Still pulled and built as usual. Pulls and builds do not run on the project's network |
+| Inside containers | Services reach each other by service name as before. An install that downloads at run time, such as `homenv run app npm install`, fails |
+
+Use it for a project whose code you do not fully trust, or when a coding agent runs commands in
+containers that hold secrets. See [Security](../guides/security.md).
 
 ## Format
 
 The file is a small subset of YAML: top-level `key: value` pairs, simple lists (`routes`,
-`check`, `seed`), the `branches:`
+`check`, `seed`, `pass_env`), the `branches:`
 map (one level) and the `config:` section (two levels). Nothing else is nested. Quote a list item that contains a colon followed by a space.
 
 ## Editor help

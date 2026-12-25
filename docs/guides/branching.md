@@ -135,7 +135,8 @@ homenv env remove staging
 
 This removes the environment's containers, `compose.staging.yaml`, and its entries under
 `config:` and `branches:` in `homenv.yaml`. It closes any public link of the environment. It
-asks first; `--yes` skips the question.
+asks first; `--yes` skips the question. Started by a script or a coding agent it waits for
+[`homenv approve`](../commands/approve.md) instead, and so does `homenv promote`.
 
 Kept on purpose: the data in `.homenv/data/staging/`, snapshots, the `.env.staging` files and
 the git branch. So adding the environment again brings it back with its data. `dev` cannot be

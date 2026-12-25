@@ -29,6 +29,13 @@ Refused by default. To allow them:
 named_volumes: true
 ```
 
+The setting needs your approval, because data can then live outside the project folder.
+[`homenv validate`](../commands/validate.md) prints
+`needs approval: homenv.yaml sets named_volumes: true`, and `homenv up` stops until you approved
+it with [`homenv trust`](../commands/trust.md). A volume with a `name` that is not the
+project's own, an `external` volume, a driver other than `local`, or `driver_opts` such as a
+`device` path needs approval too.
+
 | | Bind mounts (default) | Named volumes |
 |---|---|---|
 | Cleanup | Delete the folder | Needs `homenv destroy --data` |

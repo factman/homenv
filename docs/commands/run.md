@@ -29,11 +29,24 @@ machine or ask for full privileges:
 error: homenv run does not pass '-v' on to Docker. Allowed before the service name: -T, --no-deps, -e NAME=VALUE, -w DIR. Anything else belongs in the compose files, where 'homenv validate' sees it.
 ```
 
+`-e` needs a value. A bare `-e NAME` would copy the value from your shell into the container,
+so it is refused:
+
+```text
+error: -e needs NAME=VALUE (a bare name would copy the value from your shell)
+```
+
 What comes after the service name is the command, and is passed on as it is. The service must
 be one of the project's services.
 
 `run` stops when the compose files have errors, or hold settings that need your approval and do
 not have it. See [`homenv trust`](trust.md).
+
+In a project that has not been used on this machine before, such as a fresh clone, `homenv run`
+asks once whether you want to work with it here. Without a terminal it refuses with
+`nobody has approved this project on this machine yet`. The same happens when the project's
+agent files (`.claude/settings.json`, `.mcp.json`, hooks, commands, agents, skills) changed
+since you approved them. See [`homenv trust`](trust.md).
 
 ## Arguments and options
 

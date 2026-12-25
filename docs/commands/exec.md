@@ -25,7 +25,19 @@ the service name. Any other option there, such as `--privileged`, `-u` or `-d`, 
 error: homenv exec does not pass '--privileged' on to Docker. Allowed before the service name: -T, --no-deps, -e NAME=VALUE, -w DIR. Anything else belongs in the compose files, where 'homenv validate' sees it.
 ```
 
+`-e` needs a value: a bare `-e NAME`, which would copy the value from your shell, is refused
+with `-e needs NAME=VALUE`.
+
+`exec` checks that the environment's containers were started by homenv from this folder. If
+not, it stops with `'myapp-dev' was not started by homenv from this folder`.
+
 What comes after the service name is the command, and is passed on as it is.
+
+In a project that has not been used on this machine before, such as a fresh clone, `homenv exec`
+asks once whether you want to work with it here. Without a terminal it refuses with
+`nobody has approved this project on this machine yet`. The same happens when the project's
+agent files (`.claude/settings.json`, `.mcp.json`, hooks, commands, agents, skills) changed
+since you approved them. See [`homenv trust`](trust.md).
 
 ## Arguments and options
 

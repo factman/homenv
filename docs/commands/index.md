@@ -9,7 +9,7 @@ has_toc: false
 
 Every homenv command, one page each, with all of its arguments and options.
 
-Commands marked with * ask questions when run on a terminal. Every answer also has a flag, and `--yes` accepts the defaults, so scripts never get a prompt.
+Commands marked with * ask questions when run on a terminal. Every answer also has a flag, and `--yes` accepts the defaults, so scripts never get a prompt. Two things are different. [`homenv trust`](trust.md) is answered by a person only. And the commands that delete data, reach other projects, publish or change what an environment runs wait for [`homenv approve`](approve.md) when a script or an agent starts them.
 
 ## Machine-wide
 
@@ -27,6 +27,8 @@ Commands marked with * ask questions when run on a terminal. Every answer also h
 | [`homenv skill`](skill.md) | Install the homenv agent skill for coding agents. |
 | [`homenv doctor`](doctor.md) | Check that homenv and its requirements are working. |
 | [`homenv verify`](verify.md) | Check that this copy of homenv is a genuine, unchanged release. |
+| [`homenv approve`](approve.md) * | Let a command run that a script or a coding agent asked for. |
+| [`homenv audit`](audit.md) | Show what was run with homenv, where, and whether a person was at a terminal. |
 | [`homenv help`](help.md) | Show the command summary or the version. |
 
 ## Inside a project
@@ -55,7 +57,7 @@ Commands marked with * ask questions when run on a terminal. Every answer also h
 | [`homenv validate`](validate.md) | Check the compose files and homenv.yaml against the rules. |
 | [`homenv check`](check.md) | Run the project's checks: tests, lint, a production build. |
 | [`homenv seed`](seed.md) | Fill an environment with starting data again. Runs by itself on a first start. |
-| [`homenv trust`](trust.md) | Show and approve the `seed` and `check` commands, which run on your machine, and the compose settings that reach outside the project. |
+| [`homenv trust`](trust.md) * | Show and approve what a project asks for: commands on your machine, compose settings that reach outside the project, and agent settings. |
 | [`homenv destroy`](destroy.md) * | Remove everything homenv created for a project. |
 
 Inside a project, `ENV` defaults to `dev`.

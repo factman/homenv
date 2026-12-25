@@ -3,7 +3,7 @@
 All notable changes to homenv. Versions follow [semantic versioning](https://semver.org);
 while homenv is below 1.0, a minor version may change behaviour.
 
-## Unreleased
+## 0.8.0 - 2026-12-24
 
 ### Security
 A second audit of homenv led to these changes.
@@ -44,9 +44,8 @@ A second audit of homenv led to these changes.
   and `update`. Building an environment from a branch refuses a repository whose own
   `.git/config` defines a `filter` program other than git-lfs.
 - **Approvals are stricter.** A `seed:` or `check:` line that holds control characters is
-  refused, and the list is printed with control characters removed. `homenv trust` says that an
-  approval covers the lines as written, not the scripts they call, and also lists each
-  environment's compose settings that need approval. Without a terminal the hint is now
+  refused, and the list is printed with control characters removed. `homenv trust` also lists
+  each environment's compose settings that need approval. Without a terminal the hint is now
   `approve in your own terminal with: homenv trust`. A project made by `homenv new` from your
   own templates folder does not start approved. With no SHA-256 tool, homenv refuses.
 - **One project name, one folder.** If containers of `<project>-<env>` were started from another
@@ -97,6 +96,107 @@ A second audit of homenv led to these changes.
   interrupted. `--json` output escapes service names. `destroy` removes the project's approval
   record and says that `.homenv/backups` and `.homenv/snapshots` are kept.
 
+A third round of review led to these changes.
+- **`homenv trust` is answered by a person.** It has no `--yes`: `homenv trust --yes` and `-y`
+  stop with an error, and `--revoke` needs a terminal too. One run now reviews everything a
+  project asks for: whether the project is new to this machine, the `seed:` and `check:` lines,
+  each environment's risky compose settings, and changes to the agent files since you approved
+  them. It also prints warnings about the project's agent settings: hooks, variables, a changed
+  permission mode, a `.claude/settings.json` that differs from the one homenv ships, a
+  `.mcp.json`, and a `settings.local.json` that is in git.
+- **An approval of `seed:` and `check:` lines covers the project files they name.** A line such
+  as `./scripts/seed.sh` is approved together with a hash of that file, shown as
+  `file:  scripts/seed.sh <hash>`. When the file changes, homenv asks again. A line that holds
+  Unicode text-direction marks is refused, like one with control characters.
+- **A project that is new to this machine is not started for a script or an agent.** `up`,
+  `run`, `exec`, `build`, `check` and `package` ask once at a terminal in a project that was
+  not made here with `homenv new` or `homenv init`. With no terminal they refuse and point to
+  `homenv trust`. The same happens when `.claude/settings.json`, `.mcp.json` or a file under
+  `.claude/hooks`, `.claude/commands`, `.claude/agents` or `.claude/skills` changed since you
+  approved them.
+- **Some commands wait for a person.** With no terminal, `--yes` is no longer consent for
+  `destroy`, `prune`, `promote`, `update` (except `--check`), `stop --global`, `down --global`,
+  `db restore`, `db copy`, `snapshot restore`, `snapshot delete`, `env remove`, `publish`
+  (except `publish list` and `publish stop`) and `package --push`. They exit with status 4 and
+  `This command waits for a person`. You run the new `homenv approve` in a terminal, answer for
+  each waiting command, and the same command is then run again. An approval lasts 15 minutes,
+  is used once, and is bound to the exact command and folder. `homenv approve --clear` drops
+  everything that waits. `homenv setup --agent-confirm off` switches the step off for the
+  machine, for CI and scripts; only a terminal can switch it off.
+- **Every command is recorded.** `~/.config/homenv/audit.log` gets one line per command: the
+  time, whether there was a terminal, the agent when homenv can tell (such as `claude-code`),
+  the parent process, the folder, and the command with `-e` values hidden. The file is private
+  and is trimmed when it grows large. The new `homenv audit [--agents] [--tail N] [--path]`
+  shows it.
+- **Compose does not see your shell's variables.** homenv runs Compose with only `PATH`, `HOME`,
+  a few terminal, locale and Docker variables, and `HOMENV_*`. A compose file can no longer copy
+  a variable such as `GITHUB_TOKEN` from your shell into a container. The new `homenv.yaml` key
+  `pass_env:` lists the names to let through; each one needs your approval.
+- **`egress: none` closes a project's network.** With this new `homenv.yaml` key the
+  containers cannot reach the internet or your machine, so a command run in them cannot send
+  anything out. Apps are reached by domain name through the proxy; localhost ports are not
+  published, so it needs `routing: domains` or `both`. Images are still pulled and built.
+- **More settings need approval.** `protect_repo: false`, `no_new_privileges: false`,
+  `named_volumes: true` and each `pass_env` name; a mount whose path is a link that leads
+  outside the project (shown as `a link to ...`); a volume with a `device` path under
+  `driver_opts`, a name that is not the project's own, `external`, or a driver other than
+  `local`; a network with a name that is not the project's own, `external`, a driver other than
+  `bridge`, or driver options; a privileged build or hook; build `entitlements`; `runtime` and
+  `cgroup_parent`. Joining a `homenv-*` network is an error, external or not. The entries now
+  carry their values (which capability, which device, where a mount lands and whether it is
+  read-only), so changing a value asks again. `validate` warns about `restart: always`.
+- **What is checked is what starts.** homenv writes one resolved config into
+  `~/.config/homenv/run/` and starts the containers from that file. Editing a compose file
+  between the check and the start changes nothing.
+- **`protect_repo` covers more.** Read-only in a container are now `.git`, `.claude`, `.homenv`,
+  `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `.mcp.json`, `.cursor`, `.husky`, `.vscode`,
+  `.idea`, `.devcontainer`, `.github`, `.envrc`, `.pre-commit-config.yaml`, `lefthook.yml`,
+  `homenv.yaml`, `compose.yaml`, every `compose.<env>.yaml`, `compose.d` and `.dockerignore`.
+  This holds under any mount that contains them and for a direct mount of one of them, so
+  `./.git:/g` is read-only too. `.homenv/data` and `.homenv/build` stay writable. A missing
+  `.claude`, `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md` or `AGENTS.md` is masked, so a
+  container cannot create it.
+- **`run`, `exec` and `--`.** `-e` needs `NAME=VALUE`; a bare name, which would copy the value
+  from your shell, is refused. `exec` checks that the environment was started by homenv from
+  this folder. After `--`, `build`, `logs` and `restart` take service names only, so
+  `homenv build dev -- --push` is refused.
+- **Git.** homenv refuses to run git in a repository whose own settings name a program: a
+  filter, a merge or diff driver, an ssh command, a credential helper and the like, also when
+  it comes from an included file. git-lfs is allowed. It also refuses a folder that has no
+  `.git` of its own. Signing is switched off for homenv's own commits. `env add --branch` checks
+  the branch name.
+- **The `.env` check reads the ignore file Docker really uses.** For each built service that is
+  `<Dockerfile name>.dockerignore` when it exists, also for a Dockerfile with another name.
+- **Names and ownership.** The project name `homenv` is reserved. A Compose project that has
+  containers homenv did not start from this folder is refused. `destroy` goes by homenv's own
+  record of what it started, not by file names in the project.
+- **Addresses cannot overlap.** An environment whose address equals, contains or lies inside
+  the address of another running environment is refused.
+- **`homenv db dump --out`.** The name must end in `.sql`, `.dump`, `.archive`, `.gz` or
+  `.bak`, cannot start with a dot, and cannot be in a hidden folder (except `.homenv/backups`)
+  or in `compose.d`.
+- **Public links always have a time limit by default.** `homenv publish` closes after 8 hours
+  in the foreground too. No limit (`--expire 0`) or more than 30 days is accepted only from a
+  terminal.
+- **Old releases need a flag.** `homenv update --to` a release from before signing (v0.1.0 to
+  v0.7.0) needs `--allow-unsigned`.
+- **`homenv new` and `homenv init`.** A new project starts approved only when its template is
+  one shipped with homenv itself. `init` refuses to write through a symbolic link at `.homenv`,
+  `.gitignore`, `.dockerignore`, `.claude`, `AGENTS.md`, `CLAUDE.md`, `compose.yaml`,
+  `compose.d` or `homenv.yaml`.
+- **Agent rules rewritten.** The project `.claude/settings.json` denies `homenv trust` with any
+  option, `homenv approve`, `setup --agent-confirm`, `publish --expire 0`,
+  `update --allow-unsigned`, reading `.env` files and homenv's settings folder, and edits to
+  `.claude/hooks`, `.mcp.json` and `.git`. It asks for `publish` in every form, `open`,
+  `db restore`, `db copy`, `db dump --out`, `run --env`, `exec --env`, `remove`, `update`,
+  `setup`, `init`, `new`, `skill`, `proxy`, `-o`, `-g`, `--from`, `--working-tree` and the short
+  name `henv`. `AGENTS.md` gained rules for commands inside containers and the section "A
+  command that waits for the user".
+
+These steps slow an agent down and leave a record. They are not a sandbox: an agent that runs
+as you with unrestricted shell access could edit homenv's settings folder. See "Limits" in the
+security guide.
+
 ### Changes you may notice
 - **Existing approvals must be given again.** The approval file has a new format. Run
   `homenv trust` once in each project that has `seed:` or `check:` lines.
@@ -115,6 +215,32 @@ A second audit of homenv led to these changes.
   inside a project.
 - **A symbolic link for `.env`, `homenv.yaml` or a compose file stops every command.** Replace
   it with a real file.
+- **`homenv trust --yes` is gone.** Run `homenv trust` in a terminal and answer its questions.
+  It asks once more in every project, because it now also covers the project itself, the files
+  the `seed:` and `check:` lines name, and the agent files.
+- **A cloned project asks before its first start**: `This project has not been used on this
+  machine before`. In a script or under an agent it refuses until you ran `homenv trust`.
+- **Scripts and CI that pass `--yes` to `destroy`, `prune`, `promote`, `update`, `publish`,
+  `db restore`, `db copy`, `snapshot restore`, `snapshot delete`, `env remove`,
+  `stop --global`, `down --global` or `package --push` now stop with status 4.** Approve each
+  run with `homenv approve`, or run `homenv setup --agent-confirm off` once on that machine.
+- **A compose file that reads a shell variable gets an empty value.** Name the variable under
+  `pass_env:` in `homenv.yaml` and approve it, or put the value in a `.env` file.
+- **A project with `protect_repo: false`, `no_new_privileges: false` or `named_volumes: true`
+  stops at `homenv up`** until you approve it. Approvals of mounts, capabilities and devices
+  are asked again, because those entries now carry their values.
+- **Tools in a container cannot write `.github/`, `.vscode/`, `homenv.yaml`, the compose files
+  and the other protected files.** Run a formatter or generator that rewrites them on your
+  machine.
+- **A foreground `homenv publish` closes after 8 hours.** Pass `--expire` for another time.
+- **`homenv run -e NAME` is refused.** Write `-e NAME=VALUE`.
+- **`homenv build dev -- --push` and other options after `--` are refused.**
+- **`homenv db dump --out backup.txt` is refused.** Use a name ending in `.sql`, `.dump`,
+  `.archive`, `.gz` or `.bak`.
+- **`homenv update --to v0.6.0` needs `--allow-unsigned`.**
+- **A repository whose `.git/config` names a filter, a driver, an ssh command or a credential
+  helper stops `up prod`, `promote` and `env add --commit`.** Remove the setting, or keep it in
+  your own `~/.gitconfig`.
 
 ### Added
 - Signed releases. `scripts/release.sh VERSION` cuts a release whose tag is signed with an SSH

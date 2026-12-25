@@ -21,10 +21,11 @@ with a `main` branch (for prod), a `dev` branch (checked out) and a pre-push hoo
 [`homenv check`](check.md). Inside an existing git repository it only creates the files and
 commits nothing.
 
-A project made from one of homenv's own templates has its `seed:` and `check:` commands
+A project made from a template shipped with homenv itself has its `seed:` and `check:` commands
 approved from the start, because they come from homenv. A project made from a template in your
 own templates folder, `~/.config/homenv/templates/`, does not: `new` tells you to review its
-commands with `homenv trust`. If you change the commands later, homenv asks again. See
+commands with `homenv trust`. Either way the project counts as known to this machine, so
+`homenv up` does not ask whether you want to work with it. If you change the commands later, homenv asks again. See
 [`homenv trust`](trust.md).
 
 On a terminal, anything you leave out is asked for, including a choice of database when you
@@ -84,7 +85,8 @@ homenv new api ~/code/api --template fastify --with postgres,redis,mailpit
 6. Outside a git repository it runs `git init -b main`, commits everything, runs
    `git checkout -b dev`, and writes `.git/hooks/pre-push`, which runs `homenv check`. If the
    commit fails (for example, git has no user name yet), it warns and carries on.
-7. When the template is one of homenv's own, it stores the approval for the project's `seed:`
+7. It notes in `~/.config/homenv/trust/` that the project was made on this machine. When the
+   template is one shipped with homenv itself (in the folder homenv runs from), it also stores the approval for the project's `seed:`
    and `check:` lines in `~/.config/homenv/trust/`, as [`homenv trust`](trust.md) would. For a
    template from your own templates folder it stores nothing and prints
    `This project came from your own template (<folder>). Review its commands with: homenv trust`.

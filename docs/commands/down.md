@@ -19,6 +19,11 @@ homenv down --global
 
 Stops and removes the containers and the private network. Data under `.homenv/data/<env>/` is kept, and so are the built images.
 
+When a script or a coding agent starts `homenv down --global` (or `-g`) without a terminal, `--yes` is not taken as
+your consent. The command stops with `This command waits for a person` and exit status 4 until
+you ran [`homenv approve`](approve.md) in your own terminal. Then the same command is run again.
+`homenv setup --agent-confirm off` switches this step off for the machine.
+
 ## Arguments and options
 
 | Name | Meaning |

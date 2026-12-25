@@ -57,4 +57,4 @@ See also [`homenv update`](update.md) and [Security](../guides/security.md).
 
 ---
 
-[← homenv doctor](doctor.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv up →](up.md)
+[← homenv doctor](doctor.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv approve →](approve.md)

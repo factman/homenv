@@ -266,7 +266,7 @@ runs. Keep Docker Desktop's Kubernetes off; it uses memory permanently.
 By default data is bind-mounted under `${HOMENV_DATA}` (`.homenv/data/<env>/`), so it is visible
 in the project folder and deleting the folder removes it. Named volumes are refused.
 
-Set `named_volumes: true` in `homenv.yaml` to allow them. They are faster on macOS for databases
+Set `named_volumes: true` in `homenv.yaml` to allow them; `homenv trust` asks you to approve that setting. They are faster on macOS for databases
 and large dependency folders, but the data then lives inside Docker's VM: deleting the project
 folder no longer removes it. Run `homenv destroy --data` first, which removes the volumes too.
 
@@ -298,12 +298,12 @@ Run `homenv help` for the full list.
 | `homenv up [ENV] [--open]` | Build, start, wait until the app answers and check that every service runs (`dev` by default). Seeds an environment on its first start. `--all` starts every project below the current folder |
 | `homenv stop` / `down [ENV]` | Stop, or stop and remove containers. Data is kept. `--global` acts on every environment on the machine |
 | `homenv status [--json]` / `url [--json]` / `open` | State and addresses; open the app in the browser |
-| `homenv publish [ENV] [SERVICE] [--detach] [--via ngrok]` | A temporary public link, for demos and webhooks. `--detach` keeps it open in the background |
+| `homenv publish [ENV] [SERVICE] [--detach] [--via ngrok]` | A temporary public link, for demos and webhooks. `--detach` keeps it open in the background. It closes by itself after 8 hours, or after `--expire TIME` |
 | `homenv publish list` / `publish stop [ENV] [SERVICE] [--all]` | See what is published on this machine; close links |
 | `homenv env [ENV]` | The settings, and which `.env` files supply variables |
 | `homenv env add NAME [--commit]` / `list [--json]` / `remove NAME` | Add an environment such as `staging`, tied to a branch; list or remove them |
 | `homenv promote FROM_ENV TO_ENV [--no-up]` | Bring one environment's code into the next one's branch and rebuild it: `homenv promote dev staging` |
-| `homenv logs`, `run`, `exec`, `build` | Day-to-day work inside the environment. `run` and `exec` take only `-T`, `-e NAME=VALUE` and `-w DIR` before the service name |
+| `homenv logs`, `run`, `exec`, `build` | Day-to-day work inside the environment. `run` and `exec` take only `-T`, `--no-deps` (run), `-e NAME=VALUE` and `-w DIR` before the service name |
 | `homenv add [NAME]` / `remove NAME` | Add or remove a ready-made service |
 | `homenv db dump` / `restore` / `copy` | Back up, restore or copy an environment's database |
 | `homenv snapshot save` / `restore` / `list` / `delete` | Save all data of an environment, and go back to it |
@@ -311,12 +311,14 @@ Run `homenv help` for the full list.
 | `homenv validate` | Check the compose files and `homenv.yaml` against the rules |
 | `homenv check` | Run the `check` commands from `homenv.yaml` |
 | `homenv seed [ENV]` | Run the `seed` commands from `homenv.yaml` again |
-| `homenv trust [--yes]` / `trust --revoke` | Show and approve the `seed` and `check` commands, which run on your machine, and the compose settings that reach outside the project. Asked again whenever they change |
+| `homenv trust` / `trust --revoke` | Show and approve what a project asks for: whether to work with it on this machine, the `seed` and `check` commands, which run on your machine, the compose settings that reach outside the project, and changes to agent settings. Answered at your terminal only; asked again whenever they change |
+| `homenv approve [--clear]` | Let a command run that a script or a coding agent asked for: one that deletes data, reaches other projects, publishes or changes what an environment runs |
+| `homenv audit [--agents] [--tail N]` | What was run with homenv, where, and whether a person was at a terminal |
 | `homenv destroy [--data]` | Remove a project's containers, images and build files |
 | `homenv list [--json]` | Every environment on the machine, with memory use against its limit |
 | `homenv prune [--cache]` | Clear homenv's own leftovers: orphaned environments, their certificates, old image layers of homenv projects |
 | `homenv proxy up\|down\|status` | The shared proxy (domain names only) |
-| `homenv update [--check] [--to VERSION \| --main]` | Move homenv to the latest release, a chosen version, or the development line |
+| `homenv update [--check] [--to VERSION \| --main]` | Move homenv to the latest release, a chosen version, or the development line. A version from before signing (up to v0.7.0) needs `--allow-unsigned` |
 | `homenv completion install` | Turn Tab completion on in your shell profile |
 | `henv ...` | Short name for `homenv`: same commands and arguments |
 | `homenv skill install` | Copy the agent skill into `~/.claude/skills` |
@@ -423,14 +425,19 @@ homenv narrows what a project can reach on your machine:
 |---|---|
 | Network | Everything listens on `127.0.0.1` only. Databases publish no port. Projects share no network |
 | Secrets | They live in git-ignored `.env` files, never in `homenv.yaml`, images or bundles |
-| Host commands | `seed:` and `check:` run on your machine only after you approved them with `homenv trust`. Git commands that homenv runs have hooks switched off |
-| Containers | Every service runs with `no-new-privileges`. A mounted project folder has `.git`, `.claude` and `.homenv` read-only. Compose settings that reach outside the project (`privileged`, the Docker socket, a mount outside the folder, ...) need your approval with `homenv trust` |
+| Secrets in your shell | Compose runs without your shell's variables, so a compose file cannot copy `GITHUB_TOKEN` into a container. `pass_env:` in `homenv.yaml` lets named ones through, after your approval |
+| Host commands | `seed:` and `check:` run on your machine only after you approved them with `homenv trust`, together with the project files they name. Git commands that homenv runs have hooks switched off, and homenv does not run git in a repository whose own settings name a program |
+| New projects | A project that was cloned, not made here, asks once at a terminal before it is started. For a script or an agent it is refused until you ran `homenv trust` |
+| Containers | Every service runs with `no-new-privileges`. Inside a container, the files that run or steer tools on your machine are read-only: `.git`, `.claude`, `.homenv`, `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, editor and hook settings, `homenv.yaml` and the compose files. Compose settings that reach outside the project (`privileged`, the Docker socket, a mount outside the folder, ...) need your approval with `homenv trust`. `egress: none` in `homenv.yaml` closes the project's network, so its containers cannot reach the internet |
+| Agents and scripts | `homenv trust` is answered by a person. With no terminal, `--yes` is not consent for commands that delete data, reach other projects, publish or change what an environment runs (`destroy`, `prune`, `promote`, `update`, `publish`, `db restore`, `snapshot restore`, ...): they wait until you ran `homenv approve`. `homenv setup --agent-confirm off` switches that off for CI. Every command is recorded; `homenv audit` shows the record |
 | Proxy | It has no access to Docker, routes only from homenv's own files, and answers only your machine, not containers |
 | Images | The images homenv itself starts are pinned to exact versions |
 | Updates | `homenv update` follows releases |
 
 It does not make an untrusted project safe. Compose files and Dockerfiles are code, and
-`homenv up` builds and runs them. Before the first `up` of someone else's project, read its
+`homenv up` builds and runs them. The steps for agents are a speed bump and a record, not a
+sandbox: an agent that runs as you with unrestricted shell access could edit homenv's own
+settings folder. Before the first `up` of someone else's project, read its
 `homenv.yaml`, run `homenv validate` and read what it lists as `warning:` and `needs approval:`. The
 [Security guide](docs/guides/security.md) lists what is protected, what is not, the checks to
 make before running a project or putting a bundle on a server, and how to report a vulnerability.
@@ -445,7 +452,7 @@ homenv is built so an agent can run a project without guessing. Three pieces mak
 |---|---|
 | `AGENTS.md` | The project's commands, facts and rules. Read by most coding agents (Codex, Cursor, Copilot and others) |
 | `CLAUDE.md` | One line that imports `AGENTS.md`, for Claude Code |
-| `.claude/settings.json` | Pre-approves the read-only and start/stop `homenv` commands in Claude Code, so it can start, inspect and test without asking each time. Commands that delete, replace data, reach other projects or run commands on your machine (`destroy`, `prune`, `seed`, `promote`, `env add`, `snapshot restore`, `package`, `--global`, ...) ask first, `trust` always asks, and `trust --yes` and `trust --revoke` are denied |
+| `.claude/settings.json` | Pre-approves the read-only and start/stop `homenv` commands in Claude Code, so it can start, inspect and test without asking each time. Commands that delete, replace data, reach other projects or run commands on your machine (`destroy`, `prune`, `seed`, `promote`, `env add`, `snapshot restore`, `package`, `--global`, ...) ask first, and so do `publish`, `open`, `run --env` and `exec --env`. Plain `trust` always asks. Denied: `trust` with any option, `approve`, `setup --agent-confirm`, `publish --expire 0`, `update --allow-unsigned`, reading `.env` files and homenv's settings folder, and edits to `.claude/settings.json`, `.claude/hooks`, `.mcp.json` and `.git` |
 
 **2. The skill.** [skills/homenv](skills/homenv) is a portable Agent Skill: a `SKILL.md` plus
 reference files on scaffolding, layouts, compose editing, add-ons, routing, branching,
@@ -470,9 +477,10 @@ the machine, the project's environments and the addresses; `homenv validate` rep
 A typical exchange: you ask the agent to add a Redis cache. It runs `homenv add redis`, then
 `homenv validate`, runs `homenv up dev`, and reads `homenv status --json` to confirm the
 service is running. It asks you before `homenv destroy`, `homenv snapshot restore`, opening a public link, or
-anything else that deletes data or reaches outside your machine. It never approves `seed:` or
-`check:` commands, or compose settings that reach outside the project, itself: `homenv trust`
-is yours to run, in your own terminal.
+anything else that deletes data or reaches outside your machine. Those commands also stop with
+`This command waits for a person` until you ran `homenv approve` in your own terminal. The agent
+never approves `seed:` or `check:` commands, compose settings that reach outside the project, or
+changes to its own settings: `homenv trust` is yours to run, in your own terminal.
 
 ## Without homenv
 

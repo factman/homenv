@@ -44,6 +44,17 @@ What it does and does not do:
 `TO_ENV` must be an environment tied to a branch. `FROM_ENV` can be either kind. For a live
 environment such as `dev`, the source is the branch you have checked out.
 
+When a script or a coding agent starts `homenv promote` without a terminal, `--yes` is not taken as
+your consent. The command stops with `This command waits for a person` and exit status 4 until
+you ran [`homenv approve`](approve.md) in your own terminal. Then the same command is run again.
+`homenv setup --agent-confirm off` switches this step off for the machine.
+
+homenv does not run git in a repository whose own settings, or a file they include, name a
+program: a filter, a merge or diff driver, an ssh command, a credential helper and the like.
+`promote` then stops with
+`this repository's own git settings name a program that would run on your machine`. Remove the
+setting from `.git/config`. git-lfs is allowed.
+
 ## Arguments and options
 
 | Name | Meaning |

@@ -34,12 +34,17 @@ with every Linux capability dropped and `no-new-privileges`.
 
 | | Command | The link lasts |
 |---|---|---|
-| Foreground | `homenv publish` | Until you press Ctrl-C. No time limit unless you give `--expire` |
+| Foreground | `homenv publish` | Until you press Ctrl-C, and 8 hours at most unless you give `--expire` |
 | Background | `homenv publish --detach` | 8 hours, then it closes by itself. Or until you close it, or stop the environment |
 
 `--expire TIME` sets the limit for either kind: a number with an optional `s`, `m`, `h` or `d`,
 such as `30m`, `8h`, `2d` or `600`. Anything else is an error. `0` means never, which leaves a
-public link open until someone remembers it. Prefer a time.
+public link open until someone remembers it. Prefer a time. No limit, or more than 30 days, is
+accepted only from a terminal.
+
+A script or a coding agent cannot open a link by itself. Without a terminal, `homenv publish`
+stops with `This command waits for a person` until you ran
+[`homenv approve`](../commands/approve.md) in your own terminal.
 
 A foreground link whose `homenv publish` command was killed is closed the next time any
 `homenv publish ...` command runs.
@@ -139,7 +144,7 @@ Point any of them at the address from `homenv url`.
   runs commands.
 - Publish the service that needs it, not the whole project: `homenv publish dev api`.
 - Development servers show stack traces and debug pages. Check what yours exposes.
-- Give a link a time limit. A background link closes after 8 hours by default; set a shorter
+- Give a link a time limit. Every link closes after 8 hours by default; set a shorter
   one with `--expire`. Do not use `--expire 0` for a link you might forget.
 - Stop publishing when you are done. Ctrl-C ends a foreground link. For background links, run
   `homenv publish list` to see what is open and `homenv publish stop --all` to close everything.

@@ -11,7 +11,7 @@ Move homenv to the latest release, to a chosen version, or to the development li
 ## Synopsis
 
 ```text
-homenv update [--check] [--to VERSION | --main]
+homenv update [--check] [--to VERSION [--allow-unsigned] | --main]
 ```
 
 ## Description
@@ -40,7 +40,13 @@ After it has moved to another version, it refreshes the agent skill in every fol
 A release is a tag of the form `vX.Y.Z`, signed with a key listed in `release/allowed_signers`.
 `update` checks the signature against the list in the copy you are running, before it changes
 anything, and stops if the tag is unsigned or signed with another key. Releases up to 0.7.0 were
-made before signing and are accepted only at their exact commits. `--main` is not a release and
+made before signing and are accepted only at their exact commits. Switching to one of them with
+`--to` also needs `--allow-unsigned`, because they lack later security fixes:
+
+```text
+error: v0.6.0 was made before releases were signed, and it lacks later security fixes. To install it anyway: homenv update --to v0.6.0 --allow-unsigned
+```
+ `--main` is not a release and
 is not checked. [`homenv verify`](verify.md) checks the copy you have. See
 [Security](../guides/security.md).
 
@@ -49,7 +55,8 @@ is not checked. [`homenv verify`](verify.md) checks the copy you have. See
 | Name | Meaning |
 |---|---|
 | `--check` | Only report. Prints `Release vX is available` when there is a newer release. With `--main` it reports new changes on the development line |
-| `--to VERSION` | Switch to a release tag, such as `v0.6.0`, and stay there |
+| `--to VERSION` | Switch to a release tag, such as `v0.8.0`, and stay there |
+| `--allow-unsigned` | With `--to`: accept a release from before signing (v0.1.0 to v0.7.0) |
 | `--main` | Follow the development line instead of releases |
 
 `--to` and `--main` are two different choices. Give one of them.
@@ -68,10 +75,10 @@ Update to it:
 homenv update
 ```
 
-Go back to an older version:
+Go back to an older version. One from before signing needs the extra flag:
 
 ```bash
-homenv update --to v0.6.0
+homenv update --to v0.6.0 --allow-unsigned
 ```
 
 Return to the newest release:
@@ -94,8 +101,9 @@ homenv is installed as a git checkout, and a release is a git tag named `v<versi
    reinstall with `install.sh`.
 2. It runs `git fetch --tags origin`.
 3. With `--to VERSION` it checks that the tag exists (if not, it lists the versions that do),
-   stops if `git status` shows a local change, verifies the tag's signature if it has one, and
-   runs `git checkout` on the tag. It stops here.
+   stops if `git status` shows a local change, verifies the tag's signature if it has one,
+   stops for a release from before signing unless `--allow-unsigned` is given, and runs
+   `git checkout` on the tag. It stops here.
 4. With `--main`: if the install folder is on a release (no branch checked out), `--check` says
    so and stops; otherwise `update` checks out the main branch. It then counts the commits the
    upstream branch has that your copy does not. Zero means up to date. With `--check` it reports
@@ -116,6 +124,10 @@ homenv is installed as a git checkout, and a release is a git tag named `v<versi
 
 The git commands run with hooks, the file system monitor and pagers switched off, like every
 git command homenv runs.
+
+When a script or a coding agent starts `homenv update` without a terminal, every form except
+`--check` waits for you: it stops with `This command waits for a person` until you ran
+[`homenv approve`](approve.md) in your own terminal.
 
 Nothing in Docker changes, and running environments are not touched. The pinned images of the
 proxy, the tunnels and the add-ons change only when a release changes them, so they take effect

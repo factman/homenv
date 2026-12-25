@@ -23,14 +23,18 @@ defaults (`blank`, no database, `./NAME`). `--yes` forces the defaults.
    `homenv add`: a file in `compose.d/`, connected to the template's main service.
 4. Runs `git init` with a first commit on `main`, switches to `dev`, and installs a pre-push
    hook that runs `homenv check`. Inside an existing git repo it creates files only.
-5. Stores the user's approval for the project's `seed:` and `check:` commands when the template
-   is one of homenv's own, because the commands then come from homenv. A project made from a
+5. Notes that the project was made on this machine, and stores the user's approval for the
+   project's `seed:` and `check:` commands when the template is one shipped with homenv
+   itself, because the commands then come from homenv. A project made from a
    template in the user's own templates folder does not start approved: `new` prints
    `Review its commands with: homenv trust`, and the user runs that. Editing those lines later
    cancels an approval (see `homenv trust` in `commands.md`).
 
 `homenv init` approves its own starter `check:` line (`homenv build prod --working-tree`), as
-`homenv new` does. Lines added or changed afterwards need the user's `homenv trust`.
+`homenv new` does, and notes that the project was set up on this machine. It refuses to write
+through a symbolic link (`... is a symbolic link. homenv does not write through links`).
+`homenv new` and `homenv init` are on the ask-first list: run them when the user asked for
+that project. Lines added or changed afterwards need the user's `homenv trust`.
 `init` also adds `.homenv`, the `.env` lines (`.env`, `.env.*`, `!.env.example`, `**/.env`,
 `**/.env.*`, `!**/.env.example`) and lines for key files to `.dockerignore`. When the folder
 already has a `.claude/settings.json`, `init` keeps it and says so: tell the user to read it,

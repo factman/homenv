@@ -133,6 +133,7 @@ own `.homenv/data`. Several agents can each run `homenv up dev` in their own wor
 colliding. When finished with a worktree, its environment should be removed before the folder is:
 `homenv destroy` there affects only that worktree's environment and removes its containers and
 images. `destroy` is on the "ask first" list: ask the user, then run `homenv destroy --yes`.
+It then waits for the user's `homenv approve`; run it once more after they approved.
 
 ## The check
 
@@ -142,5 +143,15 @@ cloud pipeline as the gate; a cloud pipeline can still exist as a second opinion
 
 The `check` commands run on the user's machine, so they run only after the user approved them
 with `homenv trust`. Until then `homenv check`, and a `git push` through the hook, stop with
-`error: the check commands are not approved`. Show the user the commands; never approve them
-yourself with `homenv trust --yes`.
+`error: the check commands are not approved`. Show the user the commands; they approve by
+running `homenv trust` in their own terminal. You never approve.
+
+`homenv promote`, `homenv env remove` and `homenv destroy` wait for a person when you run them:
+they stop with `This command waits for a person` until the user ran `homenv approve` in their
+own terminal. Then run the same command again. See `commands.md`.
+
+homenv does not run git in a repository whose own settings (`.git/config` or a file it
+includes) name a program such as a filter, a merge or diff driver, an ssh command or a
+credential helper. `up` of a branch environment, `promote` and `env add --commit` stop with
+`this repository's own git settings name a program that would run on your machine`. Tell the
+user; do not edit `.git/config`.

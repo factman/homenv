@@ -25,13 +25,21 @@ uses the credentials the container was started with, so there is nothing to conf
 - `dump` writes the database to a file. Without `--out` the file goes to `.homenv/backups/`,
   named after the environment, the service and the time. With `--out FILE`, the file must be
   inside the project folder, not under `.git`, `.claude` or `.homenv/run`, and must not exist
-  yet. The dump is created readable by its owner only.
+  yet. Its name must end in `.sql`, `.dump`, `.archive`, `.gz` or `.bak` and cannot start with
+  a dot. It cannot be in a hidden folder (except `.homenv/backups`) or in `compose.d`. So a
+  dump cannot be written where a tool would later run it or read it as settings. The dump is
+  created readable by its owner only.
 - `restore` loads a dump file. **It replaces what is in the database.**
 - `copy` dumps one environment and restores it into another, for example to bring prod data
   into dev. **It replaces the target's database.**
 
 The environment must be running. `restore` and `copy` ask for confirmation; `--yes` skips the
 question.
+
+When a script or a coding agent starts `homenv db restore` or `homenv db copy` without a terminal, `--yes` is not taken as
+your consent. The command stops with `This command waits for a person` and exit status 4 until
+you ran [`homenv approve`](approve.md) in your own terminal. Then the same command is run again.
+`homenv setup --agent-confirm off` switches this step off for the machine.
 
 ## Arguments and options
 
@@ -41,7 +49,7 @@ question.
 | `FILE` | The dump file to load |
 | `FROM_ENV, TO_ENV` | Source and target environments for `copy` |
 | `--service NAME` | Which database service, when the environment has more than one |
-| `--out FILE` | Where `dump` writes: a new file inside the project folder. Defaults to a timestamped file in `.homenv/backups/` |
+| `--out FILE` | Where `dump` writes: a new file inside the project folder, with a name ending in `.sql`, `.dump`, `.archive`, `.gz` or `.bak`. Defaults to a timestamped file in `.homenv/backups/` |
 | `--yes` | Do not ask before overwriting |
 
 ## Examples

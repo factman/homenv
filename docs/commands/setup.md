@@ -14,7 +14,7 @@ Set the machine-wide defaults: how apps are reached, the domain, HTTPS and memor
 homenv setup [--routing ports|domains|both] [--domain NAME] [--http-port N]
              [--https | --no-https] [--https-port N]
              [--default-memory SIZE] [--project-memory SIZE]
-             [--completion | --no-completion] [--yes]
+             [--completion | --no-completion] [--agent-confirm on|off] [--yes]
 ```
 
 ## Description
@@ -39,6 +39,7 @@ and trust a local certificate authority. That last step asks for your system pas
 | `--default-memory SIZE` | Limit for a service that sets no `mem_limit`. Default `1g` |
 | `--project-memory SIZE` | Budget for the service limits of one environment. Default `4g`; `0` for none |
 | `--completion / --no-completion` | Add Tab completion to your shell profile, or take it out. Without either flag, setup offers it in a terminal when it is not set up yet; with `--yes` it leaves the profile alone |
+| `--agent-confirm on\|off` | Whether commands that delete data, reach other projects, publish or change what an environment runs wait for [`homenv approve`](approve.md) when a script or an agent starts them. Default `on`. Only a person at a terminal can switch it off |
 | `--yes, -y` | Do not ask; keep current values for anything not given as a flag |
 
 ## Examples
@@ -67,6 +68,18 @@ Move the proxy off port 80:
 homenv setup --http-port 8080 --yes
 ```
 
+On a CI machine, or for your own scripts, let `--yes` be enough again. Run it in a terminal:
+
+```bash
+homenv setup --agent-confirm off
+```
+
+Without a terminal that is refused:
+
+```text
+error: only a person at a terminal can switch the confirmation step off
+```
+
 ## How it works
 
 1. It reads the current values from `~/.config/homenv/config`, or the built-in defaults when the
@@ -83,7 +96,8 @@ homenv setup --http-port 8080 --yes
    terminal, and otherwise prints the command for you to run. That is the step that changes
    your system trust settings.
 6. It writes the file as plain `KEY=VALUE` lines: `ROUTING`, `DOMAIN`, `HTTP_PORT`, `HTTPS`,
-   `HTTPS_PORT`, `DEFAULT_MEMORY` and `PROJECT_MEMORY`.
+   `HTTPS_PORT`, `DEFAULT_MEMORY`, `PROJECT_MEMORY` and `AGENT_CONFIRM`. Without
+   `--agent-confirm` it keeps the current value of `AGENT_CONFIRM`.
 
 It does not touch Docker. The proxy picks up a changed port or HTTPS setting on the next
 `homenv up` or [`homenv proxy up`](proxy.md).

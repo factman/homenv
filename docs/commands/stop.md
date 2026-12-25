@@ -19,6 +19,11 @@ homenv stop --global
 
 Stops the containers. Memory is released, the containers and data stay, and the next `homenv up` is quick. The environment keeps its localhost ports reserved.
 
+When a script or a coding agent starts `homenv stop --global` (or `-g`) without a terminal, `--yes` is not taken as
+your consent. The command stops with `This command waits for a person` and exit status 4 until
+you ran [`homenv approve`](approve.md) in your own terminal. Then the same command is run again.
+`homenv setup --agent-confirm off` switches this step off for the machine.
+
 ## Arguments and options
 
 | Name | Meaning |

@@ -6,89 +6,133 @@ nav_order: 29.7
 
 # homenv trust
 
-Show and approve the commands a project wants to run on your machine, and the compose settings
-that reach outside the project.
+Show and approve what a project asks for on your machine: the project itself, the commands it
+runs on your machine, the compose settings that reach outside it, and its agent settings.
 
 ## Synopsis
 
 ```text
-homenv trust [--yes]
+homenv trust
 homenv trust --revoke
 ```
 
 ## Description
 
+`homenv trust` is answered by a person at a terminal. It has no `--yes`. A script or a coding
+agent can run it to see the list, but only your answers approve anything.
+
+One run reviews four things and asks about each part that is not approved yet:
+
+| Part | What it shows | Asked again when |
+|---|---|---|
+| The project | Whether this project folder has been used on this machine before. One made here with [`homenv new`](new.md) or [`homenv init`](init.md) has | The folder is moved, copied or destroyed |
+| Commands on your machine | The `seed:` and `check:` lines of `homenv.yaml`, and each project file those lines name, as `file:  path hash` | A line changes, or such a file changes |
+| Compose settings | For each environment, the settings that reach outside the project or lift a container's limits. See [`homenv validate`](validate.md) | That environment's list changes. The entries carry their values, so a changed value counts |
+| Agent files | `.claude/settings.json`, `.mcp.json`, and every file under `.claude/hooks`, `.claude/commands`, `.claude/agents` and `.claude/skills` that is new, changed or removed since you approved | One of them changes |
+
+It ends with warnings about the project's agent settings. They ask nothing; they are for you to
+read:
+
+| Warning | Meaning |
+|---|---|
+| `.claude/settings.json defines hooks` | Programs that run on your machine while an agent works here |
+| `.claude/settings.json sets environment variables for the agent's commands` | An `env` section |
+| `.claude/settings.json changes the permission mode, adds folders or switches on MCP servers` | The agent asks you less, or reaches more |
+| `.claude/settings.json lets an agent run any command without asking` | A bypass mode, or a rule that allows every shell command |
+| `.claude/settings.json is not the one homenv ships` | It differs from the file a new project gets. Compare the two |
+| `.mcp.json names MCP servers` | Programs an agent may start on your machine |
+| `.claude/hooks holds programs for an agent to run` | Read them |
+| `.claude/settings.local.json is in git` | It holds one person's own permissions and should not be shared |
+
+### The project
+
+A project that was cloned, unpacked or copied has not been seen on this machine. Starting it
+builds and runs its code in containers, which get the variables from its `.env` files and can
+reach the internet. So [`homenv up`](up.md), [`run`](run.md), [`exec`](exec.md),
+[`build`](build.md), [`check`](check.md) and [`package`](package.md) ask once:
+
+```text
+This project has not been used on this machine before: /home/you/code/myapp
+Starting it builds and runs its code in containers, which get the variables from its .env files and can reach the internet.
+Did you get this project from a source you trust, and do you want to work with it here? [y/N]:
+```
+
+Where there is no terminal, for a script or an agent, they refuse:
+
+```text
+error: nobody has approved this project on this machine yet, so homenv does not start it for a script or an agent. Run 'homenv trust' in your own terminal first.
+```
+
+The same commands stop when an agent file changed since you approved it. At a terminal they
+list the changes and ask `Accept these changes?`. Elsewhere:
+
+```text
+error: these changes need a person: run 'homenv trust' in your own terminal.
+```
+
+### Commands on your machine
+
 The `seed:` and `check:` lines in `homenv.yaml` are shell commands. They run on your machine, as
 you, not in a container. So homenv runs them only after you have seen and approved them, and it
 asks again whenever those lines change.
 
-Some compose settings let a container reach outside the project: `privileged`, the host
-network, `cap_add`, a mounted Docker socket, a mount outside the project folder and the others
-listed under [`homenv validate`](validate.md). homenv starts an environment that has such
-settings only after you approved the exact list for that environment, and it asks again
-whenever the list changes. `homenv trust` shows and approves these too, one list per
-environment.
+A line that names a file of the project, such as `./scripts/seed.sh` or `sh tools/check.sh`, is
+approved together with that file as it is now. `homenv trust` lists it as `file:` with its
+hash. When the file changes, homenv asks again.
 
-| Form | What it does |
-|---|---|
-| `homenv trust` | Shows the commands, then each environment's compose settings that need approval. On a terminal it asks about each. What is already approved is shown as approved |
-| `homenv trust --yes` | Shows them and approves them without asking |
-| `homenv trust --revoke` | Withdraws every approval for this project folder |
+The approval does not cover what those lines and files start further down. A package script
+behind `npm run db:migrate`, or a Makefile target, can change later without a new question.
+Read those too.
 
-The approval is kept outside the project, in homenv's own folder, so a project cannot approve
-itself. It is tied to the project folder's path and to the exact text of the lines.
-
-The approval covers the lines as written, not what they start. A script or task that a line
-calls, such as `npm run db:migrate` or `./scripts/seed.sh`, can change later without a new
-question. Read those too.
-
-A `seed:` or `check:` line that holds control characters is refused, because they can hide what
-the line does:
+A `seed:` or `check:` line that holds control characters, or Unicode marks that reorder or hide
+text, is refused, because they can hide what the line does:
 
 ```text
-error: a seed or check line in /home/you/code/myapp/homenv.yaml holds control characters, which can hide what it does. Remove them.
+error: a seed or check line in /home/you/code/myapp/homenv.yaml holds control characters or hidden text marks, which can hide what it does. Remove them.
 ```
 
 The lists are printed with control characters removed.
 
+### Compose settings
+
+Some settings let a container reach outside the project: `privileged`, the host network,
+`cap_add`, a mounted Docker socket, a mount outside the project folder, a network or volume
+that is not the project's own, and the others listed under [`homenv validate`](validate.md).
+Four `homenv.yaml` settings count as well: `protect_repo: false`, `no_new_privileges: false`,
+`named_volumes: true` and each name under `pass_env:`. homenv starts an environment that has
+such settings only after you approved the exact list for that environment.
+
+### What is approved when
+
 | Situation | Approved? |
 |---|---|
-| A project made with [`homenv new`](new.md) from one of homenv's own templates | Yes, from the start. Its commands come from homenv's own template |
-| A project made with `homenv new` from your own templates folder | No. `new` tells you to review its commands with `homenv trust` |
-| A project with no `seed:` and no `check:` lines | Nothing to approve |
-| A project you cloned | No. Read the lines, then approve |
-| A project set up with [`homenv init`](init.md) | Yes, for the one `check:` line of the starter file, which is homenv's own |
-| You, a teammate or a pulled commit changed a `seed:` or `check:` line | No. The approval covered the old lines |
+| A project made with [`homenv new`](new.md) from a template shipped with homenv | Yes, from the start: the project and its commands. They come from homenv's own template |
+| A project made with `homenv new` from your own templates folder | The project is known. Its commands are not approved: `new` tells you to review them with `homenv trust` |
+| A project set up with [`homenv init`](init.md) | Yes: the project, and the one `check:` line of the starter file, which is homenv's own |
+| A project you cloned or unpacked | No. `up` asks at a terminal and refuses elsewhere |
+| A project with no `seed:` and no `check:` lines | No commands to approve |
+| You, a teammate or a pulled commit changed a `seed:` or `check:` line, or a file such a line names | No. The approval covered the old text |
 | A compose setting that needs approval was added, changed or removed | No, for that environment. The approval covered the old list |
+| An agent file was added, changed or removed, also by a pulled commit | No. The approval covered the old files |
 | The project folder was moved, renamed or copied | No. The approval was for the old path |
-| The project was removed with [`homenv destroy`](destroy.md) | No. `destroy` deletes the approval record, so a folder made there later starts unapproved |
-| You updated from homenv 0.7.0 or older | No. The approval file has a new format, so approve once more |
+| The project was removed with [`homenv destroy`](destroy.md) | No. `destroy` deletes the approval records, so a folder made there later starts unapproved |
+| You updated from an older homenv | Asked once more. `trust` now also covers the project itself, the files that `seed:` and `check:` lines name, and the values of compose settings |
 
 ### What happens without approval
 
 | Command | Behaviour |
 |---|---|
-| [`homenv up`](up.md) | Starts the environment and skips seeding, with the warning `'dev' was not seeded. Approve the commands, then run: homenv seed dev`. On a terminal it shows the commands and asks instead |
+| [`homenv up`](up.md), [`run`](run.md), [`exec`](exec.md), [`build`](build.md), [`check`](check.md), [`package`](package.md) in a project new to this machine, or with changed agent files | Ask at a terminal. Refuse elsewhere |
+| [`homenv up`](up.md) with unapproved `seed:` lines | Starts the environment and skips seeding, with the warning `'dev' was not seeded. Approve the commands, then run: homenv seed dev`. On a terminal it shows the commands and asks instead |
 | [`homenv seed`](seed.md) | Refuses with `the seed commands are not approved`. On a terminal it asks first |
 | [`homenv check`](check.md) | Refuses with `the check commands are not approved`. On a terminal it asks first. The pre-push hook runs `homenv check`, so a push is refused the same way |
-
-Where there is no terminal to ask on, each of them prints the commands and this hint:
-
-```text
-Not approved yet. Read them, then approve in your own terminal with:  homenv trust
-```
-
-For compose settings that need approval:
-
-| Command | Behaviour |
-|---|---|
-| [`homenv up`](up.md), [`homenv run`](run.md), [`homenv build`](build.md) | Stop with `these settings are not approved. Read them, then approve in your own terminal with:  homenv trust`. On a terminal they show the list and ask `Start 'dev' with them?` instead |
-| [`homenv validate`](validate.md) | Prints each as `needs approval:`, or as `approved:` once approved. It does not fail on them |
+| [`homenv up`](up.md), [`run`](run.md), [`build`](build.md), [`package`](package.md) with unapproved compose settings | Stop with `these settings are not approved. A person reads them and approves in their own terminal with:  homenv trust`. On a terminal they show the list and ask `Start 'dev' with them?` instead |
+| [`homenv validate`](validate.md) | Prints each compose setting as `needs approval:`, or as `approved:` once approved. It does not fail on them |
 
 Some settings are never started, approved or not: a mount of `/`, your home folder, `~/.ssh`,
-`~/.claude`, `~/.config/homenv`, `~/.aws`, `~/.gnupg` or the certificate authority's key, a
-service with `provider:`, and an external network named `homenv-*`. `homenv trust` does not
-offer them. See [`homenv validate`](validate.md).
+`~/.claude`, `~/.config/homenv`, `~/.aws`, `~/.gnupg`, `~/.docker` or the certificate
+authority's key, a service with `provider:`, and a network named `homenv-*`. `homenv trust`
+does not offer them. See [`homenv validate`](validate.md).
 
 Approve only what you have read. A seed or check command can do anything you can do on this
 machine, and so can a container with these settings.
@@ -97,23 +141,37 @@ machine, and so can a container with these settings.
 
 | Name | Meaning |
 |---|---|
-| `--yes, -y` | Approve the commands and the compose settings without asking. For a terminal where you have already read them |
-| `--revoke` | Withdraw every approval for this project folder: the commands and the compose settings of all its environments |
+| `--revoke` | Withdraw every approval for this project folder: the project itself, the commands, the compose settings of all its environments and the agent files. Needs a terminal |
+
+There is no `--yes`. `homenv trust --yes` and `homenv trust -y` stop with:
+
+```text
+error: an approval is a person's answer, so 'homenv trust' has no --yes. Run 'homenv trust' in your own terminal and answer its questions.
+```
 
 ## Examples
 
-See what the project wants to run, and answer the question:
+See what the project asks for, and answer the questions:
 
 ```bash
 homenv trust
 ```
 
+In a cloned project it starts with the project itself:
+
+```text
+This project has not been used on this machine before. Starting it builds and runs its code in containers.
+Did you get it from a source you trust, and do you want to work with it here? [y/N]:
+```
+
+Then the commands:
+
 ```text
 This project wants to run these commands on your machine, as you:
-    seed:  homenv exec app npm run db:migrate
+    seed:  ./scripts/seed.sh
     check: homenv run app npm test
-They come from /home/you/code/myapp/homenv.yaml. Approve them only if you trust this project.
-The approval covers these lines as written. A script or task they start can change later without a new question.
+    file:  scripts/seed.sh <SHA-256 of the file>
+The approval covers these lines and the project files listed under 'file:' as they are now.
 Allow them? [y/N]:
 ```
 
@@ -121,15 +179,19 @@ With a compose setting that needs approval, it goes on:
 
 ```text
 The compose files of 'dev' ask for more than a normal container gets:
-    service "web" mounts /srv/shared, which is outside the project folder
-A container with these settings can read or change things outside /home/you/code/myapp.
-Start 'dev' with them? [y/N]:
+    service "web" mounts /srv/shared at /shared, which is outside the project folder
+Allow these for 'dev'? [y/N]:
 ```
 
-Approve without a prompt, after reading `homenv.yaml`:
+After a pulled commit changed an agent file:
 
-```bash
-homenv trust --yes
+```text
+The files that decide what an agent may do here changed since you approved them:
+    changed: .claude/settings.json
+    new:     .mcp.json
+Accept these changes? [y/N]:
+Worth knowing about this project's agent settings:
+    .mcp.json names MCP servers: programs an agent may start on this machine
 ```
 
 Withdraw the approval:
@@ -141,28 +203,35 @@ homenv trust --revoke
 ## How it works
 
 1. It finds the project by looking for `homenv.yaml` in the current folder and above.
-2. It builds the text to approve: one line `seed:  <command>` for each item of the `seed` list,
-   then one line `check: <command>` for each item of the `check` list. It stops with an error
-   if a line holds a control character.
-3. It works out the SHA-256 hash of that text, and the SHA-256 hash of the project folder's
+2. It looks in the approval store for a note that this folder was accepted on this machine. If
+   there is none, it asks.
+3. It builds the text to approve: one line `seed:  <command>` for each item of the `seed` list,
+   one line `check: <command>` for each item of the `check` list, then one line
+   `file:  <path> <hash>` for each word in those commands that names an existing file of the
+   project. A word that starts with `-` or `/`, or holds `..`, is not looked up, and a
+   symbolic link is skipped. It stops with an error if a line holds a control character or a
+   text-direction mark.
+4. It works out the SHA-256 hash of that text, and the SHA-256 hash of the project folder's
    path, with `shasum` or `sha256sum`. If neither tool exists it stops with
    `no SHA-256 tool (shasum or sha256sum) was found, so approvals cannot be checked`. It never
    approves without a hash.
-4. The approval store is one small file per project folder,
-   `~/.config/homenv/trust/<hash of the path>`. It holds one line per approved thing: `host`
-   and the hash of the command text, and `compose-<env>` and the hash of that environment's
-   list of settings. Something counts as approved when its line is there and the hash
-   matches. Any change to a `seed:` or `check:` line, or to an environment's list, gives
-   another hash, so the approval no longer matches.
-5. When Docker is running, it resolves the compose files of each environment, as
+5. The approval store is one small file per project folder,
+   `~/.config/homenv/trust/<hash of the path>`. It holds one line per approved thing: `origin`
+   for the project itself, `host` and the hash of the command text, and `compose-<env>` and
+   the hash of that environment's list of settings. Something counts as approved when its
+   line is there and the hash matches.
+6. When Docker is running, it resolves the compose files of each environment, as
    [`homenv validate`](validate.md) does, and collects the settings that need approval,
    sorted, with control characters removed. An environment with none is skipped. Without
    Docker this part is left out.
-6. Approving (by answering yes, or with `--yes`) writes the matching line to the file.
-   `--revoke` deletes the file.
-7. Without `--yes`, and with no terminal, it prints what is not approved and exits with an
-   error. With nothing to approve it says so:
-   `This project has no 'seed:' or 'check:' commands and no risky compose settings, so there is nothing to approve.`
+7. It lists the agent files with a hash of each and compares the list with the one kept in
+   `~/.config/homenv/agentfiles/<hash of the path>`. Accepting the changes stores the new list.
+8. Answering yes writes the matching line to the store. `--revoke` deletes the project's file
+   in `trust/` and in `agentfiles/`.
+9. With no terminal it prints everything, approves nothing, and ends with
+   `Not approved yet. A person reads the above and approves in their own terminal with:  homenv trust`
+   and an error status when something is not approved. With nothing to show it says
+   `Nothing in this project needs your approval.`
 
 Nothing is written inside the project. The approval is per machine and per user: it is not
 committed and not shared with teammates. homenv refuses to work when its settings folder is
@@ -170,19 +239,24 @@ inside the project folder, because a project could then approve itself.
 
 ## Notes
 
-- The approval covers the `seed:` and `check:` lines and the listed compose settings. The rest
-  of the compose files, and the Dockerfiles, are code too, and `homenv up` builds and runs them
-  without this question. See [Security](../guides/security.md) before you run a project you
-  did not write.
+- The approval covers the project as a whole, the `seed:` and `check:` lines with the files
+  they name, the listed compose settings and the agent files. The rest of the compose files,
+  and the Dockerfiles, are code too, and `homenv up` builds and runs them without a further
+  question. See [Security](../guides/security.md) before you run a project you did not write.
 - `HOMENV_CONFIG` moves homenv's folder. The approvals live in the `trust` folder next to that
   file.
 - A coding agent must not approve anything on its own. It shows you what `homenv trust` lists,
-  and you run `homenv trust` in your own terminal. Projects' `.claude/settings.json` puts
-  `homenv trust` on the list of commands Claude Code asks about, and denies `homenv trust --yes`,
-  `homenv trust -y` and `homenv trust --revoke`. See [Coding agents](../guides/coding-agents.md).
+  and you run `homenv trust` in your own terminal. Projects' `.claude/settings.json` puts plain
+  `homenv trust` on the list of commands Claude Code asks about, and denies `homenv trust` with
+  any option. See [Coding agents](../guides/coding-agents.md).
+- An agent that runs as you with unrestricted shell access could write to the approval store.
+  The permission file that ships with a project denies that, and
+  [`homenv audit`](audit.md) records what was run. See the limits in
+  [Security](../guides/security.md).
 
 ## See also
 
+- [homenv approve](approve.md)
 - [homenv seed](seed.md)
 - [homenv check](check.md)
 - [Security](../guides/security.md)

@@ -100,6 +100,21 @@ The templates' `.dockerignore` also leaves out files that hold credentials or st
 your machine: `.claude`, `**/.npmrc`, `**/.netrc`, `**/*.pem`, `**/*.key`, `**/id_rsa*` and
 `**/id_ed25519*`.
 
+In a project that has not been used on this machine before, such as a fresh clone, `homenv package`
+asks once whether you want to work with it here. Without a terminal it refuses with
+`nobody has approved this project on this machine yet`. The same happens when the project's
+agent files (`.claude/settings.json`, `.mcp.json`, hooks, commands, agents, skills) changed
+since you approved them. See [`homenv trust`](trust.md).
+
+When a script or a coding agent starts `homenv package --push` without a terminal, `--yes` is not taken as
+your consent. The command stops with `This command waits for a person` and exit status 4 until
+you ran [`homenv approve`](approve.md) in your own terminal. Then the same command is run again.
+`homenv setup --agent-confirm off` switches this step off for the machine.
+
+For each built service, the `.env` check reads the ignore file Docker really uses:
+`<Dockerfile name>.dockerignore` when it exists, also for a Dockerfile with another name, and
+`.dockerignore` otherwise.
+
 ## Arguments and options
 
 | Name | Meaning |

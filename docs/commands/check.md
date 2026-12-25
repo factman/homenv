@@ -26,7 +26,14 @@ asks again when the `seed:` or `check:` lines change. Until then `homenv check` 
 `the check commands are not approved`, and so does a push, because the hook runs this command.
 On a terminal it shows the commands and asks instead. Approve them with
 [`homenv trust`](trust.md). A project made with `homenv new` from one of homenv's own
-templates starts approved. The approval covers the lines as written, not the scripts they call.
+templates starts approved. The approval covers the lines and each project file they name, as
+they are now. It does not cover what those start further down, such as a package script.
+
+In a project that has not been used on this machine before, such as a fresh clone, `homenv check`
+asks once whether you want to work with it here. Without a terminal it refuses with
+`nobody has approved this project on this machine yet`. The same happens when the project's
+agent files (`.claude/settings.json`, `.mcp.json`, hooks, commands, agents, skills) changed
+since you approved them. See [`homenv trust`](trust.md).
 
 ## Arguments and options
 

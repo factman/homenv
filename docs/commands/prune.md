@@ -29,6 +29,11 @@ The certificate of an environment that is merely stopped or removed with `homenv
 It lists what it will remove and asks first. Project data, running environments and tagged
 images are not touched.
 
+When a script or a coding agent starts `homenv prune` without a terminal, `--yes` is not taken as
+your consent. The command stops with `This command waits for a person` and exit status 4 until
+you ran [`homenv approve`](approve.md) in your own terminal. Then the same command is run again.
+`homenv setup --agent-confirm off` switches this step off for the machine.
+
 ## Arguments and options
 
 | Name | Meaning |

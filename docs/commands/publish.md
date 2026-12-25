@@ -26,7 +26,7 @@ payment or messaging provider.
 
 | Form | What it does |
 |---|---|
-| `homenv publish [ENV] [SERVICE]` | Opens a link and stays in the foreground. The link lasts until you press Ctrl-C, or until the time given with `--expire` |
+| `homenv publish [ENV] [SERVICE]` | Opens a link and stays in the foreground. The link lasts until you press Ctrl-C. It closes by itself after 8 hours, or after the time given with `--expire` |
 | `homenv publish [ENV] [SERVICE] --detach` | Opens a link, prints it and returns. The link stays open in the background and closes by itself after 8 hours, or after the time given with `--expire` |
 | `homenv publish list` | Shows everything that is published on this machine, with the links and when each closes |
 | `homenv publish stop` | Closes links: of this project, of one environment or service, or all of them |
@@ -41,9 +41,21 @@ rewritten unless you pass `--keep-host`. So a visitor sees what a browser on you
 debug pages and dev tools included. Do not publish a service that shows secrets or runs
 commands. Publish `dev` only when what it shows is safe to be seen.
 
-A link opened with `--detach` stays open after you close the terminal. It closes by itself
-after 8 hours unless you set another time with `--expire`. Check `homenv publish list` and
-close what you no longer need.
+Every link has a time limit: 8 hours unless you set another time with `--expire`, in the
+foreground and with `--detach`. A link with no limit (`--expire 0`), or one longer than 30
+days, can only be opened from a terminal:
+
+```text
+error: a link with no time limit, or one longer than 30 days, can only be opened from your own terminal
+```
+
+A link opened with `--detach` stays open after you close the terminal. Check
+`homenv publish list` and close what you no longer need.
+
+When a script or a coding agent starts `homenv publish` without a terminal, the command waits
+for you: it stops with `This command waits for a person` until you ran
+[`homenv approve`](approve.md) in your own terminal. `publish list` and `publish stop` do not
+wait.
 
 A foreground link belongs to the `homenv publish` command that opened it. If that command is
 killed without a chance to clean up, the tunnel is closed the next time any
@@ -99,7 +111,7 @@ to the tunnel container through a private file, not as a container variable that
 | `ENV` | Environment name. Defaults to `dev` |
 | `SERVICE` | A service listed under `routes`. Defaults to the main service |
 | `--detach, -d` | Start the tunnel, print the link and return. The tunnel keeps running, for 8 hours unless `--expire` says otherwise |
-| `--expire TIME` | Close the link by itself after this long: a number with an optional `s`, `m`, `h` or `d`, such as `30m`, `8h`, `2d` or `600`. `0` means never. Anything else is an error; a typo does not mean "never". Default: `8h` with `--detach`, no limit in the foreground |
+| `--expire TIME` | Close the link by itself after this long: a number with an optional `s`, `m`, `h` or `d`, such as `30m`, `8h`, `2d` or `600`. `0` means never. Anything else is an error; a typo does not mean "never". Default: `8h`, with and without `--detach`. `0` and anything over 30 days are accepted only from a terminal |
 | `--via cloudflare\|ngrok` | The tunnel provider. Defaults to `publish_via` in `homenv.yaml`, else `cloudflare` |
 | `--domain NAME` | ngrok only: the fixed domain to publish on. Must be a plain host name |
 | `--keep-host` | Pass the public host name through to your app. By default the app sees `localhost`, because dev servers refuse host names they do not know |

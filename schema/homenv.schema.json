@@ -161,9 +161,25 @@
       "default": true
     },
     "protect_repo": {
-      "description": "When a service mounts the project folder, homenv makes .git, .claude and .homenv inside it read-only, so code in the container cannot plant git hooks, change agent permissions or alter homenv's files. Set false only if a tool in the container must write to .git.",
+      "description": "When a service mounts the project folder, homenv makes the files that run or steer tools on your machine read-only inside it: .git, .claude, .homenv, AGENTS.md, CLAUDE.md, .mcp.json, editor and hook settings, homenv.yaml and the compose files. Setting this to false needs your approval (homenv trust).",
       "type": "boolean",
       "default": true
+    },
+    "pass_env": {
+      "description": "Names of variables from your shell that compose files may read. Compose otherwise runs without your shell's variables, so a compose file cannot copy your tokens into a container. Each name needs your approval (homenv trust).",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+      }
+    },
+    "egress": {
+      "description": "open (default): containers can reach the internet. none: the project's network is closed, so its containers cannot reach the internet or this machine, and a command run in them cannot send anything out. Images are still pulled and built as usual. Apps are then reached by name through the proxy (routing: domains or both); localhost ports are not published.",
+      "enum": [
+        "open",
+        "none"
+      ],
+      "default": "open"
     },
     "inject_env": {
       "description": "Pass the variables from the .env files into every service's container, so apps need no dotenv loader. Set false to keep them usable only as ${VAR} in compose files.",

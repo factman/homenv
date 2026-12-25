@@ -120,19 +120,49 @@ Give databases a `healthcheck` and make dependants wait with
 The generated override gives every service `security_opt: no-new-privileges:true`, so a process
 in the container cannot gain more rights than it started with (setuid programs such as `sudo`
 and `su` do not work). `no_new_privileges: false` in `homenv.yaml` turns it off for the whole
-project, for an image that needs setuid programs. That weakens a safeguard: never set it without
-asking the user, and prefer a fix that needs no `sudo`. Containers still run as the image's user
+project, for an image that needs setuid programs. That weakens a safeguard and needs the user's
+approval (`homenv trust`): never set it yourself, and prefer a fix that needs no `sudo`. Containers still run as the image's user
 (often root) with a writable filesystem; a non-root user is set in the Dockerfile (`USER`).
 
-When a service mounts the project folder, the override also mounts `.git`, `.claude` and
-`.homenv` read-only inside it (`protect_repo`, `true` by default, only when the environment runs
-the working tree). Code in a container cannot plant git hooks, change agent permissions or alter
-homenv's files; a write there fails with `Read-only file system`. Run git on the host. Never set
-`protect_repo: false` yourself: if a tool in the container must write to `.git`, tell the user.
+The override also makes the files that run or steer tools on the machine read-only inside
+every container that has them mounted (`protect_repo`, `true` by default):
+
+| Read-only in a container | |
+|---|---|
+| Git and agents | `.git`, `.claude`, `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `.mcp.json`, `.cursor` |
+| Editors and hooks | `.vscode`, `.idea`, `.devcontainer`, `.github`, `.husky`, `.envrc`, `.pre-commit-config.yaml`, `lefthook.yml` |
+| homenv and Compose | `.homenv`, `homenv.yaml`, `compose.yaml`, every `compose.<env>.yaml`, `compose.d`, `.dockerignore` |
+
+It holds under any mount that contains one of them, and for a direct mount of one
+(`./.git:/g` is read-only too). `.homenv/data` and `.homenv/build` stay writable. A missing
+`.claude`, `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md` or `AGENTS.md` is masked, so a container
+cannot create it. Code in a container cannot plant git hooks, change agent permissions or
+change what homenv starts; a write there fails with `Read-only file system`. So run git on the
+host, and also any tool that rewrites those files, such as a formatter that touches `.github/`
+or `.vscode/`. `protect_repo: false` needs the user's approval: never set it yourself. If a
+tool in the container must write there, tell the user.
+
+Compose runs with a scrubbed environment: `PATH`, `HOME`, a few terminal, locale and Docker
+variables, and `HOMENV_*`. A compose file does not see the user's other shell variables, so
+`${GITHUB_TOKEN}` from the shell is empty. To let one through, its name goes under `pass_env:`
+in `homenv.yaml`, and the user approves each name:
+
+```yaml
+pass_env:
+  - NPM_TOKEN
+```
+
+Never add a name there yourself. Values the app needs belong in `.env` files.
+
+`egress: none` in `homenv.yaml` makes the project network internal: containers cannot reach
+the internet or the host. Apps are then reached by domain name through the proxy only
+(`routing: domains` or `both`; localhost ports are not published). Images are still pulled and
+built. Do not change `egress`. A `restart: always` on a service gets a warning from `validate`:
+it would start again with Docker after `homenv stop`; write `unless-stopped`.
 
 Do not write any of these in a compose file unless the user asked for exactly that. Each one
 needs the user's approval: `homenv validate` prints it as `needs approval:`, and `homenv up`,
-`run` and `build` stop until the user approved the exact list for that environment by running
+`run`, `build` and `package` stop until the user approved the exact list for that environment by running
 `homenv trust` in their own terminal. On a project someone else wrote, tell the user when you
 see one:
 
@@ -238,7 +268,7 @@ seed:
 | Which environment | Inside a seed command, `homenv exec` and `homenv run` address the environment being seeded. Do not put an environment in the command. `HOMENV_ENV` holds its name for commands that want it |
 | Marker | `.homenv/data/<env>/.seeded`. Deleting the data (or `destroy --data`) makes the next start seed again |
 | Failure | Stops at the failing line with `seeding failed at: ...`; no marker is written, so the next `up` retries |
-| Approval | Seed commands run on the user's machine, as the user, so homenv runs them only after the user approved them (`homenv trust`). Any change to a `seed:` or `check:` line cancels the approval. The approval covers the lines as written, not the scripts they call. Unapproved: `homenv up` starts the environment, skips seeding and warns; `homenv seed` refuses. Never run `homenv trust --yes` yourself: the user runs `homenv trust` in their own terminal |
+| Approval | Seed commands run on the user's machine, as the user, so homenv runs them only after the user approved them (`homenv trust`). Any change to a `seed:` or `check:` line cancels the approval. The approval covers the lines and each project file they name (shown as `file:  path hash`), not what those start further down. Unapproved: `homenv up` starts the environment, skips seeding and warns; `homenv seed` refuses. You never approve: the user runs `homenv trust` in their own terminal |
 | Good content | Schema migrations, demo users, sample products, a search index, a storage bucket. Anything a command can fill: SQL databases, MongoDB, Redis, Meilisearch, object storage |
 | Never | Secrets (the file is committed), or real customer data |
 

@@ -25,6 +25,17 @@ The starter `homenv.yaml` it writes has one `check:` line, `homenv build prod --
 That line is homenv's own, so `init` approves it for you, as `homenv new` does. Any `seed:` or
 `check:` line you add later needs your approval: see [`homenv trust`](trust.md).
 
+`init` also notes that the project was set up on this machine, so `homenv up` does not ask
+whether you want to work with it.
+
+`init` does not write through symbolic links. If `.homenv`, `.gitignore`, `.dockerignore`,
+`.claude`, `AGENTS.md`, `CLAUDE.md`, `compose.yaml`, `compose.d` or `homenv.yaml` in the folder
+is a link, it stops:
+
+```text
+error: /home/you/code/myapp/.claude is a symbolic link. homenv does not write through links: replace it with a real file or folder first.
+```
+
 Run [`homenv trust`](trust.md) after you edit the `seed:` or `check:` lines. Until then
 `homenv check` and the pre-push hook refuse to run them.
 

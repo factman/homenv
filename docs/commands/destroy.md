@@ -29,11 +29,19 @@ Always kept, with or without `--data`: database backups in `.homenv/backups/` an
   Snapshots (.homenv/snapshots) and database dumps (.homenv/backups) are kept either way; delete those folders yourself to remove them.
 ```
 
-It acts only on environments that belong to this folder. A name whose containers were started
-from another folder is left alone. It also removes the project's approval record (see
-[`homenv trust`](trust.md)), so a folder made at the same path later starts unapproved.
+It acts only on environments that belong to this folder. It goes by homenv's own record of
+what it started from this folder, kept outside the project, and by the labels on containers.
+File names inside the project do not decide what is removed. A name whose containers were
+started from another folder, or not by homenv, is left alone. It also removes the project's
+approval records (see [`homenv trust`](trust.md)), so a folder made at the same path later
+starts unapproved.
 
 It lists what will be removed and asks you to type the project name.
+
+When a script or a coding agent starts `homenv destroy` without a terminal, `--yes` is not taken as
+your consent. The command stops with `This command waits for a person` and exit status 4 until
+you ran [`homenv approve`](approve.md) in your own terminal. Then the same command is run again.
+`homenv setup --agent-confirm off` switches this step off for the machine.
 
 ## Arguments and options
 
@@ -61,10 +69,11 @@ homenv destroy --data
 1. It stops if `.homenv`, one of its folders or one of homenv's files is a symbolic link (see
    the note below), or if the containers of `<project>-dev` were started from another folder.
    Then it collects the Compose project names that belong to this folder: every container
-   labelled `homenv.root=<project folder>`, plus every `.homenv/run/<name>.yaml` file whose
-   name starts with the project name. That is how stopped environments, worktree environments
-   and check builds are found. A name taken from a file counts only when no other folder owns
-   containers of that name (their `homenv.root` label).
+   labelled `homenv.root=<project folder>`, plus every name in homenv's own record for this
+   folder, `~/.config/homenv/owned/<hash of the path>`, which homenv adds to each time it
+   prepares an environment. That is how stopped environments, worktree environments and check
+   builds are found. A name counts only when it starts with the project name and every
+   container of that name was started by homenv from this folder (the `homenv.root` label).
 2. It prints the list and asks for the project name, unless `--yes` is given.
 3. For each name it deletes the proxy's route file, disconnects the proxy from the
    environment's network and removes the tunnel
@@ -75,7 +84,8 @@ homenv destroy --data
    `dynamic/<name>.yaml` entry from `~/.config/homenv/`.
 5. It deletes `.homenv/build`, `.homenv/run` and `.homenv/package`. With `--data` it also
    deletes `.homenv/data`. `.homenv/snapshots` and `.homenv/backups` are left in place.
-6. It deletes the approval file of this project folder from `~/.config/homenv/trust/`.
+6. It deletes this project folder's files from `~/.config/homenv/trust/`,
+   `~/.config/homenv/owned/` and `~/.config/homenv/agentfiles/`.
 
 Your source files, `homenv.yaml`, the compose files and the `.env` files are not touched.
 

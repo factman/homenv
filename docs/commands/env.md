@@ -194,6 +194,16 @@ Removes the environment's containers, its `compose.staging.yaml`, and its entrie
 and deletes its HTTPS certificate. It asks first; `--yes` skips the question, and is required
 when there is no terminal.
 
+When a script or a coding agent starts `homenv env remove` without a terminal, `--yes` is not taken as
+your consent. The command stops with `This command waits for a person` and exit status 4 until
+you ran [`homenv approve`](approve.md) in your own terminal. Then the same command is run again.
+`homenv setup --agent-confirm off` switches this step off for the machine.
+
+`env add --branch` takes a plain branch name: letters, digits, dots, dashes, underscores and
+slashes. `env add --commit` does not run git in a repository whose own settings name a program
+such as a filter, a driver, an ssh command or a credential helper; it stops with
+`this repository's own git settings name a program that would run on your machine`.
+
 Kept on purpose: the data in `.homenv/data/staging/`, the `.env.staging` files and the git
 branch. Delete those yourself if you no longer want them. `dev` cannot be removed.
 

@@ -139,13 +139,18 @@ Open a link only when the user asks for a public link. The environment must be r
 
 | Form | Behaviour | Safe without asking |
 |---|---|---|
-| `homenv publish [ENV] [SERVICE]` | Prints the link, then blocks until interrupted. An agent should not use this form | no |
+| `homenv publish [ENV] [SERVICE]` | Prints the link, then blocks until interrupted or until the link closes, after 8 hours by default. An agent should not use this form | no |
 | `homenv publish [ENV] [SERVICE] --detach` (`-d`) | Starts the tunnel, prints the link on stdout, returns. The tunnel keeps running in the background and closes by itself after 8 hours | no |
-| `... --expire TIME` | Sets the time limit: a number with an optional `s`, `m`, `h` or `d` (`30m`, `8h`, `2d`, `600`). `0` means never. Anything else is an error (`--expire takes a time such as 30m, 8h or 2d (0 = never)`). Default: `8h` with `--detach`, none in the foreground. Never pass `--expire 0`; pass a shorter time when the task is short | no |
+| `... --expire TIME` | Sets the time limit: a number with an optional `s`, `m`, `h` or `d` (`30m`, `8h`, `2d`, `600`). `0` means never. Anything else is an error (`--expire takes a time such as 30m, 8h or 2d (0 = never)`). Default: `8h` in every form. No limit (`0`) or more than 30 days is accepted only from the user's own terminal. Never pass `--expire 0`; pass a shorter time when the task is short | no |
 | `homenv publish list` | Table of everything published on this machine: `ENVIRONMENT`, `SERVICE`, `VIA`, `SINCE`, `CLOSES IN` (minutes left, or `never`), `PUBLIC LINK`. Prints `Nothing is published.` when empty. Expired links are closed before it prints | yes |
 | `homenv publish stop` | Closes every link of the current project | yes |
 | `homenv publish stop ENV [SERVICE]` | Closes the links of that environment, or of that one service | yes |
 | `homenv publish stop --all` (or `--global`) | Closes every link on the machine, from any folder. Other projects are affected: say so | yes, when the user wants everything closed |
+
+Every form that opens a link waits for a person when you run it: it stops with
+`This command waits for a person` (exit code 4) until the user ran `homenv approve` in their
+own terminal. `homenv package --push` does the same. Then run the same command again, word for
+word. `publish list` and `publish stop` do not wait.
 
 How an agent publishes, once asked:
 
@@ -162,7 +167,7 @@ Tell the user, every time:
   so a visitor sees what a browser on the machine sees, debug pages and dev tools included. Do
   not publish a service that shows secrets or runs commands; say so if the service looks like
   one (an admin tool, a database console, a debug endpoint).
-- When it closes: after 8 hours for `--detach`, or the `--expire` time.
+- When it closes: after 8 hours, or the `--expire` time.
 
 Do not leave a link open unasked: close it when the task that needed it is over, and check
 `homenv publish list` before finishing.

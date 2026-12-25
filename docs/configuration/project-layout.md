@@ -38,7 +38,9 @@ For environment `dev`, homenv runs Docker Compose with, in order:
 2. `compose.dev.yaml`
 3. every file in `compose.d/`
 4. a generated override that adds ports, default memory limits, the `no-new-privileges`
-   option, read-only mounts of `.git`, `.claude` and `.homenv` over a mounted project folder,
+   option, read-only mounts over the files of a mounted project folder that run or steer tools
+   on your machine (`.git`, `.claude`, `.homenv`, `AGENTS.md`, `homenv.yaml`, the compose files
+   and more: see [`protect_repo`](homenv-yaml.md#protect_repo)),
    and the `.env` variables (for every service not labelled `homenv.inject_env: "false"`)
 
 ## What must be a real folder

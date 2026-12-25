@@ -76,13 +76,33 @@ Every service is started with Docker's `no-new-privileges` option, so a process 
 cannot gain more rights than it started with. `no_new_privileges: false` in
 [`homenv.yaml`](../configuration/homenv-yaml.md) turns that off.
 
-When a service mounts the project folder, `.git`, `.claude` and `.homenv` are read-only inside
-it. Code in a container cannot plant a git hook, change agent permissions or alter homenv's
-files. `protect_repo: false` in `homenv.yaml` turns that off.
+Inside a container, the files that run or steer tools on your machine are read-only: `.git`,
+`.claude`, `.homenv`, `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, editor and hook settings,
+`homenv.yaml` and the compose files. Code in a container cannot plant a git hook, change agent
+permissions or change what homenv starts. `protect_repo: false` in `homenv.yaml` turns that
+off, after your approval. See [`protect_repo`](../configuration/homenv-yaml.md#protect_repo).
+
+Compose runs without your shell's variables, except those the project names under
+[`pass_env`](../configuration/homenv-yaml.md#pass_env). With
+[`egress: none`](../configuration/homenv-yaml.md#egress) the environment's network is closed
+and its apps answer by domain name only.
+
+`up` refuses an environment whose address equals, contains or lies inside the address of
+another running environment:
+
+```text
+error: the address app.localhost overlaps shop.app.localhost, which belongs to the running environment 'shop-dev'. Change 'project:' or 'domain:' in /home/you/code/app/homenv.yaml.
+```
 
 `dev` runs the files in your working tree. An environment listed under `branches` in
 `homenv.yaml` (for example `prod: main`) is built from that committed branch, exported to
 `.homenv/build/`, so you never have to switch branches.
+
+In a project that has not been used on this machine before, such as a fresh clone, `homenv up`
+asks once whether you want to work with it here. Without a terminal it refuses with
+`nobody has approved this project on this machine yet`. The same happens when the project's
+agent files (`.claude/settings.json`, `.mcp.json`, hooks, commands, agents, skills) changed
+since you approved them. See [`homenv trust`](trust.md).
 
 ## Arguments and options
 
@@ -149,9 +169,11 @@ homenv up dev --all
 2. For an environment that has a branch under `branches`, it empties
    `.homenv/build/<env>/src` and exports the branch into it with `git archive`. That folder is
    the source. Otherwise the source is the project folder. Every git command homenv runs has
-   hooks, the file system monitor and pagers switched off, so a hook file in the repository
-   does not run. The export is refused when the repository's own `.git/config` defines a
-   `filter` program other than git-lfs, because that program would run on your machine.
+   hooks, the file system monitor, pagers and signing switched off, so a hook file in the
+   repository does not run. The export is refused when the repository's own settings, or a
+   file they include, name a program (a filter, a merge or diff driver, an ssh command, a
+   credential helper and the like; git-lfs is allowed), because that program would run on
+   your machine. It is also refused in a folder that has no `.git` of its own.
 3. It gives each routed service a localhost port and saves the result in
    `.homenv/run/<name>.ports`. A service keeps its saved port when that is still free; otherwise
    it gets the port from the route or the next free one. Ports held by other homenv
@@ -166,9 +188,13 @@ homenv up dev --all
    `environment:` for the same services, a `homenv.project` label on every image it builds, and
    the labels `homenv.project`, `homenv.env` and
    `homenv.root`, and `security_opt: no-new-privileges:true` (unless `no_new_privileges: false`).
-   For each service that mounts the project folder, and only when the environment runs the
-   working tree, it adds read-only mounts of `.git`, `.claude` and `.homenv` on top (unless
-   `protect_repo: false`).
+   For each mount that contains one of the protected files of the project (`.git`, `.claude`,
+   `.homenv`, `AGENTS.md`, `homenv.yaml`, the compose files and the others listed under
+   [`protect_repo`](../configuration/homenv-yaml.md#protect_repo)), it adds a read-only mount
+   on top (unless `protect_repo: false`). With `egress: none` it marks the network internal.
+   Then it renders everything into one resolved config in `~/.config/homenv/run/`. The checks
+   read that file and the containers start from it, so a compose file edited in between
+   changes nothing.
    A routed service also gets its `127.0.0.1:<port>` mapping. It gets no proxy labels. It stays
    on the environment's own network, `<name>_default`; no network is shared between projects.
 6. It runs the rule checks on the resolved services and stops on an error. Then it lists the
@@ -210,4 +236,4 @@ Running `up` again is safe: it applies whatever changed.
 
 ---
 
-[← homenv verify](verify.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv stop →](stop.md)
+[← homenv audit](audit.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv stop →](stop.md)

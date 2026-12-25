@@ -11,7 +11,7 @@ Build an environment's images without starting it.
 ## Synopsis
 
 ```text
-homenv build [ENV] [--working-tree | --from REF] [SERVICE...]
+homenv build [ENV] [--working-tree | --from REF] [SERVICE...] [-- SERVICE...]
 ```
 
 ## Description
@@ -25,6 +25,19 @@ do not have it: a build `context` outside the project folder, `additional_contex
 build `network: host`, and the others listed under [`homenv validate`](validate.md). Approve
 them with [`homenv trust`](trust.md). On a terminal `build` asks instead.
 
+In a project that has not been used on this machine before, such as a fresh clone, `homenv build`
+asks once whether you want to work with it here. Without a terminal it refuses with
+`nobody has approved this project on this machine yet`. The same happens when the project's
+agent files (`.claude/settings.json`, `.mcp.json`, hooks, commands, agents, skills) changed
+since you approved them. See [`homenv trust`](trust.md).
+
+After `--`, `build` takes service names only. An option there is refused, so it cannot be used
+to push images or to pass build flags that `homenv validate` does not see:
+
+```text
+error: '--push' is not passed on to Docker. After -- homenv takes service names only.
+```
+
 ## Arguments and options
 
 | Name | Meaning |
@@ -32,7 +45,7 @@ them with [`homenv trust`](trust.md). On a terminal `build` asks instead.
 | `ENV` | Environment name. Defaults to `dev` |
 | `--working-tree` | Build from the current files instead of the committed branch |
 | `--from REF` | Build from another branch, tag or commit |
-| `SERVICE...` | Only these services |
+| `SERVICE...` | Only these services. After `--`, service names only: an option there is not passed on to Docker |
 
 ## Examples
 
@@ -46,8 +59,9 @@ homenv build prod --working-tree
 
 1. It reads `homenv.yaml`. For an environment that has a branch under `branches`, it exports
    that branch (or the `--from` ref) with `git archive` into `.homenv/build/<env>/src` and
-   builds from there. The export is refused when the repository's own `.git/config` defines a
-   `filter` program other than git-lfs.
+   builds from there. The export is refused when the repository's own settings, or a file they
+   include, name a program: a filter, a merge or diff driver, an ssh command, a credential
+   helper and the like. git-lfs is allowed.
 2. With `--working-tree` it builds from the project folder instead, and changes the Compose
    project name from `<project>-<env>` to `<project>-check`. That keeps the images of a check
    build apart from the images of the real environment.
