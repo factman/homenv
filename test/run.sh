@@ -284,6 +284,11 @@ t_security() {
   local d="$WORK/sec/p" out
   mkdir -p "$WORK/sec"
   "$HOMENV" new sec "$d" --template express --with postgres --yes >/dev/null 2>&1 || { fail "scaffold for security"; return; }
+  : > "$d/.mcp.json"
+  lacks "an empty .mcp.json is not an agent file" ".mcp.json" "$(fn agent_files_list "$d")"
+  printf '{}\n' > "$d/.mcp.json"
+  has "one with content is" ".mcp.json" "$(fn agent_files_list "$d")"
+  rm -f "$d/.mcp.json"
   # 1. a file name that holds a command must not run on Tab
   touch "$d/compose.\$(touch PWNED_TAB).yaml" "$d/compose.d/\$(touch PWNED_ADDED).yaml"
   ( cd "$d" && bash -c 'eval "$(homenv completion bash)"; COMP_WORDS=(homenv up ""); COMP_CWORD=2; _homenv; COMP_WORDS=(homenv remove ""); COMP_CWORD=2; _homenv' >/dev/null 2>&1 )
@@ -601,6 +606,11 @@ t_docker() {
   check "approve the seed command" approve
   out="$("$HOMENV" seed dev 2>&1)" && pass "up dev" || { fail "up dev" "$(printf '%s' "$out" | tail -15)"; "$HOMENV" destroy --yes --data >/dev/null 2>&1; cd "$REPO"; return; }
   has "seeding runs once approved" "Seeded 'dev'" "$out"
+  check "a missing agent file is masked while the project is mounted" sh -c "[ -f .mcp.json ] && [ ! -s .mcp.json ]"
+  is "the empty file the mask leaves is not an agent file" "" "$(fn agent_files_list "$d" | grep mcp || true)"
+  is "so it does not ask for a new approval" "" "$(fn agent_changes "$d")"
+  "$HOMENV" run app true >/dev/null 2>&1
+  check "a one-off run leaves the mask alone while dev is up" test -f .mcp.json
   is "services cannot gain privileges" "[no-new-privileges:true]" "$(docker inspect -f '{{.HostConfig.SecurityOpt}}' live-dev-app-1 2>&1)"
   is "the app is not on a shared network" "live-dev_default" "$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' live-dev-app-1 | sed 's/ $//')"
   lacks "the proxy has no Docker socket" "docker.sock" "$(docker inspect -f '{{range .Mounts}}{{.Source}} {{end}}' homenv-proxy-traefik-1 2>&1)"
@@ -846,6 +856,7 @@ t_docker() {
   check "remove adminer" "$HOMENV" remove adminer
   lacks "the dev bundle does not mount the project" "source: ." "$(cat .homenv/package/dev/compose.yaml)"
   check "stop" "$HOMENV" stop dev
+  check "stop removes the empty files the masks left" sh -c "[ ! -e .mcp.json ] && [ ! -e CLAUDE.local.md ]"
   trust_before="$(ls "$(dirname "$HOMENV_CONFIG")/trust" 2>/dev/null | wc -l | tr -d ' ')"
   check "destroy" "$HOMENV" destroy --yes --data
   is "the proxy stops when nothing is left to route" "0" "$(docker ps -q --filter name=homenv-proxy | wc -l | tr -d ' ')"

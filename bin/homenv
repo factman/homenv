@@ -380,7 +380,11 @@ agent_store() { local h; h="$(printf '%s' "$1" | hash_text)" || exit 1; printf '
 # The files that decide what an agent may do in a project without asking: one "path hash" per line.
 agent_files_list() {
   local root="$1" f
-  { for f in .claude/settings.json .mcp.json; do if [ -e "$root/$f" ] || [ -L "$root/$f" ]; then printf '%s\n' "$f"; fi; done
+  { for f in .claude/settings.json .mcp.json; do
+      # An empty .mcp.json names no servers: Docker leaves one where homenv masks the missing file.
+      if [ "$f" = ".mcp.json" ] && [ -f "$root/$f" ] && [ ! -L "$root/$f" ] && [ ! -s "$root/$f" ]; then continue; fi
+      if [ -e "$root/$f" ] || [ -L "$root/$f" ]; then printf '%s\n' "$f"; fi
+    done
     for f in hooks commands agents skills; do
       if [ -d "$root/.claude/$f" ]; then ( cd "$root" && find ".claude/$f" \( -type f -o -type l \) 2>/dev/null | head -500 ) || true; fi
     done; true; } | LC_ALL=C sort -u | while IFS= read -r f; do
@@ -943,13 +947,32 @@ protect_mounts() { # protect_mounts SERVICE BINDS -> the 'volumes:' lines of the
       case "$pp/" in "$rsrc/"*)                                       # the mount holds the protected path
         if [ -e "$pp" ]; then emit "$pp" "${tgt%/}${pp#"$rsrc"}"
         elif [ "$rsrc" = "$ROOT" ]; then
-          case " $MASKED_PATHS " in *" $p "*) if [ "$p" = ".claude" ]; then emit tmpfs "${tgt%/}/$p"; else emit /dev/null "${tgt%/}/$p"; fi ;; esac
+          case " $MASKED_PATHS " in *" $p "*) if [ "$p" = ".claude" ]; then emit tmpfs "${tgt%/}/$p"; else emit /dev/null "${tgt%/}/$p"; printf '%s\n' "$p" >> "$ROOT/.homenv/run/masks"; fi ;; esac
         fi ;;
       esac
     done
   done <<EOF
 $binds
 EOF
+}
+
+# Docker creates an empty file in the project wherever homenv masks an agent file that does not
+# exist. Once nothing of the project runs, those empty files are removed again.
+mask_tidy() {
+  local list="$ROOT/.homenv/run/masks" f ids
+  [ -f "$list" ] || return 0
+  # Leave them while a running container still has the project folder itself mounted.
+  ids="$(docker ps -q --filter "label=homenv.root=$ROOT" 2>/dev/null)" || return 0
+  if [ -n "$ids" ]; then
+    # shellcheck disable=SC2086
+    docker inspect --format '{{range .Mounts}}{{println .Source}}{{end}}' $ids 2>/dev/null \
+      | awk -v r="$ROOT" 'length($0) >= length(r) && substr($0, length($0) - length(r) + 1) == r { found = 1 } END { exit found ? 0 : 1 }' && return 0
+  fi
+  LC_ALL=C sort -u "$list" | while IFS= read -r f; do
+    case "$f" in .mcp.json|CLAUDE.md|CLAUDE.local.md|AGENTS.md) ;; *) continue ;; esac
+    if [ -f "$ROOT/$f" ] && [ ! -L "$ROOT/$f" ] && [ ! -s "$ROOT/$f" ]; then rm -f "$ROOT/$f"; fi
+  done
+  rm -f "$list"
 }
 
 # Build the compose argument list (FILES) and export the variables compose files may use.
@@ -1685,8 +1708,8 @@ cmd_simple() { # stop | down | restart
   load_project "${ENV_ARG:-dev}"
   # Address the running project by name, so this works even if files changed since 'up'.
   case "$action" in
-    stop) unpublish "$NAME"; compose -p "$NAME" stop; ok "$NAME stopped (containers kept, memory released)." ;;
-    down) unpublish "$NAME"; compose -p "$NAME" down --remove-orphans; ok "$NAME removed (data in .homenv/data/$ENV_NAME kept)." ;;
+    stop) unpublish "$NAME"; compose -p "$NAME" stop; mask_tidy; ok "$NAME stopped (containers kept, memory released)." ;;
+    down) unpublish "$NAME"; compose -p "$NAME" down --remove-orphans; mask_tidy; ok "$NAME removed (data in .homenv/data/$ENV_NAME kept)." ;;
     restart) compose -p "$NAME" restart ${REST[@]+"${REST[@]}"}
              if [ -f "$(route_file "$NAME")" ]; then write_routes; fi ;;
   esac
@@ -1749,7 +1772,10 @@ cmd_run() { # homenv run [--env E] SERVICE CMD...
   known_service "$SVC_FIRST"
   run_validate >/dev/null 2>&1 || die "the compose files have errors: run 'homenv validate $env'"
   require_safe_compose
-  dc run --rm ${SVC_OPTS[@]+"${SVC_OPTS[@]}"} "$@"
+  local run_rc=0
+  dc run --rm ${SVC_OPTS[@]+"${SVC_OPTS[@]}"} "$@" || run_rc=$?
+  mask_tidy
+  return "$run_rc"
 }
 
 cmd_exec() {

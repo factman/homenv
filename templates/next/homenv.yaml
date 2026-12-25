@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=.homenv/homenv.schema.json
+# homenv project settings. Tracked in git, so no secrets here: those go in .env.local.
+# Machine-wide defaults come from 'homenv setup'; anything set here overrides them.
+version: 1
+project: __PROJECT__
+
+# service:port the service listens on inside its container. Add a third part to ask for
+# a different localhost port (web:3000:8000). The single routed service, or 'main', also
+# answers on the bare project name: __PROJECT__-dev.localhost
+routes:
+  - app:3000
+
+# Settings for the environments: sizes, CPU counts, commands. Compose files use them as
+# ${NAME}; they are not passed into the containers. 'default' applies to every environment
+# and a named section wins. Variables for your app do not go here: put those in .env files
+# (.env, .env.dev, .env.prod, .env.local), which every container receives.
+config:
+  dev:
+    APP_MEM: 1536m
+    APP_CPUS: 2
+  prod:
+    APP_MEM: 384m
+    APP_CPUS: 1
+
+# Which git branch each environment is built from. An environment not listed here (dev)
+# runs your working tree, with live reload. 'homenv env add' adds more.
+branches:
+  prod: main
+
+# Optional overrides (uncomment to use):
+# routing: both          # ports | domains | both
+# domain: localhost
+# memory: 4g             # budget for the sum of this project's service limits
+# default_memory: 1g     # limit for a service that sets no mem_limit
+# named_volumes: false   # true allows Docker named volumes (data then lives outside this folder)
+# inject_env: true       # false stops passing the .env variables into containers
+# env_files: true        # false ignores the .env files altogether
+# no_new_privileges: true  # false only for an image that needs setuid programs such as sudo
+# registry: docker.io/yourname   # where 'homenv package --push' sends images
+# cpus: 4                # CPU budget for one environment (service 'cpus' must fit; 0 = none)
+
+# Commands that fill a new environment with starting data. They run once, after its first
+# start; 'homenv seed' runs them again. 'homenv exec' here addresses that environment.
+# seed:
+#   - homenv exec app npm run db:seed
+
+# Commands run by 'homenv check' (and the pre-push hook), in order.
+check:
+  - 'homenv run app sh -c "npm install --no-audit --no-fund && npm run build"'
+  - 'homenv build prod --working-tree'

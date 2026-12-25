@@ -25,6 +25,7 @@ homenv new myapp --template react
 | `astro` | service | Astro content site, static build |
 | `nuxt` | service | Nuxt full-stack Vue app, server-rendered |
 | `sveltekit` | service | SvelteKit full-stack app, server-rendered |
+| `next` | service | Next.js app: pages and API routes, server-rendered |
 | `next-node` | service | Next.js front end and a Node API, two services |
 | `htmx` | service | htmx pages from a dependency-free Node.js server |
 | `htmx-express` | service | htmx pages from an Express server |

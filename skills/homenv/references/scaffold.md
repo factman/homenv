@@ -51,7 +51,7 @@ container names and hostnames, so keep it short.
 | `vite` | service | Vanilla JavaScript front end with Vite |
 | `react`, `vue`, `svelte`, `angular` | service | Single-page app; `prod` serves the built files with nginx |
 | `astro` | service | Astro content site, static build served with nginx |
-| `nuxt`, `sveltekit` | service | Server-rendered full-stack app on Node |
+| `nuxt`, `sveltekit`, `next` | service | Server-rendered full-stack app on Node (`next` is Next.js) |
 | `htmx`, `htmx-express` | service | htmx pages from a plain Node.js or an Express server |
 | `next-node` | service | Next.js frontend + Node API, two services (`web`, `api`) |
 | `node` | service | Node.js HTTP server, vanilla JavaScript |

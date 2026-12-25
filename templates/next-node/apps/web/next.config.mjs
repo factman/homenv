@@ -2,6 +2,10 @@
 const nextConfig = {
   // Produces a small self-contained server for the prod image.
   output: "standalone",
+  // homenv ships the project's AGENTS.md and keeps it read-only inside containers, so Next.js
+  // must not write its own agent files there.
+  agentRules: false,
+  experimental: { agentUpgrade: false, agentFeedback: false },
 };
 
 export default nextConfig;

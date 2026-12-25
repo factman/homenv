@@ -94,7 +94,7 @@ Dockerfile targets.
 |---|---|---|---|---|
 | Open workspace | `blank` (default) | | | |
 | Web front end | `vite` | `react`, `vue`, `svelte`, `angular`, `astro` | | |
-| Full-stack web | `htmx` | `htmx-express`, `nuxt`, `sveltekit`, `next-node` (Next.js + Node API) | | |
+| Full-stack web | `htmx` | `htmx-express`, `nuxt`, `sveltekit`, `next` (Next.js), `next-node` (Next.js + Node API) | | |
 | Node.js / TypeScript | `node`, `node-ts` | `express`, `fastify`, `nest` | | `ts-lib` |
 | Deno | `deno` | `deno-hono` | | |
 | Go | `go-web` | `go-gin` | `go-cli` | `go-lib` |

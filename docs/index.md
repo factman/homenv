@@ -33,7 +33,7 @@ myapp-dev is up (memory limits: 768m of 4.0g).
   <div class="hv-card"><h3>Nothing hidden</h3><p>All data lives in the project folder. Delete the folder and it is gone.</p></div>
   <div class="hv-card"><h3>One settings file</h3><p>homenv.yaml at the project root, with editor completion and no secrets.</p></div>
   <div class="hv-card"><h3>Settings and variables</h3><p>Sizes and limits live in homenv.yaml. Your .env files reach the containers with no dotenv package.</p></div>
-  <div class="hv-card"><h3>28 templates</h3><p>React, Vue, Angular, Svelte, htmx, Node, Deno, Go, Rust, or a blank workspace.</p></div>
+  <div class="hv-card"><h3>29 templates</h3><p>React, Vue, Angular, Svelte, htmx, Node, Deno, Go, Rust, or a blank workspace.</p></div>
   <div class="hv-card"><h3>Agent-ready</h3><p>Ships a skill and machine-readable commands for coding agents.</p></div>
 </div>
 

@@ -22,6 +22,8 @@ The first beta. From here on every release is a beta until 1.0 is near.
   `verify` checks that signature and every file in the package.
 - **`homenv update` on a package** prints the command that updates it and changes nothing.
 - `scripts/publish.sh` publishes a release to npm, GitHub Packages and JSR.
+- **A `next` template**: a Next.js app, one service with pages and API routes.
+  `next-node` remains the Next.js front end with a separate Node API.
 
 ### Changed
 - `release/allowed_signers` allows the release key to sign files as well as git tags.
@@ -32,6 +34,15 @@ The first beta. From here on every release is a beta until 1.0 is near.
   signs the checksum list, and refuses to start without a terminal when the key has a
   passphrase.
 - `homenv doctor` reports the PATH correctly for a package install.
+- The `next-node` template switches off the agent files Next.js writes into a project; the
+  project's `AGENTS.md` is homenv's.
+
+### Fixed
+- **Empty `.mcp.json` and `CLAUDE.local.md` files no longer stay in a project.** Docker creates
+  them where homenv hides a missing agent file from a container. They are now removed when the
+  last container that mounts the project stops (`stop`, `down`, or the end of `homenv run`), and
+  an empty `.mcp.json` no longer counts as a changed agent file, so the next `homenv up` does
+  not ask for a new approval.
 
 ## 0.8.1 - 2026-12-25
 
