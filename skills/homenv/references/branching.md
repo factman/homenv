@@ -138,3 +138,8 @@ affects that worktree's environment, and removes its containers and images.
 `homenv check` runs the `check` commands in `homenv.yaml`, in order. Keep it as the single definition of "ready to ship":
 lint, tests (`homenv run SERVICE ...`) and `homenv build prod --working-tree`. This replaces a
 cloud pipeline as the gate; a cloud pipeline can still exist as a second opinion.
+
+The `check` commands run on the user's machine, so they run only after the user approved them
+with `homenv trust`. Until then `homenv check`, and a `git push` through the hook, stop with
+`error: the check commands are not approved`. Show the user the commands; never approve them
+yourself with `homenv trust --yes`.

@@ -44,6 +44,20 @@ On an environment's **first** successful start, `up` then runs the `seed` comman
 `homenv.yaml`, which fill it with starting data. Later starts skip them. See
 [`homenv seed`](seed.md).
 
+Seed commands run on your machine, so they run only when you have approved them. If they are
+not approved, the environment still starts and seeding is skipped:
+
+```text
+warning: 'dev' was not seeded. Approve the commands, then run: homenv seed dev
+```
+
+`up` still exits with success in that case. On a terminal it shows the commands and asks
+instead. A project made with `homenv new` starts approved. See [`homenv trust`](trust.md).
+
+Every service is started with Docker's `no-new-privileges` option, so a process in a container
+cannot gain more rights than it started with. `no_new_privileges: false` in
+[`homenv.yaml`](../configuration/homenv-yaml.md) turns that off.
+
 `dev` runs the files in your working tree. An environment listed under `branches` in
 `homenv.yaml` (for example `prod: main`) is built from that committed branch, exported to
 `.homenv/build/`, so you never have to switch branches.
@@ -102,7 +116,10 @@ homenv up dev --all
 ## How it works
 
 1. It reads `homenv.yaml` and the machine-wide settings, and works out the Compose project name:
-   `<project>-<env>`, plus a suffix in a linked git worktree.
+   `<project>-<env>`, plus a suffix in a linked git worktree. It checks the settings it is about
+   to use: `domain` must be a plain domain name, `main` a service name, and `memory` and
+   `default_memory` sizes. It stops if the project folder's path holds a quote, a backtick, a
+   dollar sign or a backslash, or if `.homenv` or one of its folders is a symbolic link.
 2. For an environment that has a branch under `branches`, it empties
    `.homenv/build/<env>/src` and exports the branch into it with `git archive`. That folder is
    the source. Otherwise the source is the project folder.
@@ -119,23 +136,29 @@ homenv up dev --all
    which every added service is), `HOMENV_ENV`, `HOMENV_PROJECT` and `HOMENV_URL_<SERVICE>` under
    `environment:` for the same services, a `homenv.project` label on every image it builds, and
    the labels `homenv.project`, `homenv.env` and
-   `homenv.root`. A routed service also gets its `127.0.0.1:<port>` mapping, the Traefik labels
-   for its host name, and the shared `homenv-proxy` network.
+   `homenv.root`, and `security_opt: no-new-privileges:true` (unless `no_new_privileges: false`).
+   A routed service also gets its `127.0.0.1:<port>` mapping and the Traefik labels for its host
+   name. It stays on the environment's own network, `<name>_default`; no network is shared
+   between projects.
 6. It runs the rule checks on the resolved services and stops on an error.
 7. When domain names are in use, it creates the certificate with mkcert in
    `~/.config/homenv/certs` (HTTPS only) and runs `docker compose up -d` on the proxy.
-8. It runs `docker compose -p <name> up -d --build --remove-orphans`. Then it asks each routed
+8. It runs `docker compose -p <name> up -d --build --remove-orphans`. When domain names are in
+   use, it then connects the proxy container to the environment's network with
+   `docker network connect <name>_default homenv-proxy-traefik-1`, so the proxy can reach the
+   routed services. Then it asks each routed
    service for a page with `curl` once a second. Any HTTP answer counts, even an error page
    from the app.
 9. It runs `docker inspect` on every container of the environment. A container that exited with
    a non-zero code, or whose health check reports `unhealthy`, makes the start count as not
    ready. With no routes, this check runs two seconds after the start.
-10. If the start counts as ready and `.homenv/data/<env>/.seeded` does not exist, it runs the
-    `seed` commands and writes that marker file. A failing seed command stops `up` with an
-    error; the next `up` tries again.
+10. If the start counts as ready and `.homenv/data/<env>/.seeded` does not exist, it checks
+    that the `seed` commands are approved (see [`homenv trust`](trust.md)). If they are, it runs
+    them and writes that marker file. If they are not, it warns and writes no marker. A failing
+    seed command stops `up` with an error; the next `up` tries again.
 
-With `--attach`, step 8 runs without `-d`, and there is no wait, no service check and no
-seeding.
+With `--attach`, step 8 creates the containers first, connects the proxy, and then runs
+`docker compose up` without `-d`. There is no wait, no service check and no seeding.
 
 ## Notes
 
@@ -145,6 +168,7 @@ Running `up` again is safe: it applies whatever changed.
 
 - [Routing](../guides/routing.md)
 - [homenv seed](seed.md)
+- [homenv trust](trust.md)
 - [homenv promote](promote.md)
 - [Branches and environments](../guides/branching.md)
 

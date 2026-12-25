@@ -41,6 +41,33 @@ ready.
 
 Run `homenv add` with no name for the same list from the command itself.
 
+### Image versions
+
+The images are named in homenv itself and change only with a homenv release.
+
+| Pinned to an exact version | Image |
+|---|---|
+| `adminer` | `adminer:6.3.2` |
+| `mailpit` | `axllent/mailpit:v1.35.1` |
+| `meilisearch` | `getmeili/meilisearch:v1.60.2` |
+| `storage` | `versity/versitygw:v1.12.0` |
+
+| Follows a major or minor line | Image |
+|---|---|
+| `postgres` | `postgres:17-alpine` |
+| `mysql` | `mysql:8.4` |
+| `mariadb` | `mariadb:11` |
+| `mongo` | `mongo:8` |
+| `redis` | `redis:7-alpine` |
+| `valkey` | `valkey/valkey:8-alpine` |
+| `memcached` | `memcached:1.6-alpine` |
+| `rabbitmq` | `rabbitmq:4-management-alpine` |
+| `nats` | `nats:2-alpine` |
+
+An image on a line receives that line's patch releases when Docker pulls it again, so two
+machines can run slightly different patch versions. To fix one exactly, edit the `image:` line
+in `compose.d/NAME.yaml`: the file is yours.
+
 ## How it works
 
 `homenv add NAME` writes one file, `compose.d/NAME.yaml`. Every environment loads the files in
@@ -66,7 +93,11 @@ homenv add redis --to api,worker
 
 ## Settings and credentials
 
-Every add-on has working defaults, including local-only credentials (`app` / `localdev`).
+Every add-on has working defaults, including credentials (`app` / `localdev`). These defaults
+are the same on every machine that runs homenv, so they are for local use only. That is safe
+here because an added service publishes no port: only the containers of the same environment
+reach it. In the bundle from [`homenv package`](../commands/package.md) the passwords and keys
+have no default and must be set before the bundle starts.
 Sizes go in `homenv.yaml`, credentials in a `.env` file:
 
 ```yaml
@@ -114,6 +145,10 @@ Add-ons with a web page get an address automatically, because `homenv add` lists
 
 [`homenv url`](../commands/url.md) prints them and `homenv open dev mailpit` opens one.
 Pass `--no-route` to keep a page private.
+
+On your machine these pages listen on `127.0.0.1` like every route. In a bundle they are bound
+to `127.0.0.1` on the server too, so they are not open to the internet. Reach them through an
+SSH tunnel. See [Deploying](deploying.md).
 
 ## Starting data
 

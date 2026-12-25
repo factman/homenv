@@ -21,6 +21,10 @@ with a `main` branch (for prod), a `dev` branch (checked out) and a pre-push hoo
 [`homenv check`](check.md). Inside an existing git repository it only creates the files and
 commits nothing.
 
+The new project's `seed:` and `check:` commands are approved from the start, because they come
+from homenv's own template. If you change them later, homenv asks again. See
+[`homenv trust`](trust.md).
+
 On a terminal, anything you leave out is asked for, including a choice of database when you
 gave no `--with`. Without a terminal, `NAME` is required and
 the rest take their defaults.
@@ -67,7 +71,8 @@ homenv new api ~/code/api --template fastify --with postgres,redis,mailpit
    `templates/<template>` in the homenv install. A template is a folder with a `template.conf`.
 2. It creates the project folder and copies the template into it, without `template.conf`. Then
    it copies the shared files from `templates/_common` (such as `AGENTS.md` and `.gitignore`)
-   where the template has no file of its own.
+   where the template has no file of its own. The shared `.dockerignore` leaves `.env` files out
+   of every image build.
 3. It replaces the placeholder `__PROJECT__` with the project name in every file.
 4. For each `--with` name it does what [`homenv add`](add.md) does: it writes
    `compose.d/<addon>.yaml`, connected to the service that `template.conf` names in `DB_SERVICE`.
@@ -75,6 +80,8 @@ homenv new api ~/code/api --template fastify --with postgres,redis,mailpit
 6. Outside a git repository it runs `git init -b main`, commits everything, runs
    `git checkout -b dev`, and writes `.git/hooks/pre-push`, which runs `homenv check`. If the
    commit fails (for example, git has no user name yet), it warns and carries on.
+7. It stores the approval for the project's `seed:` and `check:` lines in
+   `~/.config/homenv/trust/`, as [`homenv trust --yes`](trust.md) would.
 
 No Docker command runs. The first [`homenv up`](up.md) builds the images.
 

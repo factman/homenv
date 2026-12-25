@@ -31,6 +31,7 @@ branches:
 # named_volumes: false   # true allows Docker named volumes (data then lives outside this folder)
 # inject_env: true       # false stops passing the .env variables into containers
 # env_files: true        # false ignores the .env files altogether
+# no_new_privileges: true  # false only for an image that needs setuid programs such as sudo
 # registry: docker.io/yourname   # where 'homenv package --push' sends images
 # cpus: 4                # CPU budget for one environment (service 'cpus' must fit; 0 = none)
 

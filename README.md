@@ -8,6 +8,7 @@ choose to.
 
 - **One environment per project, per branch.** `dev` and a local `prod` run side by side, `homenv env add staging` adds more, and `homenv promote dev staging` moves code from one to the next.
 - **Isolated.** Each project has its own containers, private network, addresses and memory caps.
+- **Careful by default.** Nothing listens on your network, projects share no network, and commands a project wants to run on your machine wait for your approval. See [Security](#security).
 - **Nothing hidden.** All data lives in the project's `.homenv/` folder. Delete the folder and it is gone.
 - **Ports, names, or both.** `http://localhost:3000` as usual, and `http://myapp-dev.localhost` on top.
 - **Settings and variables kept apart.** Memory and CPU limits per environment live in `homenv.yaml`. Your `.env` files reach the containers with no dotenv package.
@@ -38,7 +39,7 @@ git clone https://github.com/factman/homenv ~/.homenv
 ```
 
 The installer puts homenv on your PATH and turns on Tab completion in the same shell profile.
-Update later with `homenv update`.
+Update later with `homenv update`, which moves to the latest release.
 
 `henv` is the short name for the same command: `henv up` is `homenv up`. The docs, and any AI
 agent, use the full name.
@@ -50,7 +51,9 @@ homenv setup      # asks how apps are reached (ports, names or both), memory def
 homenv doctor
 ```
 
-Updating is `git -C ~/.homenv pull`. Every project picks up the new version at once.
+`homenv update` moves homenv to the newest release, `homenv update --to v0.6.0` to a chosen one,
+and `homenv update --main` to the development line. Every project picks up the new version at
+once.
 
 ## Quick start
 
@@ -150,7 +153,9 @@ and takes the next free one if another environment or program holds it, so `dev`
 the same project never collide. The choice is remembered per environment, and `homenv up`,
 `homenv url` and `homenv status` always show it. Do not write `ports:` in compose files.
 
-**Domain names.** One small shared proxy (Traefik) forwards by hostname:
+**Domain names.** One small shared proxy (Traefik) forwards by hostname. Projects do not share a
+network: the proxy joins each environment's own network while that environment runs. It does not
+hold the Docker socket.
 
 - `<service>.<project>-<env>.<domain>` for every routed service, and
 - `<project>-<env>.<domain>` for the `main` service. A project with a single route needs no
@@ -232,7 +237,8 @@ homenv add postgres
 writes `compose.d/postgres.yaml`, gives your app a `DATABASE_URL` and keeps the data in
 `.homenv/data/<env>/postgres`. `homenv add` with no name lists what is on offer: PostgreSQL,
 MySQL, MariaDB, MongoDB, Redis, Valkey, Memcached, S3-compatible storage, Mailpit, RabbitMQ,
-NATS, Meilisearch and Adminer. `homenv remove NAME` takes one out.
+NATS, Meilisearch and Adminer. `homenv remove NAME` takes one out. The default credentials
+(`app` / `localdev`) are for local use only; a packaged bundle has no default passwords.
 
 ## Memory and CPU
 
@@ -263,7 +269,8 @@ and large dependency folders, but the data then lives inside Docker's VM: deleti
 folder no longer removes it. Run `homenv destroy --data` first, which removes the volumes too.
 
 **Starting data.** List commands under `seed:` in `homenv.yaml`, and homenv runs them once per
-environment, after its first successful start. `homenv seed [ENV]` runs them again.
+environment, after its first successful start. `homenv seed [ENV]` runs them again. They run on
+your machine, so homenv runs them only after you approved them with `homenv trust`.
 
 ```yaml
 seed:
@@ -302,11 +309,13 @@ Run `homenv help` for the full list.
 | `homenv validate` | Check the compose files and `homenv.yaml` against the rules |
 | `homenv check` | Run the `check` commands from `homenv.yaml` |
 | `homenv seed [ENV]` | Run the `seed` commands from `homenv.yaml` again |
+| `homenv trust [--yes]` / `trust --revoke` | Show and approve the `seed` and `check` commands, which run on your machine. Asked again whenever they change |
 | `homenv destroy [--data]` | Remove a project's containers, images and build files |
 | `homenv list [--json]` | Every environment on the machine, with memory use against its limit |
 | `homenv prune [--cache]` | Clear homenv's own leftovers: orphaned environments, their certificates, old image layers of homenv projects |
 | `homenv proxy up\|down\|status` | The shared proxy (domain names only) |
-| `homenv update [--check] [--to VERSION]` / `completion install` | Update homenv or pin it to a version; turn Tab completion on in your shell profile |
+| `homenv update [--check] [--to VERSION \| --main]` | Move homenv to the latest release, a chosen version, or the development line |
+| `homenv completion install` | Turn Tab completion on in your shell profile |
 | `henv ...` | Short name for `homenv`: same commands and arguments |
 | `homenv skill install` | Link the agent skill into `~/.claude/skills` |
 
@@ -374,12 +383,14 @@ and tells you to merge by hand. It moves code; `homenv db copy` moves data.
 ```bash
 homenv publish                      # temporary public link through a Cloudflare quick tunnel
 homenv publish dev api --via ngrok  # or through your ngrok account (fixed address with --domain)
-homenv publish dev api --detach     # print the link and keep it open in the background
+homenv publish dev api --detach     # print the link and keep it open in the background (closes after 8 hours)
+homenv publish dev api --detach --expire 30m   # or after a time you choose
 homenv publish list                 # everything published on this machine, with the links
 homenv publish stop                 # close this project's links (--all: every link on the machine)
 ```
 
-Stopping or removing an environment closes its links too.
+Stopping or removing an environment closes its links too. A link has no password: anyone who has
+it reaches the service, and sees what a browser on your machine sees.
 
 ```bash
 homenv package                                                  # build prod into an image
@@ -393,11 +404,32 @@ homenv package prod --save                                      # every image in
 | File | Role |
 |---|---|
 | `compose.yaml` | The services, with images instead of builds |
-| `.env` | Read by Docker Compose to fill `${NAME}` in `compose.yaml`: settings, ports, addresses, and the passwords of added services. Not passed into containers |
+| `.env` | Read by Docker Compose to fill `${NAME}` in `compose.yaml`: settings, ports, addresses, and a `REQUIRED` list of passwords and keys that start empty. Not passed into containers |
 | `app.env` | The variables your app reads, as names without values. Passed into your own services only |
 | `images.tar.gz` | With `--save`: every image the bundle needs, built and pulled |
 
-Values from your `.env` files are never copied into it.
+Values from your `.env` files are never copied into it. Passwords have no default in a bundle:
+`docker compose up` refuses to start until each required one is set. The pages of added services,
+such as Adminer, listen on `127.0.0.1` of the server only.
+
+## Security
+
+homenv narrows what a project can reach on your machine:
+
+| | |
+|---|---|
+| Network | Everything listens on `127.0.0.1` only. Databases publish no port. Projects share no network |
+| Secrets | They live in git-ignored `.env` files, never in `homenv.yaml`, images or bundles |
+| Host commands | `seed:` and `check:` run on your machine only after you approved them with `homenv trust` |
+| Containers | Every service runs with `no-new-privileges`. The proxy has no Docker socket |
+| Images | The images homenv itself starts are pinned to exact versions |
+| Updates | `homenv update` follows releases |
+
+It does not make an untrusted project safe. Compose files and Dockerfiles are code, and
+`homenv up` builds and runs them. Before the first `up` of someone else's project, read its
+`homenv.yaml`, run `homenv validate` and read the warnings. The
+[Security guide](docs/guides/security.md) lists what is protected, what is not, the checks to
+make before running a project or putting a bundle on a server, and how to report a vulnerability.
 
 ## Using it with coding agents
 
@@ -409,7 +441,7 @@ homenv is built so an agent can run a project without guessing. Three pieces mak
 |---|---|
 | `AGENTS.md` | The project's commands, facts and rules. Read by most coding agents (Codex, Cursor, Copilot and others) |
 | `CLAUDE.md` | One line that imports `AGENTS.md`, for Claude Code |
-| `.claude/settings.json` | Pre-approves the non-destructive `homenv` commands in Claude Code, so it can start, inspect and test without asking each time. `destroy` is left out on purpose |
+| `.claude/settings.json` | Pre-approves the non-destructive `homenv` commands in Claude Code, so it can start, inspect and test without asking each time. `destroy` and `seed` are left out on purpose, and `trust` always asks |
 
 **2. The skill.** [skills/homenv](skills/homenv) is a portable Agent Skill: a `SKILL.md` plus
 reference files on scaffolding, layouts, compose editing, add-ons, routing, branching,
@@ -433,7 +465,8 @@ the machine, the project's environments and the addresses; `homenv validate` rep
 A typical exchange: you ask the agent to add a Redis cache. It runs `homenv add redis`, then
 `homenv validate`, runs `homenv up dev`, and reads `homenv status --json` to confirm the
 service is running. It asks you before `homenv destroy`, `homenv snapshot restore`, opening a public link, or
-anything else that deletes data or reaches outside your machine.
+anything else that deletes data or reaches outside your machine. It never approves `seed:` or
+`check:` commands itself: `homenv trust --yes` is yours to run.
 
 ## Without homenv
 

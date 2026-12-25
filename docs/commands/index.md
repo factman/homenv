@@ -22,7 +22,7 @@ Commands marked with * ask questions when run on a terminal. Every answer also h
 | [`homenv list`](list.md) | Show every homenv environment on the machine, with memory use. |
 | [`homenv prune`](prune.md) * | Clear homenv's own leftovers: orphaned environments, old image layers, stale certificates. |
 | [`homenv proxy`](proxy.md) | Control the shared proxy that serves domain names. |
-| [`homenv update`](update.md) | Update homenv itself, or pin it to a version. |
+| [`homenv update`](update.md) | Move homenv to the latest release, a chosen version, or the development line. |
 | [`homenv completion`](completion.md) | Print the tab-completion script for your shell. |
 | [`homenv skill`](skill.md) | Install the homenv agent skill for coding agents. |
 | [`homenv doctor`](doctor.md) | Check that homenv and its requirements are working. |
@@ -54,6 +54,7 @@ Commands marked with * ask questions when run on a terminal. Every answer also h
 | [`homenv validate`](validate.md) | Check the compose files and homenv.yaml against the rules. |
 | [`homenv check`](check.md) | Run the project's checks: tests, lint, a production build. |
 | [`homenv seed`](seed.md) | Fill an environment with starting data again. Runs by itself on a first start. |
+| [`homenv trust`](trust.md) | Show and approve the `seed` and `check` commands, which run on your machine. |
 | [`homenv destroy`](destroy.md) * | Remove everything homenv created for a project. |
 
 Inside a project, `ENV` defaults to `dev`.

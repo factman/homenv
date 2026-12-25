@@ -70,7 +70,7 @@ homenv remove mailpit
 
 `--to` names the service(s) that receive the connection variable and wait for the new service;
 without it the main service is used. Each add-on works with built-in local credentials
-(`app` / `localdev`); override them in `.env.local` (for example `POSTGRES_PASSWORD=...`), and sizes such as
+(`app` / `localdev`, for local use only; a packaged bundle has no default passwords); override them in `.env.local` (for example `POSTGRES_PASSWORD=...`), and sizes such as
 `POSTGRES_MEM` under `config:` in `homenv.yaml`. Data is in `.homenv/data/<env>/<name>/`. After adding, run
 `homenv validate`, then `homenv up dev`. Every add-on's variables, credentials and settings are in `addons.md`.
 
@@ -112,6 +112,32 @@ All of these exist as add-ons (`homenv add NAME`); the table is for writing a va
 
 Give databases a `healthcheck` and make dependants wait with
 `depends_on: { postgres: { condition: service_healthy } }`.
+
+## What homenv adds to every service, and what never to add
+
+The generated override gives every service `security_opt: no-new-privileges:true`, so a process
+in the container cannot gain more rights than it started with (setuid programs such as `sudo`
+and `su` do not work). `no_new_privileges: false` in `homenv.yaml` turns it off for the whole
+project, for an image that needs setuid programs. That weakens a safeguard: never set it without
+asking the user, and prefer a fix that needs no `sudo`. Containers still run as the image's user
+(often root) with a writable filesystem; a non-root user is set in the Dockerfile (`USER`).
+
+Do not write any of these in a compose file unless the user asked for exactly that. `homenv
+validate` warns about each, and on a project someone else wrote, tell the user when you see one:
+
+| Setting | Why not |
+|---|---|
+| `privileged: true` | Full control of the machine |
+| `network_mode: host` | No isolation; ports open to the network |
+| `pid: host` | Sees every process of the machine |
+| `cap_add` | Extra rights a container does not need by default |
+| A port bound to `0.0.0.0` | Other machines can reach it. Use `routes` |
+| A mount of `/var/run/docker.sock` | Whoever controls that container controls the machine |
+| A mount of the mkcert folder or `rootCA-key.pem` | An error. Mount only `rootCA.pem` |
+| A mount outside the project folder | The project is no longer self-contained |
+
+Keep the lines `.env`, `.env.*` and `!.env.example` in `.dockerignore`. They keep the variable
+files, secrets included, out of every image. `homenv package` refuses to build without them.
 
 ## Dev versus prod
 
@@ -172,6 +198,7 @@ seed:
 | Which environment | Inside a seed command, `homenv exec` and `homenv run` address the environment being seeded. Do not put an environment in the command. `HOMENV_ENV` holds its name for commands that want it |
 | Marker | `.homenv/data/<env>/.seeded`. Deleting the data (or `destroy --data`) makes the next start seed again |
 | Failure | Stops at the failing line with `seeding failed at: ...`; no marker is written, so the next `up` retries |
+| Approval | Seed commands run on the user's machine, as the user, so homenv runs them only after the user approved them (`homenv trust`). Any change to a `seed:` or `check:` line cancels the approval. Unapproved: `homenv up` starts the environment, skips seeding and warns; `homenv seed` refuses. Never run `homenv trust --yes` yourself |
 | Good content | Schema migrations, demo users, sample products, a search index, a storage bucket. Anything a command can fill: SQL databases, MongoDB, Redis, Meilisearch, object storage |
 | Never | Secrets (the file is committed), or real customer data |
 

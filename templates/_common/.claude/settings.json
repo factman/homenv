@@ -21,13 +21,13 @@
       "Bash(homenv snapshot save:*)",
       "Bash(homenv snapshot list:*)",
       "Bash(homenv publish list:*)",
-      "Bash(homenv publish stop:*)",
-      "Bash(homenv seed:*)"
+      "Bash(homenv publish stop:*)"
     ],
     "ask": [
       "Bash(homenv env remove:*)",
       "Bash(homenv snapshot restore:*)",
-      "Bash(homenv promote:*)"
+      "Bash(homenv promote:*)",
+      "Bash(homenv trust:*)"
     ]
   }
 }

@@ -52,13 +52,41 @@ Never write `ports:` in a compose file; read the address from [`homenv url`](../
 `*.localhost` resolves to your own machine with no setup. A request reaches the shared proxy on
 port 80 (or 443) and is forwarded to the right container by its hostname.
 
+## Networks
+
+Every environment has its own network, `<project>-<env>_default`. Projects do not share one.
+
+| Who | Is on |
+|---|---|
+| The services of `myapp-dev` | `myapp-dev_default` only |
+| The services of `shop-dev` | `shop-dev_default` only |
+| The proxy | Its own network, plus the network of every running environment that has routes and uses domain names |
+
+The proxy joins an environment's network when that environment starts
+(`docker network connect`), and leaves it when the environment is stopped, removed or
+destroyed. So the proxy reaches every routed service, and the containers of one project cannot
+reach the containers of another.
+
+Two limits to know:
+
+- A container can reach the proxy on its own network, and through the proxy any routed service
+  by its name, exactly as a browser on your machine can. Isolation covers what is not routed:
+  databases, caches, workers.
+- A recreated proxy container starts with no connections. `homenv up` and `homenv proxy up`
+  connect it to every running routed environment again. If a name answers `404` after the
+  proxy was restarted by hand, run one of the two.
+
+The proxy does not hold the Docker socket. A small filter container holds it and answers the
+proxy's read-only questions. See [`homenv proxy`](../commands/proxy.md) and
+[Security](security.md).
+
 ## Calls between services
 
 | Caller | Address to use |
 |---|---|
 | Your browser, or a tool on your machine | `HOMENV_URL_<SERVICE>` or the localhost port |
 | Another service in the same project | `http://<service>:<port>`, for example `http://api:4000` |
-| A service in another project | That project's domain name. See [Project layouts](layouts.md) |
+| A service in another project | That project's domain name, through your machine. There is no direct network path. See [Project layouts](layouts.md) |
 
 For CORS, allow every address a front end answers on with `HOMENV_ORIGINS_<SERVICE>`.
 

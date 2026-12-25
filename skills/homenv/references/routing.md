@@ -45,12 +45,31 @@ https://myapp-dev.localhost                 when HTTPS is on (domain names only)
 ## Domain names
 
 1. On `homenv up`, homenv writes a generated compose override (`.homenv/run/<name>.yaml`) with
-   proxy labels for each routed service and attaches it to the shared `homenv-proxy` network.
-   Unrouted services (databases, workers) stay on the project's private network only.
+   proxy labels for each routed service. Every service, routed or not, stays on the
+   environment's own network, `<project>-<env>_default`. Projects share no network.
 2. It starts the proxy if needed: one Traefik container, bound to `127.0.0.1`, that watches
-   Docker and picks the labels up within a second or two.
+   Docker and picks the labels up within a second or two. Then it connects the proxy container
+   to the environment's network (`docker network connect`), so the proxy reaches the routed
+   services. `homenv stop`, `down`, `destroy` and `prune` disconnect it again.
 3. A request to `api.myapp-dev.localhost` resolves to `127.0.0.1`, reaches the proxy on port 80
    (or 443) and is forwarded by hostname.
+
+Network facts to rely on:
+
+- Containers of different projects cannot reach each other directly. Use the other project's
+  domain name through the host (`extra_hosts`, see `layouts.md`).
+- A container can reach the proxy on its own network, and through it any routed service by
+  name, as a browser on the machine can. Unrouted services (databases) are reachable only from
+  their own environment.
+- A recreated proxy container has no connections. `homenv up ENV` and `homenv proxy up` connect
+  it to every running routed environment again. A name that answers `404` right after the proxy
+  was restarted is fixed by either command.
+- The proxy has no Docker socket. Its Compose project `homenv-proxy` has two containers:
+  `socket` (`tecnativa/docker-socket-proxy:v0.4.2`), the only one with the socket, read-only,
+  on an internal network `homenv-socket`; and `traefik` (`traefik:v3.8.3`), which asks it at
+  `tcp://socket:2375` and runs with `no-new-privileges` and all capabilities dropped except
+  binding ports. Never mount the Docker socket into a project service, and never attach a
+  service to the proxy's networks.
 
 The `main` service answers on both `myapp-dev.localhost` and `<service>.myapp-dev.localhost`.
 With a single route, that service is `main` automatically.
@@ -83,7 +102,11 @@ verified, kept in `~/.config/homenv/bin`); nobody installs it separately:
   `*.myapp-dev.localhost`), stored in `~/.config/homenv/certs`.
 - Routed services are then served on `https://`, and `http://` names redirect to it.
 
-A container that must call an `https://` homenv address needs the authority:
+A container that must call an `https://` homenv address needs the authority. Mount the one file
+`rootCA.pem`, never the folder and never `rootCA-key.pem`: that key lets its holder make
+certificates the user's machine trusts. With HTTPS on, `homenv validate` and `homenv up` refuse a
+mount of the folder or the key (`holds the private key of your local certificate authority`).
+The user removes the authority with `mkcert -uninstall`; never do that yourself either.
 
 ```yaml
 services:

@@ -21,6 +21,16 @@ The first failure stops the run. The pre-push hook installed by `homenv new` run
 push is refused when the checks fail. It replaces the cloud pipeline as the answer to "is this
 ready".
 
+The commands run on your machine, as you. homenv runs them only after you approved them, and
+asks again when the `seed:` or `check:` lines change. Until then `homenv check` stops with
+`the check commands are not approved`, and so does a push, because the hook runs this command.
+On a terminal it shows the commands and asks instead. Approve them with
+[`homenv trust`](trust.md). A project made with `homenv new` starts approved.
+
+## Arguments and options
+
+None.
+
 ## Examples
 
 
@@ -33,11 +43,15 @@ homenv check
 
 1. It finds the project by looking for `homenv.yaml` in the current folder and above, and reads
    the `check` list from it.
-2. Each item runs as its own `bash -euo pipefail -c '<item>'`, from the project folder, with no
+2. It checks that the commands are approved: the hash of the project's `seed:` and `check:`
+   lines must match the one stored in `~/.config/homenv/trust/`. If not, it prints the commands.
+   On a terminal it asks, and a yes stores the approval. Otherwise it stops with
+   `the check commands are not approved` and the hint `homenv trust --yes`.
+3. Each item runs as its own `bash -euo pipefail -c '<item>'`, from the project folder, with no
    terminal input.
-3. The homenv install's `bin` folder is put first on `PATH` for these commands, so a line such
+4. The homenv install's `bin` folder is put first on `PATH` for these commands, so a line such
    as `homenv run app npm test` calls the same homenv.
-4. Each step is printed as `check N: <command>` before it runs. The first one that exits with an
+5. Each step is printed as `check N: <command>` before it runs. The first one that exits with an
    error stops the run with `check failed at: <command>`.
 
 An empty or missing `check` list is an error. The pre-push hook is the file
@@ -55,6 +69,7 @@ check:
 
 - [homenv.yaml](../configuration/homenv-yaml.md)
 - [`homenv seed`](seed.md), the same kind of list for starting data
+- [`homenv trust`](trust.md), which approves both lists
 - [Branches and environments](../guides/branching.md)
 
 ---

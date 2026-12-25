@@ -14,7 +14,7 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -o /out/app .
 
-FROM alpine:3 AS prod
+FROM alpine:3.25 AS prod
 COPY --from=build /out/app /usr/local/bin/app
 USER nobody
 ENTRYPOINT ["app"]

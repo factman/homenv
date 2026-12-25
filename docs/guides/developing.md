@@ -65,9 +65,15 @@ default so it works as added. `test/run.sh addons compose` checks it.
 1. Set `HOMENV_VERSION` in `bin/homenv` and `version` in `.claude-plugin/plugin.json`.
 2. Add a section to `CHANGELOG.md`.
 3. Run `test/run.sh --docker`.
-4. Commit, then tag: `git tag v0.6.0`.
+4. Commit, then tag: `git tag v0.7.0`. Push the tag.
 
-[`homenv update`](../commands/update.md) on other machines picks up whatever is on `main`.
+[`homenv update`](../commands/update.md) on other machines moves to the newest tag that starts
+with `v`, so a change reaches users only when it is tagged. `homenv update --main` follows
+`main` instead. Tags are not signed yet; `update` verifies a signed tag when it finds one.
+
+The images homenv starts are pinned in three places: `IMAGE_*` at the top of `bin/homenv`,
+`proxy/compose.yaml`, and each add-on's `service.yaml`. Raise them in a release, and list the
+change in `CHANGELOG.md`.
 
 ---
 

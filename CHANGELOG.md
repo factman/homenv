@@ -3,9 +3,64 @@
 All notable changes to homenv. Versions follow [semantic versioning](https://semver.org);
 while homenv is below 1.0, a minor version may change behaviour.
 
-## Unreleased
+## 0.7.0 - 2026-12-25
+
+### Security
+A security audit of homenv led to these fixes.
+- **Tab completion** no longer hands odd names to the shell. A file such as `compose.$(cmd).yaml`
+  in a folder ran `cmd` when you pressed Tab. Names that are not plain are now dropped.
+- **Host commands need approval.** The `seed:` and `check:` lines of `homenv.yaml` run on your
+  machine. homenv now runs them only after you approved them with `homenv trust`, and asks again
+  whenever they change. Approvals are stored outside the project.
+- **`.env` files never go into an image.** The templates' `.dockerignore` leaves them out,
+  `homenv init` adds the lines, `homenv package` refuses to build without them, and
+  `homenv validate` warns. The copy step for mounted-source environments always leaves out
+  `.env*`, `.homenv` and `.git`.
+- **Nothing outside the project is deleted.** homenv stops when `.homenv` or one of its folders is
+  a symbolic link. Snapshot names are checked on `restore` and `delete` too. A project path that
+  holds a quote, a backtick, a dollar sign or a backslash is refused.
+- **Settings are validated before use.** `domain` must be a plain domain name, `main` a service
+  name, and `memory` and `default_memory` sizes. A crafted `domain` could rewrite the proxy's
+  routing rule.
+- **Projects are isolated from each other on the proxy.** Routed services no longer join a shared
+  network. The proxy joins each environment's own network instead.
+- **The bundle from `homenv package` is safe by default.** Passwords and keys have no default
+  and must be set, pages of added services are bound to `127.0.0.1`, every service has
+  `no-new-privileges`, and `.env` is written with mode 600.
+- **Agents cannot get edited commands run.** The project's `.claude/settings.json` no longer
+  pre-approves `homenv seed`, and asks before `homenv trust`.
+- **`homenv publish`** says plainly that a link has no password and that requests arrive as
+  `localhost`. Background links expire. The ngrok token is passed in a private file, not as a
+  container variable. Tunnel containers drop all capabilities. `--domain` is validated.
+- **The proxy no longer holds the Docker socket.** A separate filter container
+  (`tecnativa/docker-socket-proxy`) holds it and answers read-only questions on a network no
+  project joins. Traefik runs with `no-new-privileges` and only the capability to bind ports.
+- **Images are pinned to exact versions**: traefik v3.8.3, docker-socket-proxy v0.4.2,
+  cloudflared 2026.12.2, ngrok 3.39.17-alpine, the helper alpine 3.25.1, and the add-ons adminer
+  6.3.2, mailpit v1.35.1, meilisearch v1.60.2 and versitygw v1.12.0. The other add-ons follow a
+  major line, such as `postgres:17-alpine`.
+- **`homenv validate` warns about settings that give a container power over the machine**:
+  `privileged`, host network, `pid: host`, `cap_add`, a port on `0.0.0.0`, a mounted Docker
+  socket. Mounting the local certificate authority's folder or its key is an error.
+- **`no-new-privileges` on every service** by default.
+- **Updates follow releases**, not the tip of `main`. A signed release tag is verified when
+  present. Releases are not signed yet.
+- **Output is sanitised.** `--json` strings and tables have control characters removed.
+  `homenv prune` treats an environment as orphaned only when its recorded folder is an absolute
+  path that no longer holds a `homenv.yaml`.
+
+See the new Security guide, `docs/guides/security.md`, for what homenv protects and what it does
+not.
 
 ### Added
+- **`homenv trust [--yes] | --revoke`** shows, approves and withdraws approval of a project's
+  `seed:` and `check:` commands.
+- **`homenv publish --expire TIME`** (`30m`, `8h`, `2d`, seconds, `0` for never). A link opened
+  with `--detach` closes after 8 hours by default. `homenv publish list` has a `CLOSES IN`
+  column.
+- **`homenv update --main`** follows the development line.
+- **`no_new_privileges`** in `homenv.yaml` (default `true`). Set `false` only for an image that
+  needs setuid programs such as `sudo`.
 - **`henv`**, a short name for `homenv`, is installed next to it: same commands, same arguments,
   same Tab completion. Documentation and AI agents keep using the full name.
 - **Tab completion is set up for you.** The installer adds it to the shell profile next to the
@@ -43,6 +98,19 @@ while homenv is below 1.0, a minor version may change behaviour.
   the `.env` that Docker Compose reads.
 
 ### Changed
+- **`homenv update` moves to the newest release tag.** It used to follow the tip of `main`; use
+  `homenv update --main` for that. `--check` reports `Release vX is available`. A copy that is
+  ahead of the latest release is left alone. `install.sh` installs the latest release when it
+  does the download; `HOMENV_REF` picks a branch or tag.
+- **`homenv up` skips seeding when the seed commands are not approved.** The environment still
+  starts, with a warning. On a terminal it asks. `homenv seed` and `homenv check`, and so the
+  pre-push hook, refuse until `homenv trust`. A project made with `homenv new` starts approved.
+- **A bundle requires its passwords.** Every `${NAME:-default}` whose name looks like a secret
+  becomes `${NAME:?set NAME in .env}`. `.env` lists them under `REQUIRED` with empty values, and
+  `docker compose up` refuses to start until each is set. Locally the `localdev` defaults remain.
+- **Projects no longer share the proxy network.** The proxy joins each environment's network when
+  it starts and leaves it when it is stopped, removed or destroyed. After the proxy is recreated,
+  `homenv up` or `homenv proxy up` joins the networks again.
 - **`homenv deploy` is now `homenv package`.** It builds images and a bundle and never deployed
   anything. The flags are the same. The bundle moved from `.homenv/deploy/<env>/` to
   `.homenv/package/<env>/`, and the build-time Compose project is `<project>-package-<env>`.
@@ -74,7 +142,7 @@ while homenv is below 1.0, a minor version may change behaviour.
   missing on minimal Linux systems).
 
 ### Removed
-homenv has not been released yet, so nothing from earlier development versions is carried along.
+No compatibility code is kept for earlier development versions.
 - The `waf` add-on. 13 add-ons remain.
 - `homenv new --db`. Add a database with `--with postgres` (or `mysql`, `mariadb`, `mongo`), like
   any other add-on. The interactive prompt still offers a database choice.

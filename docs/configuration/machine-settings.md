@@ -40,6 +40,8 @@ PROJECT_MEMORY=4g
 | `~/.config/homenv/certs/` | One HTTPS certificate per environment |
 | `~/.config/homenv/dynamic/` | Proxy configuration for those certificates |
 | `~/.config/homenv/bin/` | The downloaded certificate tool |
+| `~/.config/homenv/trust/` | Your approvals of projects' `seed:` and `check:` commands, one small file per project folder. See [`homenv trust`](../commands/trust.md) |
+| `~/.config/homenv/publish/` | The private ngrok token file of an open ngrok link (mode 600). Removed when the link closes |
 | `~/.config/homenv/templates/` | [Your own templates](../guides/custom-templates.md) |
 
 ## Environment variables homenv reads

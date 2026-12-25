@@ -23,6 +23,13 @@ defaults (`blank`, no database, `./NAME`). `--yes` forces the defaults.
    `homenv add`: a file in `compose.d/`, connected to the template's main service.
 4. Runs `git init` with a first commit on `main`, switches to `dev`, and installs a pre-push
    hook that runs `homenv check`. Inside an existing git repo it creates files only.
+5. Stores the user's approval for the project's `seed:` and `check:` commands, because they come
+   from homenv's own template. Editing those lines later cancels it (see `homenv trust` in
+   `commands.md`).
+
+`homenv init` approves its own starter `check:` line (`homenv build prod --working-tree`), as
+`homenv new` does. Lines added or changed afterwards need the user's `homenv trust`.
+`init` also adds `.homenv`, `.env`, `.env.*` and `!.env.example` to `.dockerignore`.
 
 Names: lowercase letters, digits and dashes, starting with a letter. The name becomes part of
 container names and hostnames, so keep it short.
@@ -105,7 +112,8 @@ files (only if absent), `.env.example`, `AGENTS.md`, `CLAUDE.md`, and ignore ent
 4. `homenv validate`, then `homenv up dev`.
 5. If the project needs starting data (migrations, demo rows), add a `seed:` list to
    `homenv.yaml`, for example `- homenv exec app npm run db:migrate`. It runs once per
-   environment on its first successful start.
+   environment on its first successful start, once the user approved it: adding or changing a
+   `seed:` or `check:` line needs a new `homenv trust` from the user. Tell them.
 6. Commit to `main` before the first `homenv up prod`.
 
 ## Files in a project

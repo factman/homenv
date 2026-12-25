@@ -40,10 +40,10 @@ What it produces:
 
 | File | Read by | Content |
 |---|---|---|
-| `compose.yaml` | Docker Compose | The services with `image:` instead of `build:`, `ports:` for routed services, `restart: unless-stopped`, data under `./data`. `${NAME}` references are kept |
-| `.env` | Docker Compose only, to fill `${NAME}` in `compose.yaml`. Nothing in it is passed into a container | The `config:` settings from `homenv.yaml`; `HOMENV_DATA=./data`, `HOMENV_ENV`, `HOMENV_PROJECT`, `HOMENV_NAME`, `HOMENV_DOMAIN`, `HOMENV_HOST`, `HOMENV_ROOT`; per routed service `HOMENV_PORT_<SVC>`, `HOMENV_URL_<SVC>`, `HOMENV_ORIGINS_<SVC>`; then a commented list of the other names `compose.yaml` uses (for example `# POSTGRES_PASSWORD=`), each of which has a working default |
+| `compose.yaml` | Docker Compose | The services with `image:` instead of `build:`, `ports:` for routed services (the project's own on every interface, add-on pages on `127.0.0.1` only), `restart: unless-stopped`, `no-new-privileges` on every service, data under `./data`. `${NAME}` references are kept, except that a password or key with a default becomes `${NAME:?set NAME in .env}` |
+| `.env` | Docker Compose only, to fill `${NAME}` in `compose.yaml`. Nothing in it is passed into a container | The `config:` settings from `homenv.yaml`; `HOMENV_DATA=./data`, `HOMENV_ENV`, `HOMENV_PROJECT`, `HOMENV_NAME`, `HOMENV_DOMAIN`, `HOMENV_HOST`, `HOMENV_ROOT`; per routed service `HOMENV_PORT_<SVC>`, `HOMENV_URL_<SVC>`, `HOMENV_ORIGINS_<SVC>`; then, under a `REQUIRED` heading, the passwords and keys with empty values (for example `POSTGRES_PASSWORD=`); then a commented list of the other names `compose.yaml` uses, each of which has a working default. Written with mode 600 |
 | `app.env` | The app. Passed with `env_file` into the project's own services only, not into add-on services | The variable names found in the project's dotenv files, commented out, with no values |
-| `README.txt` | People | The images and the steps to run them |
+| `README.txt` | People | The images and the steps to run them, including the required values and the `127.0.0.1` pages |
 | `images.tar.gz` | `docker load` | Only with `--save`: every image the bundle needs |
 
 The project's own services also get `HOMENV_ENV`, `HOMENV_PROJECT` and `HOMENV_URL_<SVC>` under
@@ -56,14 +56,42 @@ Facts to rely on:
 - Values from `.env` files are never copied into an image or the bundle. `app.env` has names
   only; the user fills it in on the server. Do not fill it with values from the local `.env`
   files yourself.
-- The default passwords of add-on services are for local use. Tell the user to set real ones in
-  the bundle's `.env` on the server.
+- **Passwords have no default in the bundle.** Locally the add-ons use `localdev`. In the bundle,
+  every `${NAME:-default}` whose name looks like a secret (contains `PASSWORD`, `PASSWD`,
+  `SECRET`, `TOKEN` or `CREDENTIAL`, ends in `_KEY`, or is `KEY`) becomes
+  `${NAME:?set NAME in .env}`. The names are in `.env` under `REQUIRED` with empty values, and
+  `docker compose up` on the server refuses to start, with `set NAME in .env`, until each is
+  set. Tell the user to set each to a long random value (`openssl rand -base64 32`) and to run
+  `chmod 600 .env app.env`. Never fill them in with `localdev` or with local values.
+- **Add-on pages are local to the server.** Routed services that are add-ons (labelled
+  `homenv.inject_env: "false"`: Adminer, Mailpit, RabbitMQ management, Meilisearch) are bound
+  to `127.0.0.1` on the server. The user reaches them with an SSH tunnel
+  (`ssh -L 8080:127.0.0.1:8080 user@server`). The project's own routed services are published
+  on every interface. Do not change these bindings.
+- **Every bundle service has `no-new-privileges`**, whatever `no_new_privileges` says in
+  `homenv.yaml`.
+- **`.env` files must be kept out of the build.** If the build folder holds a `.env` or `.env.*`
+  file (other than `.env.example`) and `.dockerignore` has no line excluding them, the command
+  stops with `error: this build would copy your .env files, secrets included, into the image.`
+  and prints the fix. The fix: add these three lines to `.dockerignore`, then run it again.
+
+  ```text
+  .env
+  .env.*
+  !.env.example
+  ```
+
+  Never remove those lines to get a variable into an image. Variables are given at run time
+  (`app.env`); front-end build variables go in as build arguments.
+- What is left to the user on the server: TLS in front (a reverse proxy), the firewall, backups
+  of `./data`, and updating images.
 - `--save` includes pulled images such as `postgres`, so a server with no registry access can
   run the bundle after `gunzip -c images.tar.gz | docker load`. Exception: with `--platform`, if
   this Docker cannot save the pulled images for that platform, only the built images are saved
   and a `warning:` says the server pulls the rest itself. Relay that warning.
 - An environment that mounts the source (dev) gets the source copied into the image, so the
-  image is self-contained. It still starts the dev command. This works for one platform only.
+  image is self-contained. That copy always leaves out `.env*` files, `.homenv` and `.git`, on
+  top of the project's `.dockerignore`. It still starts the dev command. This works for one platform only.
 - On Apple silicon the image is `arm64`. For ordinary servers pass `--platform linux/amd64`.
 - It fails with a clear message if no service has a `build:`.
 - The build uses the Compose project name `<project>-package-<env>`, so a running environment is
@@ -90,7 +118,8 @@ services) and `app.env` (the app's variables), `docker compose up -d`.
 ## homenv publish
 
 ```text
-homenv publish [ENV] [SERVICE] [--detach] [--via cloudflare|ngrok] [--domain NAME] [--keep-host]
+homenv publish [ENV] [SERVICE] [--detach] [--expire TIME] [--via cloudflare|ngrok]
+               [--domain NAME] [--keep-host]
 homenv publish list
 homenv publish stop [ENV] [SERVICE] [--all]
 ```
@@ -101,8 +130,9 @@ Open a link only when the user asks for a public link. The environment must be r
 | Form | Behaviour | Safe without asking |
 |---|---|---|
 | `homenv publish [ENV] [SERVICE]` | Prints the link, then blocks until interrupted. An agent should not use this form | no |
-| `homenv publish [ENV] [SERVICE] --detach` (`-d`) | Starts the tunnel, prints the link on stdout, returns. The tunnel keeps running in the background | no |
-| `homenv publish list` | Table of everything published on this machine: `ENVIRONMENT`, `SERVICE`, `VIA`, `SINCE`, `PUBLIC LINK`. Prints `Nothing is published.` when empty | yes |
+| `homenv publish [ENV] [SERVICE] --detach` (`-d`) | Starts the tunnel, prints the link on stdout, returns. The tunnel keeps running in the background and closes by itself after 8 hours | no |
+| `... --expire TIME` | Sets the time limit: `30m`, `8h`, `2d`, or plain seconds. `0` means never. Default: `8h` with `--detach`, none in the foreground. Never pass `--expire 0`; pass a shorter time when the task is short | no |
+| `homenv publish list` | Table of everything published on this machine: `ENVIRONMENT`, `SERVICE`, `VIA`, `SINCE`, `CLOSES IN` (minutes left, or `never`), `PUBLIC LINK`. Prints `Nothing is published.` when empty. Expired links are closed before it prints | yes |
 | `homenv publish stop` | Closes every link of the current project | yes |
 | `homenv publish stop ENV [SERVICE]` | Closes the links of that environment, or of that one service | yes |
 | `homenv publish stop --all` (or `--global`) | Closes every link on the machine, from any folder. Other projects are affected: say so | yes, when the user wants everything closed |
@@ -110,13 +140,22 @@ Open a link only when the user asks for a public link. The environment must be r
 How an agent publishes, once asked:
 
 ```bash
-homenv publish dev api --detach     # the link is the only line on stdout
+homenv publish dev api --detach --expire 2h   # the link is the only line on stdout
 homenv publish list                 # confirm; read the link again later
 homenv publish stop dev api         # when the user is done
 ```
 
-Tell the user the link is public and stays open until closed. Do not leave a link open unasked:
-close it when the task that needed it is over, and check `homenv publish list` before finishing.
+Tell the user, every time:
+
+- The link is public and has no password. Anyone who has it reaches the service.
+- Requests arrive at the app as `localhost` (the Host header is rewritten unless `--keep-host`),
+  so a visitor sees what a browser on the machine sees, debug pages and dev tools included. Do
+  not publish a service that shows secrets or runs commands; say so if the service looks like
+  one (an admin tool, a database console, a debug endpoint).
+- When it closes: after 8 hours for `--detach`, or the `--expire` time.
+
+Do not leave a link open unasked: close it when the task that needed it is over, and check
+`homenv publish list` before finishing.
 
 Links are also closed automatically when their environment stops or goes away: `homenv stop`,
 `homenv down`, `homenv env remove`, `homenv destroy` and `homenv prune` print
@@ -134,9 +173,16 @@ files. If it is missing, the command says so: relay that to the user. Never ask 
 token into the chat; they set it themselves. `publish_via: ngrok` in `homenv.yaml` makes ngrok
 the project's default; `HOMENV_PUBLISH_VIA` does it for the machine.
 
-The ngrok flags homenv uses (`--url`, `--log stdout`, `--log-format logfmt`, `--host-header`)
-were checked against the current ngrok image. A run with a real ngrok account is still untested,
-so if ngrok fails in an unexpected way, show the user the message and fall back to cloudflare.
+homenv hands the token to the tunnel container in a private file
+(`~/.config/homenv/publish/<container name>.yml`, mode 600, mounted read-only, removed when the
+link closes), not as a container variable. Never read or print that file.
+
+The tunnel images are pinned: `cloudflare/cloudflared:2026.12.2` and
+`ngrok/ngrok:3.39.17-alpine`. The ngrok flags homenv uses (`--config`, `--url`, `--log stdout`,
+`--log-format logfmt`, `--host-header`) were checked against that ngrok image. ngrok marks
+`--host-header` as deprecated; it still works in the pinned version. A run with a real ngrok
+account is still untested, so if ngrok fails in an unexpected way, show the user the message and
+fall back to cloudflare. `--domain` must be a plain host name.
 
 By default the app sees the host `localhost`, because dev servers reject unknown hosts.
 `--keep-host` passes the public host through, for apps that build links from it.
@@ -146,8 +192,11 @@ give the provider `<public address>/<webhook path>`. With a random address this 
 after each restart; a fixed ngrok domain avoids that.
 
 How it is built, for debugging: one container per link, named
-`homenv-publish-<project>-<env>-<service>`, on the environment's network, with a 128 MB limit and
+`homenv-publish-<project>-<env>-<service>`, on the environment's network, with a 128 MB limit,
+all capabilities dropped, `no-new-privileges`, and
 the labels `homenv.publish` (the Compose project name, `<project>-<env>`),
-`homenv.publish.project`, `homenv.publish.service` and `homenv.publish.via`. `publish list` and
+`homenv.publish.project`, `homenv.publish.service`, `homenv.publish.via` and, for a link with a
+time limit, `homenv.publish.expires` (a Unix time). Expiry is enforced by a background timer
+started with the link and again at the next `homenv publish ...` command. `publish list` and
 `publish stop` work from those labels. Publishing the same service again replaces its tunnel. If
 no link is issued within 40 seconds the tunnel is removed and the command fails.

@@ -22,6 +22,18 @@ validate`, then `homenv up`.
 sizes (`*_MEM`) under `config:` in `homenv.yaml`, and credentials in `.env.local`. Every add-on
 works with its defaults and no settings.
 
+The default credentials (`localdev`) are the same on every machine and are for local use only.
+They are acceptable locally because an add-on publishes no port. In the bundle from
+`homenv package` they have no default: each password and key is listed under `REQUIRED` in the
+bundle's `.env` and must be set on the server.
+
+Images: `adminer:6.3.2`, `axllent/mailpit:v1.35.1`, `getmeili/meilisearch:v1.60.2` and
+`versity/versitygw:v1.12.0` are pinned to an exact version. The others follow a major or minor
+line (`postgres:17-alpine`, `mysql:8.4`, `mariadb:11`, `mongo:8`, `redis:7-alpine`,
+`valkey/valkey:8-alpine`, `memcached:1.6-alpine`, `rabbitmq:4-management-alpine`,
+`nats:2-alpine`). They change only with a homenv release; a project may pin its own in
+`compose.d/NAME.yaml`.
+
 | Add-on | Image | Receives | Default credentials | Settings | Data in `.homenv/data/<env>/` |
 |---|---|---|---|---|---|
 | `postgres` | `postgres:17-alpine` | `DATABASE_URL=postgres://app:localdev@postgres:5432/app` | user `app`, password `localdev`, database `app` | `POSTGRES_USER` `POSTGRES_PASSWORD` `POSTGRES_DB` `POSTGRES_MEM` (384m) | `postgres/` |
@@ -31,12 +43,12 @@ works with its defaults and no settings.
 | `redis` | `redis:7-alpine` | `REDIS_URL=redis://redis:6379` | none | `REDIS_MEM` (128m) | `redis/` |
 | `valkey` | `valkey/valkey:8-alpine` | `REDIS_URL=redis://valkey:6379` | none | `VALKEY_MEM` (128m) | `valkey/` |
 | `memcached` | `memcached:1.6-alpine` | `MEMCACHED_URL=memcached:11211` | none | `MEMCACHED_MEM` (96m) | none (memory only) |
-| `storage` | `versity/versitygw` | `S3_ENDPOINT=http://storage:7070` `S3_ACCESS_KEY` `S3_SECRET_KEY` `S3_REGION=us-east-1` | key `localdev`, secret `localdev-secret` | `S3_ACCESS_KEY` `S3_SECRET_KEY` `STORAGE_MEM` (128m) | `storage/buckets/<bucket>/` holds the files as plain files |
-| `mailpit` | `axllent/mailpit` | `SMTP_HOST=mailpit` `SMTP_PORT=1025` `SMTP_URL=smtp://mailpit:1025` | none | `MAILPIT_MEM` (96m) | `mailpit/` |
+| `storage` | `versity/versitygw:v1.12.0` | `S3_ENDPOINT=http://storage:7070` `S3_ACCESS_KEY` `S3_SECRET_KEY` `S3_REGION=us-east-1` | key `localdev`, secret `localdev-secret` | `S3_ACCESS_KEY` `S3_SECRET_KEY` `STORAGE_MEM` (128m) | `storage/buckets/<bucket>/` holds the files as plain files |
+| `mailpit` | `axllent/mailpit:v1.35.1` | `SMTP_HOST=mailpit` `SMTP_PORT=1025` `SMTP_URL=smtp://mailpit:1025` | none | `MAILPIT_MEM` (96m) | `mailpit/` |
 | `rabbitmq` | `rabbitmq:4-management-alpine` | `AMQP_URL=amqp://app:localdev@rabbitmq:5672` | user `app`, password `localdev` | `RABBITMQ_USER` `RABBITMQ_PASSWORD` `RABBITMQ_MEM` (512m) | `rabbitmq/` |
 | `nats` | `nats:2-alpine` | `NATS_URL=nats://nats:4222` | none | `NATS_MEM` (128m) | `nats/` |
-| `meilisearch` | `getmeili/meilisearch` | `MEILI_URL=http://meilisearch:7700` `MEILI_MASTER_KEY` | a local master key | `MEILI_MASTER_KEY` `MEILI_MEM` (512m) | `meilisearch/` |
-| `adminer` | `adminer` | nothing | log in with the database's credentials | `ADMINER_SERVER` `ADMINER_MEM` (96m) | none |
+| `meilisearch` | `getmeili/meilisearch:v1.60.2` | `MEILI_URL=http://meilisearch:7700` `MEILI_MASTER_KEY` | a local master key | `MEILI_MASTER_KEY` `MEILI_MEM` (512m) | `meilisearch/` |
+| `adminer` | `adminer:6.3.2` | nothing | log in with the database's credentials | `ADMINER_SERVER` `ADMINER_MEM` (96m) | none |
 
 With `--as NAME`, the host in each address and the data folder use that name.
 
@@ -51,6 +63,9 @@ These add a route to `homenv.yaml`, so they get an address like any routed servi
 | `rabbitmq` | 15672 | Management console |
 | `meilisearch` | 7700 | Search preview and the HTTP API |
 | `adminer` | 8080 | Database browser. Server name is the database's service name, for example `postgres` |
+
+In a bundle from `homenv package` these pages are bound to `127.0.0.1` on the server, so they
+are not open to the internet; the user reaches them through an SSH tunnel.
 
 When a project had a single route and an add-on adds a second, homenv writes `main:` for the
 original service so the app keeps the bare name `myapp-dev.localhost`.

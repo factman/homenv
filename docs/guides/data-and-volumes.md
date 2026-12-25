@@ -64,6 +64,10 @@ homenv runs them once per environment, after its first successful start, and rec
 Seed commands are for schema migrations, demo users, sample content, a search index or a storage
 bucket. They hold no secrets, because `homenv.yaml` is committed.
 
+Seed commands run on your machine, so homenv runs them only after you approved them. In a
+project you cloned, the first `homenv up` starts the environment and skips seeding until you
+have run [`homenv trust`](../commands/trust.md).
+
 ## Snapshots
 
 A snapshot is a compressed copy of an environment's whole data folder: every database, uploaded
@@ -85,6 +89,7 @@ homenv snapshot restore dev before-migration
 | List and delete | `homenv snapshot list`, `homenv snapshot delete ENV NAME` |
 | `homenv destroy` | Keeps snapshots, with or without `--data` |
 | Named volumes | Not covered. A snapshot copies `.homenv/data/<env>` only |
+| Names | Letters, digits, dots, dashes and underscores. Checked on `save`, `restore` and `delete` |
 
 A snapshot restores into the same service versions only. See
 [`homenv snapshot`](../commands/snapshot.md).
@@ -99,6 +104,20 @@ environment's data into another.
 |---|---|
 | A snapshot | An undo point on this machine: everything, fast, same versions |
 | A database dump | Moving one database elsewhere: portable SQL, works across versions |
+
+## What is not protected
+
+- **Nothing here is encrypted.** The data folder, snapshots and database dumps hold your data
+  as plain files. Anyone who can read the project folder can read them. Treat a snapshot or a
+  dump like the database itself, and do not put real customer data on a machine you would not
+  trust with it.
+- **Nothing leaves the project folder.** homenv creates and deletes folders under `.homenv`.
+  If `.homenv` or one of its folders (`data`, `data/<env>`, `build`, `build/<env>`, `run`,
+  `package`, `snapshots`, `snapshots/<env>`, `backups`) is a symbolic link, every project
+  command stops with `... is a symbolic link` instead of following it. To keep data on
+  another disk, move the whole project folder there.
+
+See [Security](security.md).
 
 ---
 

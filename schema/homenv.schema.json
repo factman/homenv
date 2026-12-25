@@ -155,6 +155,11 @@
       "type": "boolean",
       "default": false
     },
+    "no_new_privileges": {
+      "description": "homenv starts every service so that a process inside cannot gain more rights than it started with (Docker's no-new-privileges). Set false only for an image that needs setuid programs such as sudo.",
+      "type": "boolean",
+      "default": true
+    },
     "inject_env": {
       "description": "Pass the variables from the .env files into every service's container, so apps need no dotenv loader. Set false to keep them usable only as ${VAR} in compose files.",
       "type": "boolean",

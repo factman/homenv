@@ -66,6 +66,10 @@ it in commands, scripts or `homenv.yaml`, because another program may answer to 
   `homenv stop --global` (other projects).
 - `homenv snapshot restore` (it replaces all data of an environment), `homenv env remove`, and
   `homenv promote` into `prod`.
+- `homenv trust --yes`. The `seed:` and `check:` lines in `homenv.yaml` run on the user's machine,
+  so only the user approves them: show the lines and ask. Never approve them yourself.
+- Anything that weakens a safeguard: `no_new_privileges: false`, removing the `.env` lines from
+  `.dockerignore`, `privileged`, host networking, or mounting the Docker socket.
 - Pushing to a remote.
 
 If the homenv skill is installed, it has the full reference (layouts, routing, branching, troubleshooting).

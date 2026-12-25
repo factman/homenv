@@ -1,5 +1,5 @@
   __NAME__:
-    image: versity/versitygw:latest
+    image: versity/versitygw:v1.12.0
     # Each bucket is a plain folder under .homenv/data/<env>/__NAME__/buckets.
     entrypoint: ["sh", "-c", "mkdir -p /data/buckets /data/meta && exec versitygw posix --sidecar /data/meta /data/buckets"]
     environment:

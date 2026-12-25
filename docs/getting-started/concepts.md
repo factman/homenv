@@ -41,10 +41,15 @@ Nothing is hidden elsewhere, so deleting the folder deletes the data. See
 Projects cannot see each other's containers or databases, and every service has a memory cap.
 One busy project cannot starve another. See [Memory](../guides/memory.md).
 
+Each environment has its own network, and no network is shared between projects. Commands that
+a project wants to run on your machine itself (`seed` and `check`) need your approval first.
+See [Security](../guides/security.md) for what is and is not protected.
+
 ## The shared proxy
 
 Domain names are served by one small Traefik container shared by all projects. It starts on
-demand and listens on your own machine only. Projects that use ports alone never start it.
+demand and listens on your own machine only. It joins the network of each running environment
+to reach its routed services, and it does not hold the Docker socket. Projects that use ports alone never start it.
 
 ## What homenv generates
 

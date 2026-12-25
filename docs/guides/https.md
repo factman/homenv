@@ -46,6 +46,35 @@ services:
 
 Calls between services of one project use plain HTTP by service name and need none of this.
 
+## The certificate authority and its key
+
+The trust step creates a certificate authority that belongs to your machine. Your system and
+browsers then accept any certificate it signs, for any site name. Two files make it up, in the
+folder `mkcert -CAROOT` prints:
+
+| File | What it is | Rule |
+|---|---|---|
+| `rootCA.pem` | The public certificate | Safe to mount into a container, as above |
+| `rootCA-key.pem` | The private key | Never mount it, copy it, commit it or send it to anyone |
+
+Whoever has the key can make certificates your machine trusts for any site, and so read or
+change your HTTPS traffic. That is why the example above mounts the one file `rootCA.pem`, not
+the folder. With HTTPS on, [`homenv validate`](../commands/validate.md) and `homenv up` refuse a
+compose file that mounts the folder or the key:
+
+```text
+error: service "app" mounts /path/to/mkcert, which holds the private key of your local certificate authority. Mount only rootCA.pem
+```
+
+To remove the authority from your system and browsers when you no longer want it:
+
+```bash
+mkcert -uninstall
+```
+
+If mkcert is not on your PATH, homenv's copy is `~/.config/homenv/bin/mkcert`. After that,
+delete the folder that `mkcert -CAROOT` prints to destroy the key. See [Security](security.md).
+
 ---
 
 [← Routing](routing.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Custom domains →](custom-domains.md)

@@ -36,14 +36,51 @@ Each run produces two things:
 
 | File | Who reads it | What is in it |
 |---|---|---|
-| `.env` | Docker Compose only, to fill the `${NAME}` places in `compose.yaml`. Nothing in it is passed into a container | The `config:` settings from `homenv.yaml`, `HOMENV_DATA=./data`, the other `HOMENV_*` values, the port and address of each routed service, and a commented list of other names `compose.yaml` refers to, such as `# POSTGRES_PASSWORD=` |
+| `.env` | Docker Compose only, to fill the `${NAME}` places in `compose.yaml`. Nothing in it is passed into a container | The `config:` settings from `homenv.yaml`, `HOMENV_DATA=./data`, the other `HOMENV_*` values, the port and address of each routed service, a `REQUIRED` list of passwords and keys with empty values, such as `POSTGRES_PASSWORD=`, and a commented list of the other names `compose.yaml` refers to. Written with mode 600 |
 | `app.env` | Your app. It is passed into the containers of your own services, and not into added services such as a database | The *names* of the variables found in your `.env` files, commented out and with no values |
 
-Every name in the commented list of `.env` has a working default. The default passwords are for
-local use only: set real ones on the server.
+Every name in the commented list of `.env` has a working default.
 
 **Values from your `.env` files are never copied**, so no secret from your machine ends up in
 the bundle or in an image. Fill in `app.env` on the server.
+
+### Safe by default
+
+A bundle goes to a machine that other people can reach, so it is stricter than your local
+environment:
+
+| In the bundle | Detail |
+|---|---|
+| Passwords and keys have no default | Locally, an added database starts with the password `localdev`. In the bundle every `${NAME:-default}` whose name looks like a secret becomes `${NAME:?set NAME in .env}`. The names are listed in `.env` under a `REQUIRED` heading with empty values, and `docker compose up` refuses to start until each one is set |
+| Only your own services are published | A routed service of yours gets a port on the server's network. The routed pages of added services (Adminer, the Mailpit inbox, the RabbitMQ console, the Meilisearch preview) are bound to `127.0.0.1` on the server. Reach them through an SSH tunnel |
+| `no-new-privileges` on every service | A process in a container cannot gain more rights than it started with. This is set in the bundle whatever `no_new_privileges` says in `homenv.yaml` |
+| `.env` is private | It is written with mode 600 |
+
+A name looks like a secret when it contains `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN` or
+`CREDENTIAL`, ends in `_KEY`, or is `KEY`. `README.txt` in the bundle repeats these points.
+
+### `.env` files never go into an image
+
+An image is copied to other machines, so a build must not pick up your variable files. The
+templates' `.dockerignore` has these three lines, and [`homenv init`](init.md) adds them:
+
+```text
+.env
+.env.*
+!.env.example
+```
+
+`homenv package` refuses to build when the build folder holds a `.env` or `.env.*` file (other
+than `.env.example`) and `.dockerignore` does not leave them out:
+
+```text
+error: this build would copy your .env files, secrets included, into the image. Add these three lines to /path/to/myapp/.dockerignore and run it again:
+.env
+.env.*
+!.env.example
+```
+
+Add the lines and run it again. [`homenv validate`](validate.md) warns about the same thing.
 
 ## Arguments and options
 
@@ -113,9 +150,21 @@ A project with more services (an app and a database, say) uses the bundle:
 1. Copy `.homenv/package/prod/` to the server.
 2. If you used `--save`, load the images: `gunzip -c images.tar.gz | docker load`. If you
    pushed, they are pulled on the first start.
-3. Edit `.env`: the public addresses, ports, sizes, and the passwords of added services.
+3. Edit `.env`: set every name under `REQUIRED` to a long random value, then the public
+   addresses, ports and sizes.
 4. Edit `app.env`: the variables your app reads.
-5. Run `docker compose up -d`.
+5. Keep both files private: `chmod 600 .env app.env`.
+6. Run `docker compose up -d`.
+
+If a required value is missing, Compose stops and names it, for example
+`set POSTGRES_PASSWORD in .env`.
+
+To open a page of an added service, such as Adminer on port 8080, tunnel to it from your own
+machine and open `http://localhost:8080`:
+
+```bash
+ssh -L 8080:127.0.0.1:8080 you@server
+```
 
 Data is written to `./data` beside the compose file.
 
@@ -125,6 +174,10 @@ Data is written to `./data` beside the compose file.
    to `.homenv/build/<env>/src` and builds from there, as [`homenv up`](up.md) does. Uncommitted
    work is left out unless you pass `--working-tree`.
 2. **Check.** The compose files are validated against the [rules](../configuration/rules.md).
+   Before building, homenv also looks for `.env` and `.env.*` files in the build folder. If
+   there is one besides `.env.example`, and `.dockerignore` has no line that excludes them
+   (`.env`, `.env*` or `.env.*`, optionally with `**/` in front), it stops with the error shown
+   above.
 3. **Build.** homenv writes a small override, `.homenv/run/<project>-package-<env>.package.yaml`,
    that names each built service's image (`<registry>/<project>[-<service>]:<tag>`), sets the
    platforms, and adds labels: `homenv.project`, `homenv.env` and the commit. It then runs
@@ -133,8 +186,10 @@ Data is written to `./data` beside the compose file.
 4. **Source that is mounted, not built in.** In `dev`, most templates mount your project folder
    into the container instead of copying it into the image. An image like that would be empty
    on a server. So for each built service that mounts the project folder, homenv adds one more
-   layer that copies the folder to the mount point (`COPY . /app`). Your `.dockerignore`
-   applies. The image then starts the same dev command with the code inside it. This works for
+   layer that copies the folder to the mount point (`COPY . /app`). This copy uses its own
+   ignore file: your `.dockerignore`, plus `.homenv`, `.git`, `.env`, `.env.*` and
+   `!.env.example`. So the variable files are left out here whatever your `.dockerignore` says.
+   The image then starts the same dev command with the code inside it. This works for
    one platform at a time.
 5. **Push.** With `--push`, each image is pushed with `docker push`. For several platforms the
    build and push happen in one step, because a multi-platform image cannot be kept locally.
@@ -145,18 +200,23 @@ Data is written to `./data` beside the compose file.
    |---|---|
    | `build:` is replaced by `image:` | The server pulls or loads the image; it has no source |
    | Mounts of the project folder are removed | The code is in the image |
-   | Routed services get `ports:` (`${HOMENV_PORT_APP:-3000}:3000`) | There is no homenv proxy on the server |
+   | Your routed services get `ports:` (`${HOMENV_PORT_APP:-3000}:3000`) | There is no homenv proxy on the server |
+   | Routed added services get `ports:` on `127.0.0.1` (`127.0.0.1:${HOMENV_PORT_ADMINER:-8080}:8080`) | A database console or mail inbox should not be open to the internet |
    | `restart: unless-stopped` on every service | Services come back after a reboot |
+   | `security_opt: no-new-privileges:true` on every service | A process cannot gain more rights than it started with |
+   | `${NAME:-default}` becomes `${NAME:?set NAME in .env}` for names that look like secrets | A password with a built-in default is a known password |
    | Data folders become `./data/...` | `HOMENV_DATA=./data` in the bundle's `.env` |
    | Your own services get `env_file: app.env`, and `HOMENV_ENV`, `HOMENV_PROJECT` and `HOMENV_URL_<SERVICE>` under `environment:` | The app receives its variables as it does locally |
 
-   Services labelled `homenv.inject_env: "false"` (every added service) do not get `app.env`.
-   `${NAME}` references are kept as they are, so the server's `.env` decides the values.
+   Services labelled `homenv.inject_env: "false"` (every added service) do not get `app.env`,
+   and they are the ones whose routed ports are bound to `127.0.0.1`. Other `${NAME}`
+   references are kept as they are, so the server's `.env` decides the values.
 7. **Settings.** homenv writes `.env`: the environment's `config:` settings, `HOMENV_DATA=./data`,
    `HOMENV_ENV`, `HOMENV_PROJECT`, `HOMENV_NAME`, `HOMENV_DOMAIN`, `HOMENV_HOST`, `HOMENV_ROOT`,
    and for each routed service `HOMENV_PORT_<SERVICE>`, `HOMENV_URL_<SERVICE>` and
-   `HOMENV_ORIGINS_<SERVICE>`. Every other `${NAME}` that `compose.yaml` uses is listed below
-   them, commented out. Then it writes `app.env` with the variable names from your `.env` files,
+   `HOMENV_ORIGINS_<SERVICE>`. Below them, under a `REQUIRED` heading, come the names that have
+   no default any more, each as `NAME=` with an empty value. Every other `${NAME}` that
+   `compose.yaml` uses is listed last, commented out. The file gets mode 600. Then it writes `app.env` with the variable names from your `.env` files,
    commented out and without values.
 8. **Images in a file.** With `--save`, homenv asks Compose which images the bundle uses, pulls
    the ones that are not on this machine (a database image, for example), and writes all of them
@@ -164,7 +224,8 @@ Data is written to `./data` beside the compose file.
    bundle after `docker load`. With `--platform`, some Docker setups cannot save a pulled image
    for another processor type. In that case only the images built here are saved, and a warning
    says the server will pull the rest itself.
-9. **README.** `README.txt` in the bundle lists the images and the steps to run them.
+9. **README.** `README.txt` in the bundle lists the images and the steps to run them,
+   including the required values, `chmod 600`, and the pages that listen on `127.0.0.1`.
 
 ## Notes
 
@@ -190,6 +251,7 @@ Data is written to `./data` beside the compose file.
 ## See also
 
 - [Deploying](../guides/deploying.md)
+- [Security](../guides/security.md)
 - [homenv build](build.md)
 - [homenv promote](promote.md)
 - [Branches and environments](../guides/branching.md)

@@ -257,12 +257,81 @@ t_install() {
   has "the installer adds the PATH line" "$REPO/bin" "$(cat "$WORK/inst-home2/.zshrc" 2>/dev/null)"
   has "the installer adds Tab completion" "homenv completion zsh" "$(cat "$WORK/inst-home2/.zshrc" 2>/dev/null)"
   # The update code under test is this checkout's; it works on the installed copy.
-  has "update --check sees the pin" "pinned" "$(HOMENV_DIR="$h" "$HOMENV" update --check 2>&1)"
+  local latest; latest="$(git -C "$REPO" tag --list 'v*' --sort=version:refname | tail -1)"
   check "update --to switches version" env HOMENV_DIR="$h" "$HOMENV" update --to v0.5.0
   is "the version changed" "homenv 0.5.0" "$("$h/bin/homenv" version 2>&1)"
+  has "update --check names the newer release" "Release $latest is available" "$(HOMENV_DIR="$h" "$HOMENV" update --check 2>&1)"
   refuses "update --to refuses an unknown version" env HOMENV_DIR="$h" "$HOMENV" update --to v9.9.9
-  has "update returns to the latest" "up to date" "$(HOMENV_DIR="$h" "$HOMENV" update 2>&1)"
-  is "it is back on the main line" "$(git -C "$REPO" rev-parse HEAD)" "$(git -C "$h" rev-parse HEAD)"
+  check "update moves to the latest release" env HOMENV_DIR="$h" "$HOMENV" update
+  is "it is on the release tag" "$latest" "$(git -C "$h" describe --tags --exact-match HEAD 2>&1)"
+  has "update again has nothing to do" "is the latest release" "$(HOMENV_DIR="$h" "$HOMENV" update 2>&1)"
+  check "update --main follows the development line" env HOMENV_DIR="$h" "$HOMENV" update --main
+  is "it is on the development line" "$(git -C "$REPO" rev-parse HEAD)" "$(git -C "$h" rev-parse HEAD)"
+  out="$(HOMENV_DIR="$h" "$HOMENV" update 2>&1)"
+  case "$out" in *"development checkout"*|*"is the latest release"*) pass "a development copy is not moved back to a release" ;; *) fail "a development copy is not moved back to a release" "$out" ;; esac
+  is "it stayed where it was" "$(git -C "$REPO" rev-parse HEAD)" "$(git -C "$h" rev-parse HEAD)"
+  # with no version asked for, the installer picks the latest release
+  out="$(HOME="$WORK/inst-home" HOMENV_HOME="$WORK/inst3" HOMENV_REPO="$REPO" HOMENV_NO_PROFILE=1 bash "$REPO/install.sh" 2>&1)"
+  is "install.sh defaults to the latest release" "$latest" "$(git -C "$WORK/inst3" describe --tags --exact-match HEAD 2>&1)"
+}
+
+t_security() {
+  group "security (the audit's exploits must stay closed)"
+  local d="$WORK/sec/p" out
+  mkdir -p "$WORK/sec"
+  "$HOMENV" new sec "$d" --template express --with postgres --yes >/dev/null 2>&1 || { fail "scaffold for security"; return; }
+  # 1. a file name that holds a command must not run on Tab
+  touch "$d/compose.\$(touch PWNED_TAB).yaml" "$d/compose.d/\$(touch PWNED_ADDED).yaml"
+  ( cd "$d" && bash -c 'eval "$(homenv completion bash)"; COMP_WORDS=(homenv up ""); COMP_CWORD=2; _homenv; COMP_WORDS=(homenv remove ""); COMP_CWORD=2; _homenv' >/dev/null 2>&1 )
+  check "Tab does not run a command hidden in a file name" sh -c "test ! -e '$d/PWNED_TAB' && test ! -e '$d/PWNED_ADDED'"
+  rm -f "$d"/compose.\$*.yaml "$d"/compose.d/\$*.yaml
+  lacks "the completion helper drops odd names" '$' "$(cd "$d" && touch 'compose.$(x).yaml' && "$HOMENV" __complete envs; rm -f 'compose.$(x).yaml')"
+  # 2. host commands need approval, and approval follows the exact lines
+  has "a new project's own commands start approved" "Approved" "$(cd "$d" && "$HOMENV" trust 2>&1)"
+  awk '/^check:/ { print "seed:"; print "  - touch SEED_RAN"; print "" } { print }' "$d/homenv.yaml" > "$d/h.tmp" && mv "$d/h.tmp" "$d/homenv.yaml"
+  refuses "changed commands are not run without approval" sh -c "cd '$d' && '$HOMENV' check"
+  check "nothing ran" test ! -e "$d/SEED_RAN"
+  has "the refusal shows the commands" "touch SEED_RAN" "$(cd "$d" && "$HOMENV" check 2>&1)"
+  check "homenv trust --yes approves" sh -c "cd '$d' && '$HOMENV' trust --yes"
+  has "approved now" "Approved" "$(cd "$d" && "$HOMENV" trust 2>&1)"
+  check "approval is stored outside the project" sh -c "! grep -rqs . '$d/.homenv/trust' && ls '$(dirname "$HOMENV_CONFIG")/trust' | grep -q ."
+  check "trust --revoke" sh -c "cd '$d' && '$HOMENV' trust --revoke && ! '$HOMENV' check >/dev/null 2>&1"
+  ( cd "$d" && "$HOMENV" trust --yes >/dev/null 2>&1 )
+  # 3. nothing outside the project is deleted
+  echo x > "$WORK/sec/victim.tar.gz"; mkdir -p "$d/.homenv/snapshots/dev"
+  refuses "snapshot delete rejects a path" sh -c "cd '$d' && '$HOMENV' snapshot delete dev ../../../../victim"
+  refuses "snapshot restore rejects a path" sh -c "cd '$d' && '$HOMENV' snapshot restore dev ../../../../victim --yes"
+  check "the outside file is still there" test -f "$WORK/sec/victim.tar.gz"
+  mkdir -p "$WORK/sec/elsewhere/build"; echo keep > "$WORK/sec/elsewhere/build/important.txt"
+  mv "$d/.homenv" "$d/.homenv.real"; ln -s "$WORK/sec/elsewhere" "$d/.homenv"
+  out="$(cd "$d" && "$HOMENV" env list 2>&1)"
+  has "a linked .homenv is refused" "symbolic link" "$out"
+  check "the linked folder is untouched" test -f "$WORK/sec/elsewhere/build/important.txt"
+  rm -f "$d/.homenv"; mv "$d/.homenv.real" "$d/.homenv"
+  mkdir -p "$d/.homenv/data"; ln -s "$WORK/sec/elsewhere" "$d/.homenv/data/dev"
+  refuses "a linked data folder is refused" sh -c "cd '$d' && '$HOMENV' env dev"
+  rm -f "$d/.homenv/data/dev"
+  # 4. settings cannot rewrite proxy rules
+  cp "$d/homenv.yaml" "$d/h.bak"; printf 'domain: x`) || PathPrefix(`/\n' >> "$d/homenv.yaml"
+  refuses "a domain that is not a domain is refused" sh -c "cd '$d' && '$HOMENV' env dev"
+  cp "$d/h.bak" "$d/homenv.yaml"; printf 'main: "app`) || PathPrefix(`/"\n' >> "$d/homenv.yaml"
+  refuses "a main that is not a service name is refused" sh -c "cd '$d' && '$HOMENV' env dev"
+  mv "$d/h.bak" "$d/homenv.yaml"
+  # 5. output carries no control characters
+  is "JSON strings are escaped" '"a\"b c d"' "$(fn json_str "$(printf 'a"b\nc\td')")"
+  is "tables drop escape codes" "ab" "$(printf 'a\033b\n' | fn table)"
+  # 6. the variable files stay out of images
+  has "new projects ignore .env files in builds" ".env.*" "$(cat "$d/.dockerignore")"
+  printf 'API_TOKEN=x\n' > "$d/.env.local"
+  refuses "a guarded folder is recognised" fn dotenv_in_context "$d"
+  grep -v '^\.env' "$d/.dockerignore" > "$d/di.tmp" && mv "$d/di.tmp" "$d/.dockerignore"
+  check "an unguarded folder is recognised" fn dotenv_in_context "$d"
+  # 7. images are pinned
+  lacks "no add-on uses a moving 'latest' image" ":latest" "$(cat "$REPO"/addons/services/*/service.yaml "$REPO"/proxy/*.yaml)"
+  lacks "the proxy does not mount the Docker socket" "docker.sock" "$(awk '/^  traefik:/ { on = 1 } on' "$REPO/proxy/compose.yaml")"
+  # 8. agents: no pre-approved command runs project commands on the host unasked
+  lacks "the agent allow-list leaves out seed" "homenv seed" "$(awk '/"allow"/,/\]/' "$d/.claude/settings.json")"
+  has "the agent must ask before trusting" "homenv trust" "$(awk '/"ask"/,/\]/' "$d/.claude/settings.json")"
 }
 
 t_completion() {
@@ -312,9 +381,15 @@ t_docker() {
   printf '%s\n' 'POSTGRES_PASSWORD=fromlocal' "API_TOKEN='s3\$cret'" > .env.local
   awk '/^check:/ { print "seed:"; print "  - homenv exec app sh -c \"echo seeded-$HOMENV_ENV > /tmp/seeded\""; print "" } { print }' homenv.yaml > h.tmp && mv h.tmp homenv.yaml
   check "validate passes" "$HOMENV" validate
-  out="$("$HOMENV" up dev --timeout 300 2>&1)" && pass "up dev" || { fail "up dev" "$(printf '%s' "$out" | tail -15)"; "$HOMENV" destroy --yes --data >/dev/null 2>&1; cd "$REPO"; return; }
+  out="$("$HOMENV" up dev --timeout 300 2>&1)"
   has "up waits until the app answers" "Ready." "$out"
-  has "the first start seeds the environment" "Seeded 'dev'" "$out"
+  has "an unapproved seed command is not run" "was not seeded" "$out"
+  check "approve the seed command" "$HOMENV" trust --yes
+  out="$("$HOMENV" seed dev 2>&1)" && pass "up dev" || { fail "up dev" "$(printf '%s' "$out" | tail -15)"; "$HOMENV" destroy --yes --data >/dev/null 2>&1; cd "$REPO"; return; }
+  has "seeding runs once approved" "Seeded 'dev'" "$out"
+  is "services cannot gain privileges" "[no-new-privileges:true]" "$(docker inspect -f '{{.HostConfig.SecurityOpt}}' live-dev-app-1 2>&1)"
+  is "the app is not on a shared network" "live-dev_default" "$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' live-dev-app-1 | sed 's/ $//')"
+  lacks "the proxy has no Docker socket" "docker.sock" "$(docker inspect -f '{{range .Mounts}}{{.Source}} {{end}}' homenv-proxy-traefik-1 2>&1)"
   is "the seed command ran in the container" "seeded-dev" "$("$HOMENV" exec app cat /tmp/seeded 2>&1)"
   is "the database does not get the app's variables" "unset" "$(docker exec live-dev-postgres-1 sh -c 'echo "${GREETING:-unset}"' 2>&1)"
   has "list --json" '"environment":"live-dev"' "$("$HOMENV" list --json 2>&1)"
@@ -332,6 +407,11 @@ t_docker() {
   printf 'FROM alpine:3\nENTRYPOINT ["sh","-c","echo https://homenv-test.trycloudflare.com; sleep 600"]\n' | docker build -q -t homenv-test-tunnel - >/dev/null 2>&1
   out="$(HOMENV_PUBLISH_IMAGE=homenv-test-tunnel "$HOMENV" publish dev --detach 2>&1)"
   has "publish --detach returns with the link" "https://homenv-test.trycloudflare.com" "$out"
+  has "a background link has a time limit" "closes by itself in 8h" "$out"
+  has "publish list shows when it closes" "min" "$("$HOMENV" publish list 2>&1)"
+  HOMENV_PUBLISH_IMAGE=homenv-test-tunnel "$HOMENV" publish dev --detach --expire 3s >/dev/null 2>&1; sleep 6
+  is "an expired link is closed" "0" "$(docker ps -q --filter label=homenv.publish=live-dev | wc -l | tr -d ' ')"
+  HOMENV_PUBLISH_IMAGE=homenv-test-tunnel "$HOMENV" publish dev --detach >/dev/null 2>&1
   has "publish list shows it" "https://homenv-test.trycloudflare.com" "$("$HOMENV" publish list 2>&1)"
   check "publish stop" "$HOMENV" publish stop
   HOMENV_PUBLISH_IMAGE=homenv-test-tunnel "$HOMENV" publish dev --detach >/dev/null 2>&1
@@ -391,15 +471,24 @@ t_docker() {
   lacks "the bundle copies no variable values" "fromlocal" "$(cat $b/.env $b/app.env)"
   has "app.env lists the app's variable names" "# API_TOKEN=" "$(cat $b/app.env)"
   lacks "settings are kept out of app.env" "APP_MEM" "$(cat $b/app.env)"
-  has ".env lists what the services need" "# POSTGRES_PASSWORD=" "$(cat $b/.env)"
   out="$(awk '/^  postgres:/ { on = 1 } /^  app:/ { on = 0 } on' $b/compose.yaml)"
   lacks "the bundle's database gets no app variables" "app.env" "$out"
   out="$(gunzip -c $b/images.tar.gz | tar -xO manifest.json 2>/dev/null)"
   has "--save includes the built image" "live:t1" "$out"
   has "--save includes the database image" "postgres:" "$out"
-  check "the bundle is a valid compose project" docker compose --project-directory $b -f $b/compose.yaml config -q
+  refuses "the bundle will not start with unset passwords" docker compose --project-directory $b -f $b/compose.yaml config -q
+  has "the bundle names the passwords to set" "POSTGRES_PASSWORD=" "$(sed -n '/REQUIRED/,$p' $b/.env)"
+  lacks "the bundle has no built-in password" "localdev" "$(cat $b/compose.yaml)"
+  check "the bundle is valid once the password is set" env POSTGRES_PASSWORD=long-random-value docker compose --project-directory $b -f $b/compose.yaml config -q
+  has "bundle services cannot gain privileges" "no-new-privileges:true" "$(cat $b/compose.yaml)"
+  lacks "the image holds no variable file" ".env.local" "$(docker run --rm live:t1 ls -a /app 2>&1)"
   check "package dev" "$HOMENV" package dev
   has "the dev image holds the code too" "package.json" "$(docker run --rm live:dev ls /app 2>&1)"
+  lacks "the dev image holds no variable file" ".env.local" "$(docker run --rm live:dev ls -a /app 2>&1)"
+  check "add adminer" "$HOMENV" add adminer
+  "$HOMENV" package dev >/dev/null 2>&1
+  has "pages of added services stay on the server itself" "127.0.0.1:" "$(awk '/^  adminer:/ { on = 1 } /^  app:/ { on = 0 } on' .homenv/package/dev/compose.yaml)"
+  check "remove adminer" "$HOMENV" remove adminer
   lacks "the dev bundle does not mount the project" "source: ." "$(cat .homenv/package/dev/compose.yaml)"
   check "stop" "$HOMENV" stop dev
   check "destroy" "$HOMENV" destroy --yes --data
@@ -423,7 +512,7 @@ t_compose() {
 }
 
 # --- run --------------------------------------------------------------------------------
-GROUPS_FAST="basics yaml templates addons env envs install completion"
+GROUPS_FAST="basics yaml templates addons env envs security install completion"
 GROUPS_DOCKER="compose docker"
 run="$ONLY"
 if [ -z "$run" ]; then run="$GROUPS_FAST"; [ "$DOCKER" -eq 0 ] || run="$run $GROUPS_DOCKER"; fi

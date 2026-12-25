@@ -12,7 +12,7 @@ FROM base AS build
 COPY . .
 RUN cargo build --release
 
-FROM alpine:3 AS prod
+FROM alpine:3.25 AS prod
 COPY --from=build /app/target/release/app /usr/local/bin/app
 USER nobody
 CMD ["app"]

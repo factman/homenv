@@ -5,3 +5,7 @@
 dist
 target
 tmp
+# variables for your app: never copied into an image
+.env
+.env.*
+!.env.example

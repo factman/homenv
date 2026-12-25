@@ -7,7 +7,7 @@ nav_order: 1
 # Install
 
 homenv is one shell script. Installing it means cloning the repository and putting its `bin`
-folder on your PATH.
+folder on your PATH. The installer installs the latest release.
 
 ## Requirements
 
@@ -28,6 +28,12 @@ git clone https://github.com/factman/homenv ~/.homenv
 ```bash
 ~/.homenv/install.sh
 ```
+
+Run this way, the installer uses the checkout you just cloned as it is, which is the
+development line. Run `homenv update` afterwards to move to the latest release. When the
+installer does the download itself (the one-line install, once the repository is public), it
+checks out the latest release tag, and falls back to the development line only when there is no
+release yet.
 
 The installer adds homenv's `bin` folder to your PATH, in `~/.zshrc` or `~/.bashrc`. Set
 `HOMENV_NO_PROFILE=1` to have it print the line instead of writing it.
@@ -71,16 +77,27 @@ mistaken for another program.
 homenv update
 ```
 
-Every project uses the new version at once, because the command is global.
-`homenv update --check` only tells you whether there is one.
+`homenv update` moves to the newest release. Every project uses the new version at once,
+because the command is global. `homenv update --check` only tells you whether there is one.
 
-To stay on one version, pin it: `homenv update --to v0.6.0`. A plain `homenv update` returns to
-the latest. To install a chosen version from the start, set `HOMENV_REF` when you run the
-installer:
+| Command | Moves homenv to |
+|---|---|
+| `homenv update` | The newest release |
+| `homenv update --to v0.6.0` | That release, and stays there |
+| `homenv update --main` | The development line: the newest code, not a release |
+
+A copy that is ahead of the newest release, such as a development checkout, is left alone.
+Releases are not signed yet; a signed release tag is verified when there is one.
+
+To install a chosen version from the start, clone that tag:
 
 ```bash
-HOMENV_REF=v0.6.0 ~/.homenv/install.sh
+git clone --branch v0.6.0 https://github.com/factman/homenv ~/.homenv
 ```
+
+`HOMENV_REF` does the same when the installer does the download itself: it names the branch or
+tag to install, and the default is the latest release. It has no effect on a checkout that
+already exists.
 
 See [`homenv update`](../commands/update.md).
 

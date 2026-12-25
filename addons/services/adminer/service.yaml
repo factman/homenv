@@ -1,5 +1,5 @@
   __NAME__:
-    image: adminer:latest
+    image: adminer:6.3.2
     environment:
       # The database service to offer on the sign-in page (its service name).
       ADMINER_DEFAULT_SERVER: ${ADMINER_SERVER:-postgres}

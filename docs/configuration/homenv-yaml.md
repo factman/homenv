@@ -63,23 +63,25 @@ Only `project` is required.
 | `version` | number | `1` | Format version of the file |
 | `project` | text | required | Project name: lowercase letters, digits, dashes. Part of container names, hostnames and paths |
 | `routes` | list | none | Services reachable from your machine, as `service:port`. The port is what the process listens on inside its container. A third part asks for a specific localhost port: `web:3000:8000` |
-| `main` | text | the only route | The routed service that also answers on the bare name `myapp-dev.localhost` |
+| `main` | text | the only route | The routed service that also answers on the bare name `myapp-dev.localhost`. Must be a service name |
 | `routing` | `ports`, `domains`, `both` | machine setting | How routed services are reached. See [Routing](../guides/routing.md) |
-| `domain` | text | machine setting | Domain suffix for hostnames |
+| `domain` | text | machine setting | Domain suffix for hostnames. A plain domain name: lowercase letters, digits, dots and dashes, such as `localhost` or `test`. Anything else is refused |
 | `memory` | size | machine setting | Memory budget: the `mem_limit`s of one environment's services must add up to no more than this. `0` for none. `BUDGET_MEMORY` in an environment's `config:` section overrides it for that environment |
 | `cpus` | number | none | CPU budget: the `cpus` of one environment's services must add up to no more than this. `0` or absent for none. `BUDGET_CPUS` in an environment's `config:` section overrides it for that environment |
 | `default_memory` | size | machine setting | Limit for a service with no `mem_limit` |
 | `named_volumes` | true/false | `false` | Allow Docker named volumes. See [Data and volumes](../guides/data-and-volumes.md) |
+| `no_new_privileges` | true/false | `true` | Start every service with Docker's `no-new-privileges` option, so a process in a container cannot gain more rights than it started with. Set `false` only for an image that needs setuid programs such as `sudo` |
 | `config` | sections | none | Settings for the environments (memory, CPUs, commands), in a `default` section and one per environment. Compose files use them as `${NAME}`; they are not passed into containers. See [Settings and variables](environment-variables.md) |
 | `inject_env` | true/false | `true` | Pass the variables from the `.env` files into the containers of your services. A service labelled `homenv.inject_env: "false"` in a compose file is always left out; every service from `homenv add` carries that label |
 | `env_files` | true/false | `true` | Read the project's `.env` files |
 | `branches` | map | `prod: main` | Which git branch each environment is built from, as `environment: branch`. An environment not listed runs the working tree. See [Branches and environments](../guides/branching.md) |
 | `registry` | text | none | Where [`homenv package --push`](../commands/package.md) sends images, such as `docker.io/yourname` |
 | `publish_via` | `cloudflare`, `ngrok` | `cloudflare` | The tunnel [`homenv publish`](../commands/publish.md) uses |
-| `check` | list | none | Commands for [`homenv check`](../commands/check.md), run in order |
-| `seed` | list | none | Commands that fill a new environment with starting data. Run in order, once per environment, after its first successful `homenv up`; [`homenv seed`](../commands/seed.md) runs them again. No secrets in them |
+| `check` | list | none | Commands for [`homenv check`](../commands/check.md), run in order. They run on your machine, after you approved them with [`homenv trust`](../commands/trust.md) |
+| `seed` | list | none | Commands that fill a new environment with starting data. Run in order, once per environment, after its first successful `homenv up`; [`homenv seed`](../commands/seed.md) runs them again. No secrets in them. They run on your machine, after you approved them with [`homenv trust`](../commands/trust.md) |
 
-Sizes are written like `512m` or `2g`.
+Sizes are written like `512m` or `2g`. homenv checks `domain`, `main`, `memory` and
+`default_memory` before it uses them, and stops with an error on a value of the wrong form.
 
 ## Budgets per environment
 
@@ -101,6 +103,40 @@ A service without `mem_limit` counts as `default_memory`. See [Memory](../guides
 Inside them, `homenv exec` and `homenv run` address the environment being seeded, and
 `HOMENV_ENV` holds its name. Use them for schema migrations, demo users, sample content, a
 search index or a storage bucket. See [`homenv seed`](../commands/seed.md).
+
+## Commands that need approval
+
+`seed` and `check` are the two keys whose values run as shell commands on your machine, as you.
+homenv runs them only after you approved them, and asks again whenever those lines change:
+
+| | |
+|---|---|
+| Approve | [`homenv trust`](../commands/trust.md) shows the lines and asks. `homenv trust --yes` approves without a prompt |
+| Stored | Outside the project, in `~/.config/homenv/trust/`, as a hash of the exact lines. A project cannot approve itself |
+| New project | One made with `homenv new` starts approved |
+| Not approved | `homenv up` starts the environment and skips seeding with a warning. `homenv seed` and `homenv check` refuse |
+
+## no_new_privileges
+
+By default homenv adds this to every service of every environment:
+
+```yaml
+security_opt:
+  - no-new-privileges:true
+```
+
+A process in the container then cannot gain more rights than it started with: setuid programs
+such as `sudo` and `su` stop working. Most images never need them. For one that does:
+
+```yaml
+no_new_privileges: false
+```
+
+The key applies to the whole project. It does not change who the container runs as. A
+container still runs as the user its image names, which is often root, and its filesystem is
+writable. Running as another user is the Dockerfile's job (`USER`). The bundle from
+[`homenv package`](../commands/package.md) sets the option on every service whatever this key
+says.
 
 ## Format
 

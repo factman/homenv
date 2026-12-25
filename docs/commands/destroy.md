@@ -51,12 +51,13 @@ homenv destroy --data
 
 ## How it works
 
-1. It collects the Compose project names that belong to this folder: every container labelled
+1. It stops if `.homenv` or one of its folders is a symbolic link (see the note below). Then it
+   collects the Compose project names that belong to this folder: every container labelled
    `homenv.root=<project folder>`, plus every `.homenv/run/<name>.yaml` file. That is how
    stopped environments, worktree environments and check builds are found.
 2. It prints the list and asks for the project name, unless `--yes` is given.
-3. For each name it removes the tunnel containers labelled `homenv.publish=<name>`, which
-   closes the environment's public links. Then it runs `docker compose -p <name> down --remove-orphans --rmi local`, then
+3. For each name it disconnects the proxy from the environment's network and removes the tunnel
+   containers labelled `homenv.publish=<name>`, which closes the environment's public links. Then it runs `docker compose -p <name> down --remove-orphans --rmi local`, then
    removes any image still labelled with that Compose project. With `--data` it adds
    `--volumes` and removes the named volumes labelled with the project.
 4. For each name it deletes the certificate, its key and the proxy's
@@ -68,11 +69,23 @@ Your source files, `homenv.yaml`, the compose files and the `.env` files are not
 
 ## Notes
 
-After `destroy --data`, deleting the project folder leaves nothing behind on the machine.
+After `destroy --data`, deleting the project folder leaves nothing behind on the machine,
+apart from the small approval file of [`homenv trust`](trust.md) in `~/.config/homenv/trust/`.
+Remove that one with `homenv trust --revoke` before you destroy, if you want it gone.
+
+`destroy` deletes folders, so it never follows a link. If `.homenv`, or one of `data`,
+`data/dev`, `build`, `build/dev`, `run`, `package`, `snapshots`, `snapshots/dev` or `backups`
+inside it, is a symbolic link, homenv stops before removing anything:
+
+```text
+error: /path/to/myapp/.homenv/data is a symbolic link. homenv writes and deletes inside .homenv, so it refuses to follow a link there. Replace it with a real folder.
+```
+
+Every project command makes this check, so nothing outside the project folder is deleted.
 
 Deleting `.homenv/data` also deletes the seed markers, so the next first start of each
 environment runs the [`seed`](seed.md) commands again.
 
 ---
 
-[← homenv seed](seed.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv help →](help.md)
+[← homenv trust](trust.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv help →](help.md)

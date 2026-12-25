@@ -9,13 +9,13 @@
 # Settings (environment variables):
 #   HOMENV_HOME        where to install            (default: ~/.homenv)
 #   HOMENV_REPO        git address to clone from
-#   HOMENV_REF         branch or tag to install    (default: main)
+#   HOMENV_REF         branch or tag to install    (default: the latest release)
 #   HOMENV_NO_PROFILE  1 = do not touch the shell profile; just print the lines to add
 #   HOMENV_NO_COMPLETION  1 = add homenv to the PATH but leave Tab completion out
 set -euo pipefail
 
 REPO="${HOMENV_REPO:-https://github.com/factman/homenv.git}"
-REF="${HOMENV_REF:-main}"
+REF="${HOMENV_REF:-}"
 DEST="${HOMENV_HOME:-$HOME/.homenv}"
 
 say() { printf '%s\n' "$*"; }
@@ -36,7 +36,14 @@ elif [ -e "$DEST" ] && [ -n "$(ls -A "$DEST" 2>/dev/null)" ]; then
   die "$DEST exists and is not a homenv checkout. Move it away or set HOMENV_HOME to another folder."
 else
   say "Downloading homenv into $DEST ..."
-  git clone -q --branch "$REF" "$REPO" "$DEST" || die "could not clone $REPO"
+  if [ -n "$REF" ]; then
+    git clone -q --branch "$REF" "$REPO" "$DEST" || die "could not clone $REPO"
+  else
+    git clone -q "$REPO" "$DEST" || die "could not clone $REPO"
+    # A release is what gets installed; the development line only when there is no release yet.
+    latest="$(git -C "$DEST" tag --list 'v*' --sort=version:refname | tail -1)"
+    if [ -n "$latest" ]; then git -C "$DEST" -c advice.detachedHead=false checkout -q "refs/tags/$latest" || die "could not switch to $latest"; fi
+  fi
 fi
 
 line="export PATH=\"$DEST/bin:\$PATH\""

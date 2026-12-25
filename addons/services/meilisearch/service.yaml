@@ -1,5 +1,5 @@
   __NAME__:
-    image: getmeili/meilisearch:latest
+    image: getmeili/meilisearch:v1.60.2
     environment:
       MEILI_ENV: development
       MEILI_NO_ANALYTICS: "true"

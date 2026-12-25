@@ -12,7 +12,8 @@ links that are open.
 ## Synopsis
 
 ```text
-homenv publish [ENV] [SERVICE] [--detach] [--via cloudflare|ngrok] [--domain NAME] [--keep-host]
+homenv publish [ENV] [SERVICE] [--detach] [--expire TIME] [--via cloudflare|ngrok]
+               [--domain NAME] [--keep-host]
 homenv publish list
 homenv publish stop [ENV] [SERVICE] [--all]
 ```
@@ -25,16 +26,24 @@ payment or messaging provider.
 
 | Form | What it does |
 |---|---|
-| `homenv publish [ENV] [SERVICE]` | Opens a link and stays in the foreground. The link lasts until you press Ctrl-C |
-| `homenv publish [ENV] [SERVICE] --detach` | Opens a link, prints it and returns. The link stays open in the background |
-| `homenv publish list` | Shows everything that is published on this machine, with the links |
+| `homenv publish [ENV] [SERVICE]` | Opens a link and stays in the foreground. The link lasts until you press Ctrl-C, or until the time given with `--expire` |
+| `homenv publish [ENV] [SERVICE] --detach` | Opens a link, prints it and returns. The link stays open in the background and closes by itself after 8 hours, or after the time given with `--expire` |
+| `homenv publish list` | Shows everything that is published on this machine, with the links and when each closes |
 | `homenv publish stop` | Closes links: of this project, of one environment or service, or all of them |
 
 Nothing is installed on your machine: the tunnel program runs in a container.
 
-**Anyone who has the link can reach the service while it is published.** Publish `dev` only when
-what it shows is safe to be seen. A link opened with `--detach` stays open after you close the
-terminal, so check `homenv publish list` and close what you no longer need.
+**Anyone who has the link can reach the service while it is published. There is no password on
+it.** homenv says so each time it opens one.
+
+Requests also arrive at your app as if they came from `localhost`, because the `Host` header is
+rewritten unless you pass `--keep-host`. So a visitor sees what a browser on your machine sees,
+debug pages and dev tools included. Do not publish a service that shows secrets or runs
+commands. Publish `dev` only when what it shows is safe to be seen.
+
+A link opened with `--detach` stays open after you close the terminal. It closes by itself
+after 8 hours unless you set another time with `--expire`. Check `homenv publish list` and
+close what you no longer need.
 
 ## Providers
 
@@ -44,7 +53,7 @@ terminal, so check `homenv publish list` and close what you no longer need.
 | Setup in advance | None | Your ngrok authtoken, once (see below) |
 | Address | Random, new on every run | Random, or a fixed one with `--domain` |
 | Good for | Quick demos, a one-off webhook test | Webhooks you register once and keep, request inspection in the ngrok dashboard |
-| Image used | `cloudflare/cloudflared` | `ngrok/ngrok` |
+| Image used | `cloudflare/cloudflared:2026.12.2` | `ngrok/ngrok:3.39.17-alpine` |
 
 Choose with `--via`, or set a default for the project in `homenv.yaml`:
 
@@ -68,8 +77,16 @@ publish_via: ngrok
 3. For an address that stays the same, claim a domain in the ngrok dashboard and pass it with
    `--domain`.
 
-You do not need to install the ngrok program. The token is handed to the tunnel container through
-its environment and is never printed or written to a file by homenv.
+You do not need to install the ngrok program. homenv never prints the token. It hands the token
+to the tunnel container through a private file, not as a container variable that
+`docker inspect` would show:
+
+| | |
+|---|---|
+| File | `~/.config/homenv/publish/homenv-publish-<project>-<env>-<service>.yml` |
+| Access | The folder has mode 700 and the file mode 600: only your user reads it |
+| In the container | Mounted read-only |
+| Removed | When the link closes: on Ctrl-C, `homenv publish stop`, expiry, or when the environment stops |
 
 ## Arguments and options
 
@@ -77,9 +94,10 @@ its environment and is never printed or written to a file by homenv.
 |---|---|
 | `ENV` | Environment name. Defaults to `dev` |
 | `SERVICE` | A service listed under `routes`. Defaults to the main service |
-| `--detach, -d` | Start the tunnel, print the link and return. The tunnel keeps running |
+| `--detach, -d` | Start the tunnel, print the link and return. The tunnel keeps running, for 8 hours unless `--expire` says otherwise |
+| `--expire TIME` | Close the link by itself after this long: `30m`, `8h`, `2d`, or plain seconds. `0` means never. Default: `8h` with `--detach`, no limit in the foreground |
 | `--via cloudflare\|ngrok` | The tunnel provider. Defaults to `publish_via` in `homenv.yaml`, else `cloudflare` |
-| `--domain NAME` | ngrok only: the fixed domain to publish on |
+| `--domain NAME` | ngrok only: the fixed domain to publish on. Must be a plain host name |
 | `--keep-host` | Pass the public host name through to your app. By default the app sees `localhost`, because dev servers refuse host names they do not know |
 
 ## Examples
@@ -108,10 +126,16 @@ Publish prod and keep the public host name:
 homenv publish prod --keep-host
 ```
 
-Publish in the background and carry on working:
+Publish in the background and carry on working. The link closes after 8 hours:
 
 ```bash
 homenv publish dev api --detach
+```
+
+Publish in the background for half an hour:
+
+```bash
+homenv publish dev api --detach --expire 30m
 ```
 
 ## homenv publish list
@@ -121,10 +145,13 @@ homenv publish list
 ```
 
 ```text
-ENVIRONMENT  SERVICE  VIA         SINCE           PUBLIC LINK
-myapp-dev    api      cloudflare  12 minutes ago  https://example-words.trycloudflare.com
-shop-dev     web      ngrok       2 hours ago     https://shop.ngrok.app
+ENVIRONMENT  SERVICE  VIA         SINCE           CLOSES IN  PUBLIC LINK
+myapp-dev    api      cloudflare  12 minutes ago  468 min    https://example-words.trycloudflare.com
+shop-dev     web      ngrok       2 hours ago     never      https://shop.ngrok.app
 ```
+
+`CLOSES IN` is the time left in minutes, or `never` for a link with no limit. Links whose time
+is up are closed before the list is printed.
 
 It covers every project on the machine and works from any folder. With nothing published it
 prints `Nothing is published.`
@@ -164,7 +191,8 @@ print `Closed the public link(s) of <name>.` A detached tunnel would otherwise o
 1. homenv finds the running container of the service and the environment's private network,
    `<project>-<env>_default`.
 2. It starts one extra container, `homenv-publish-<project>-<env>-<service>`, on that network,
-   with a 128 MB memory limit and these labels:
+   with a 128 MB memory limit, all Linux capabilities dropped (`--cap-drop ALL`),
+   `no-new-privileges`, and these labels:
 
    | Label | Value |
    |---|---|
@@ -172,6 +200,7 @@ print `Closed the public link(s) of <name>.` A detached tunnel would otherwise o
    | `homenv.publish.project` | The project name |
    | `homenv.publish.service` | The service |
    | `homenv.publish.via` | `cloudflare` or `ngrok` |
+   | `homenv.publish.expires` | When the link closes, as a Unix time. Absent for a link with no limit |
 
    Because it sits on the same network, it reaches your service by
    its service name and container port (`app:3000`). No port on your machine is opened for it.
@@ -183,16 +212,25 @@ print `Closed the public link(s) of <name>.` A detached tunnel would otherwise o
    and the address stops working. With `--detach`, homenv returns once the link is printed and
    leaves the container running. If no link arrives within 40 seconds, the container is removed
    in both cases.
-6. `homenv publish list` runs `docker ps --filter label=homenv.publish` and reads each link back
+6. A time limit is enforced in two ways. When the link opens, homenv starts a background timer
+   on your machine that removes the tunnel container when the time is up. And every
+   `homenv publish ...` command first removes any tunnel whose `homenv.publish.expires` label is
+   in the past, which covers a timer that did not survive a restart of the machine.
+7. `homenv publish list` runs `docker ps --filter label=homenv.publish` and reads each link back
    from the container's log. `homenv publish stop` runs `docker rm -f` on the containers that
    match the labels. Neither keeps a record anywhere else, so the list is always what is really
    running.
 
 Publishing the same service again replaces its earlier tunnel.
 
-For ngrok, the tunnel is started with `--log stdout --log-format logfmt`, `--host-header` and,
-for a fixed domain, `--url`. These flags were checked against the current `ngrok/ngrok` image.
-A run with a real ngrok account is still untested.
+Both tunnel images are pinned to an exact version and change only with a homenv release:
+`cloudflare/cloudflared:2026.12.2` and `ngrok/ngrok:3.39.17-alpine`. `HOMENV_PUBLISH_IMAGE` in
+your shell names another image.
+
+For ngrok, the tunnel is started with `--config` (the private token file),
+`--log stdout --log-format logfmt`, `--host-header` and, for a fixed domain, `--url`. ngrok
+marks `--host-header` as deprecated; it still works in the pinned version. These flags were
+checked against that image. A run with a real ngrok account is still untested.
 
 The environment itself is not changed: no compose file, port or proxy rule is touched.
 
@@ -212,6 +250,7 @@ For an app that should stay online, publishing is the wrong tool: build images w
 ## See also
 
 - [Publishing options](../guides/publishing.md)
+- [Security](../guides/security.md)
 - [homenv up](up.md)
 - [Routing](../guides/routing.md)
 

@@ -50,7 +50,7 @@ Use a snapshot as an undo point on your own machine. Use a dump to move data som
 | Name | Meaning |
 |---|---|
 | `ENV` | Environment name. For `save` it defaults to `dev`; `restore` and `delete` need it |
-| `NAME` | The snapshot's name: letters, digits, dots, dashes and underscores. For `save` it defaults to a timestamp such as `20270102-101500` |
+| `NAME` | The snapshot's name: letters, digits, dots, dashes and underscores, starting with a letter or digit. Checked by `save`, `restore` and `delete`. For `save` it defaults to a timestamp such as `20270102-101500` |
 | `--yes` | `restore` only: do not ask before replacing the data. Required when there is no terminal |
 
 `homenv snapshot save NAME` with one argument that is not an environment saves `dev` under that
@@ -107,7 +107,7 @@ homenv snapshot delete dev before-migration
    exists yet. It never overwrites a snapshot.
 2. If the environment is running it runs `docker compose -p <project>-<env> stop`. A database
    must be stopped while its files are copied, or the copy can be unusable.
-3. It runs a small helper container (`alpine:3`) with the data folder mounted read-only and the
+3. It runs a small helper container (`alpine:3.25.1`) with the data folder mounted read-only and the
    snapshot folder mounted for writing, and runs `tar -czf` in it. A container is used because
    database files belong to other users, which your own user often cannot read.
 4. It runs `docker compose start` again if the environment was running. If the copy fails, the
@@ -115,14 +115,20 @@ homenv snapshot delete dev before-migration
 
 `restore`:
 
-1. It checks that the snapshot file exists, says what will be lost, and asks. Without a terminal
+1. It checks the name and that the snapshot file exists, says what will be lost, and asks. Without a terminal
    it refuses unless `--yes` is given.
 2. It stops the environment if it is running.
 3. The helper container deletes everything in `.homenv/data/<env>` and unpacks the snapshot
    there with `tar -xzf`.
 4. It starts the environment again if it was running.
 
-`list` reads `.homenv/snapshots/*/*.tar.gz`. `delete` removes one file. Neither needs Docker.
+`list` reads `.homenv/snapshots/*/*.tar.gz`. `delete` checks the name and removes one file.
+Neither needs Docker.
+
+Every form first checks that `.homenv`, `.homenv/data`, `.homenv/data/<env>`,
+`.homenv/snapshots` and `.homenv/snapshots/<env>` are real folders. If one is a symbolic link,
+homenv stops with `... is a symbolic link`, so a restore or delete never touches files outside
+the project. A name with a slash or `..` in it is refused for the same reason.
 
 ## Notes
 
@@ -136,7 +142,9 @@ homenv snapshot delete dev before-migration
 - **The seed marker travels with the data.** `.homenv/data/<env>/.seeded` is part of a snapshot,
   so a restored environment is not seeded again. See [`homenv seed`](seed.md).
 - **Helper image.** Set `HOMENV_HELPER_IMAGE` in your shell to use another image than
-  `alpine:3`. It needs `sh`, `tar` and `find`.
+  `alpine:3.25.1`. It needs `sh`, `tar` and `find`.
+- **Not encrypted.** A snapshot holds the data as it is on disk, passwords and personal data
+  included. Treat the file like the database itself. See [Security](../guides/security.md).
 - A snapshot is as large as the compressed data. Old ones are not removed for you.
 
 ## See also

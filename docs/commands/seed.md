@@ -31,6 +31,17 @@ environment whose data was deleted comes up with tables and sample data in place
 
 `homenv seed [ENV]` runs the same commands again on demand. The environment must be running.
 
+Seed commands run on your machine, as you. homenv runs them only after you approved them, and
+asks again when the `seed:` or `check:` lines change. See [`homenv trust`](trust.md).
+
+| Command | When the commands are not approved |
+|---|---|
+| `homenv up` | The environment starts, seeding is skipped, and a warning says so: `'dev' was not seeded. Approve the commands, then run: homenv seed dev` |
+| `homenv seed` | Stops with `the seed commands are not approved` |
+
+On a terminal both show the commands and ask instead. A project made with `homenv new` starts
+approved.
+
 Inside a seed command, `homenv exec` and `homenv run` address the environment being seeded, so
 the same list works for `dev`, `staging` and `prod` without naming any of them. The
 environment's name is also available as `$HOMENV_ENV`.
@@ -96,17 +107,22 @@ homenv up dev
 1. It reads the `seed` list from the `homenv.yaml` in the project folder. `homenv seed` stops
    with an error when the list is empty or missing; `homenv up` just skips seeding.
 2. `homenv seed` checks that the environment has a running container.
-3. Each item runs as its own `bash -euo pipefail -c '<item>'`, from the project folder, with no
+3. It checks that the commands are approved: the hash of the project's `seed:` and `check:`
+   lines must match the one stored in `~/.config/homenv/trust/`. If not, it prints the commands.
+   On a terminal it asks, and a yes stores the approval. Otherwise `homenv seed` stops with an
+   error, and `homenv up` warns and carries on without seeding.
+4. Each item runs as its own `bash -euo pipefail -c '<item>'`, from the project folder, with no
    terminal input. `HOMENV_ENV` is set to the environment being seeded. The homenv install's
    `bin` folder is first on `PATH`, so `homenv exec ...` calls the same homenv, and
    `homenv exec` and `homenv run` default to the environment being seeded instead of `dev`.
-4. Each step is printed as `seed N: <command>` before it runs. The first one that fails stops
+5. Each step is printed as `seed N: <command>` before it runs. The first one that fails stops
    the run with `seeding failed at: <command>`.
-5. When every step passed, it writes the marker file `.homenv/data/<env>/.seeded`.
+6. When every step passed, it writes the marker file `.homenv/data/<env>/.seeded`.
 
 On `homenv up`, seeding runs after the readiness check passed, and only when the marker file is
 missing. If a seed command fails there, `up` exits with an error, no marker is written, and the
-next `up` tries again. `homenv seed` ignores the marker.
+next `up` tries again. When seeding was skipped because the commands are not approved, no marker
+is written either, so the next `up` tries again. `homenv seed` ignores the marker.
 
 Because the marker lives in the data folder, deleting the data (by hand, or with
 `homenv destroy --data`) makes the next start seed again.
@@ -116,14 +132,15 @@ Because the marker lives in the data folder, deleting the data (by hand, or with
 - `homenv up --attach` does not seed. `homenv up --no-wait` does not seed either, because
   the services may not be ready: it tells you to run `homenv seed ENV` once they are.
 - Seed commands run on your machine, not in a container. Use `homenv exec` or `homenv run` in
-  them to reach a service.
+  them to reach a service. That is why they need your approval: see [`homenv trust`](trust.md).
 
 ## See also
 
 - [homenv check](check.md)
+- [homenv trust](trust.md)
 - [homenv snapshot](snapshot.md)
 - [homenv.yaml](../configuration/homenv-yaml.md)
 
 ---
 
-[← homenv check](check.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv destroy →](destroy.md)
+[← homenv check](check.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv trust →](trust.md)

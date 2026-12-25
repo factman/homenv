@@ -26,6 +26,11 @@ terminal has completion. `uninstall` takes that line out again.
 
 Completion covers the short name `henv` as well.
 
+Names offered on Tab come from your files: environments, services, templates and add-ons. The
+hidden helper behind the script, `homenv __complete`, drops any name that is not made of plain
+characters (letters, digits, dots, dashes and underscores, starting with a letter or digit), so
+a file with an odd name cannot make the shell run something when you press Tab.
+
 ## Arguments and options
 
 | Name | Meaning |

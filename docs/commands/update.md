@@ -6,88 +6,124 @@ nav_order: 8
 
 # homenv update
 
-Update homenv itself, or pin it to a version.
+Move homenv to the latest release, to a chosen version, or to the development line.
 
 ## Synopsis
 
 ```text
-homenv update [--check] [--to VERSION]
+homenv update [--check] [--to VERSION | --main]
 ```
 
 ## Description
 
-Fetches the latest version into the folder homenv was installed in and switches to it. Every
+Fetches the newest release into the folder homenv was installed in and switches to it. Every
 project uses the new version at once, because the command is global.
 
-`--to VERSION` switches to one release instead and stays there, for a team that wants everyone
-on the same version, or to go back after a bad update. A plain `homenv update` returns to the
-main line and the latest version.
+| Form | What it does |
+|---|---|
+| `homenv update` | Moves to the newest release tag |
+| `homenv update --check` | Only says whether a newer release is available |
+| `homenv update --to VERSION` | Switches to one release and stays there, for a team that wants everyone on the same version, or to go back after a bad update |
+| `homenv update --main` | Follows the development line: the newest code, which is not a release |
+
+A plain `homenv update` after `--to` moves to the newest release again.
+
+A copy that is ahead of the newest release, such as a development checkout, is left alone:
+`update` says so and changes nothing.
 
 It refuses to change a copy that has local changes.
+
+Releases are not signed yet. When a release tag does carry a signature, `update` verifies it and
+stops if it does not check out. A tag without a signature is accepted as it is. See
+[Security](../guides/security.md).
 
 ## Arguments and options
 
 | Name | Meaning |
 |---|---|
-| `--check` | Only say whether an update is available. On a pinned copy it says which version it is pinned to |
-| `--to VERSION` | Pin homenv to a release tag, such as `v0.6.0` |
+| `--check` | Only report. Prints `Release vX is available` when there is a newer release. With `--main` it reports new changes on the development line |
+| `--to VERSION` | Switch to a release tag, such as `v0.6.0`, and stay there |
+| `--main` | Follow the development line instead of releases |
+
+`--to` and `--main` are two different choices. Give one of them.
 
 ## Examples
 
-See if there is a new version:
+See if there is a new release:
 
 ```bash
 homenv update --check
 ```
 
-Update:
+Update to it:
 
 ```bash
 homenv update
 ```
 
-Pin to a version:
+Go back to an older version:
 
 ```bash
 homenv update --to v0.6.0
 ```
 
-Return to the latest:
+Return to the newest release:
 
 ```bash
 homenv update
 ```
 
+Follow the development line:
+
+```bash
+homenv update --main
+```
+
 ## How it works
 
-homenv is installed as a git checkout, and `update` is a fast-forward of that checkout.
+homenv is installed as a git checkout, and a release is a git tag named `v<version>`.
 
 1. It checks that the install folder is a git repository. If not, it stops and tells you to
    reinstall with `install.sh`.
 2. It runs `git fetch --tags origin`.
 3. With `--to VERSION` it checks that the tag exists (if not, it lists the versions that do),
-   stops if `git status` shows a local change, and runs `git checkout` on the tag. The install
-   folder is then on no branch, which is how homenv knows it is pinned. It stops here.
-4. On a pinned copy, `--check` says so and stops. A plain `update` runs `git checkout` on the
-   main branch first.
-5. It counts the commits the upstream branch has that your copy does not. Zero means up to date.
-6. With `--check` it reports that number and stops.
-7. It stops if `git status` shows any local change in the install folder.
-8. It runs `git merge --ff-only` to the upstream branch. It never creates a merge commit; if a
-   fast-forward is not possible, it stops and leaves the folder as it was.
+   stops if `git status` shows a local change, verifies the tag's signature if it has one, and
+   runs `git checkout` on the tag. It stops here.
+4. With `--main`: if the install folder is on a release (no branch checked out), `--check` says
+   so and stops; otherwise `update` checks out the main branch. It then counts the commits the
+   upstream branch has that your copy does not. Zero means up to date. With `--check` it reports
+   that number and stops. Otherwise it stops on a local change, and runs `git merge --ff-only`
+   to the upstream branch. It never creates a merge commit. It stops here.
+5. Otherwise it takes the newest tag that starts with `v`, sorted as a version. If the install
+   folder is exactly on that tag, it says `homenv X (vX) is the latest release` and stops.
+6. If the install folder holds that tag's commit plus newer ones, it is a development checkout.
+   `update` says `This copy is ahead of the latest release` and changes nothing.
+7. With `--check` it prints `Release vX is available` and stops.
+8. It stops if `git status` shows any local change in the install folder.
+9. It verifies the tag's signature if it has one. A failed check stops the update with
+   `the signature on vX could not be verified, so nothing was changed`.
+10. It runs `git checkout` on the tag. The install folder is then on no branch.
 
-Nothing in Docker changes, and running environments are not touched.
+Nothing in Docker changes, and running environments are not touched. The pinned images of the
+proxy, the tunnels and the add-ons change only when a release changes them, so they take effect
+at the next `homenv up`, `homenv proxy up` or `homenv publish`.
 
 ## Notes
 
 What changed in each version is listed in `CHANGELOG.md` at the top of the repository.
 
-To install a chosen version from the start, set `HOMENV_REF` for the installer, for example
-`HOMENV_REF=v0.6.0`. See [Install](../getting-started/install.md).
+When the installer downloads homenv itself, it installs the newest release as well. To get
+another version or a branch that way, set `HOMENV_REF` for the installer, for example
+`HOMENV_REF=v0.6.0` or `HOMENV_REF=main`. The installer leaves an existing checkout as it is.
+See [Install](../getting-started/install.md).
+
+A copy with no release tags at all cannot update this way. `update` says so and points to
+`homenv update --main`.
 
 ## See also
 
 - [Install](../getting-started/install.md)
+- [Security](../guides/security.md)
 
 ---
 

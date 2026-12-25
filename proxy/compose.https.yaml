@@ -4,6 +4,7 @@ services:
   traefik:
     command:
       - --providers.docker=true
+      - --providers.docker.endpoint=tcp://socket:2375
       - --providers.docker.exposedbydefault=false
       - --providers.docker.network=homenv-proxy
       - --providers.file.directory=/dynamic

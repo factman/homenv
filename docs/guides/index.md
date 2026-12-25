@@ -25,6 +25,7 @@ How the parts work and how to use them for real projects.
 | [Templates](templates.md) | A template is a small, runnable starting point with dev and prod Dockerfile targets. |
 | [Your own templates](custom-templates.md) | Put a folder in `~/.config/homenv/templates/` and it appears in [`homenv templates`](../commands/templates.md) and in the `homenv new` menu. |
 | [Coding agents](coding-agents.md) | homenv is built so a coding agent can run a project without guessing. |
+| [Security](security.md) | What homenv protects, what it does not, and what to check before running someone else's project or putting a bundle on a server. |
 | [Troubleshooting](troubleshooting.md) | Common messages and what to do about them. |
 | [Developing homenv](developing.md) | The repository layout, the tests, and how to add an add-on or cut a release. |
 

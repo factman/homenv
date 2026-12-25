@@ -45,7 +45,9 @@ homenv down dev --all
 
 1. It reads `homenv.yaml` only to work out the Compose project name: `<project>-<env>`, plus a
    suffix in a linked git worktree.
-2. It removes any tunnel container labelled `homenv.publish=<name>`, so a public link from
+2. It disconnects the proxy from the environment's network
+   (`docker network disconnect <name>_default homenv-proxy-traefik-1`); the next
+   [`homenv up`](up.md) connects it again. It removes any tunnel container labelled `homenv.publish=<name>`, so a public link from
    [`homenv publish --detach`](publish.md) does not outlive its app, and prints
    `Closed the public link(s) of <name>.`
 3. It runs `docker compose -p <name> down --remove-orphans`. The environment is addressed by
