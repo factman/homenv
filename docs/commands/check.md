@@ -25,7 +25,8 @@ The commands run on your machine, as you. homenv runs them only after you approv
 asks again when the `seed:` or `check:` lines change. Until then `homenv check` stops with
 `the check commands are not approved`, and so does a push, because the hook runs this command.
 On a terminal it shows the commands and asks instead. Approve them with
-[`homenv trust`](trust.md). A project made with `homenv new` starts approved.
+[`homenv trust`](trust.md). A project made with `homenv new` from one of homenv's own
+templates starts approved. The approval covers the lines as written, not the scripts they call.
 
 ## Arguments and options
 
@@ -46,7 +47,8 @@ homenv check
 2. It checks that the commands are approved: the hash of the project's `seed:` and `check:`
    lines must match the one stored in `~/.config/homenv/trust/`. If not, it prints the commands.
    On a terminal it asks, and a yes stores the approval. Otherwise it stops with
-   `the check commands are not approved` and the hint `homenv trust --yes`.
+   `the check commands are not approved` and the hint
+   `approve in your own terminal with:  homenv trust`.
 3. Each item runs as its own `bash -euo pipefail -c '<item>'`, from the project folder, with no
    terminal input.
 4. The homenv install's `bin` folder is put first on `PATH` for these commands, so a line such

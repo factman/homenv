@@ -160,6 +160,11 @@
       "type": "boolean",
       "default": true
     },
+    "protect_repo": {
+      "description": "When a service mounts the project folder, homenv makes .git, .claude and .homenv inside it read-only, so code in the container cannot plant git hooks, change agent permissions or alter homenv's files. Set false only if a tool in the container must write to .git.",
+      "type": "boolean",
+      "default": true
+    },
     "inject_env": {
       "description": "Pass the variables from the .env files into every service's container, so apps need no dotenv loader. Set false to keep them usable only as ${VAR} in compose files.",
       "type": "boolean",

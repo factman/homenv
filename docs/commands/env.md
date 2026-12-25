@@ -213,16 +213,20 @@ copies that environment's `config:` section under the new name, adds the line un
 `branches:`, and creates the git branch if it is missing. The rest of `homenv.yaml` is left as
 it is, comments included. With `--commit` it then runs `git add` and `git commit` on those two
 files only, and `git branch -f <branch> HEAD` when the branch is new or is an ancestor of your
-current commit. Your checkout is not switched.
+current commit. Your checkout is not switched. Like every git command homenv runs, the commit
+has hooks, the file system monitor and pagers switched off, so a hook file in the repository
+does not run because of it. The temporary file it uses is removed even when the command is
+interrupted.
 
-`homenv env remove` runs `docker compose -p <project>-<env> down --remove-orphans`, deletes
+`homenv env remove` deletes the environment's route file, so the proxy drops its addresses,
+runs `docker compose -p <project>-<env> down --remove-orphans`, deletes
 `compose.<env>.yaml`, and drops the environment's block under `config:` and its line under
 `branches:`.
 
 Everything else follows from the name. The Compose project is `<project>-<env>`, so the
 containers, network, ports and data folder are separate from other environments. The address
-`<project>-<env>.<domain>` is produced by the same routing labels as for `dev` and `prod`, which
-is why no domain needs configuring.
+`<project>-<env>.<domain>` is written to the proxy's route file the same way as for `dev` and
+`prod`, which is why no domain needs configuring.
 
 For an environment with a branch, [`homenv up`](up.md) exports the branch's committed files to
 `.homenv/build/<env>/src` with `git archive` and builds from there. You never switch branches to

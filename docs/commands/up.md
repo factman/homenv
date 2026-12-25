@@ -17,8 +17,8 @@ homenv up [ENV] [--open] [--no-wait | --timeout SECONDS] [--attach] [--all]
 
 ## Description
 
-Checks the project against the [rules](../configuration/rules.md), assigns localhost ports,
-creates the HTTPS certificate if needed, starts the proxy if domain names are in use, then
+Checks the project against the [rules](../configuration/rules.md), stops if the compose files
+hold settings that need your approval and do not have it, assigns localhost ports, creates the HTTPS certificate if needed, starts the proxy if domain names are in use, then
 builds and starts every service. It prints the addresses, then waits until every routed service
 answers.
 
@@ -52,11 +52,33 @@ warning: 'dev' was not seeded. Approve the commands, then run: homenv seed dev
 ```
 
 `up` still exits with success in that case. On a terminal it shows the commands and asks
-instead. A project made with `homenv new` starts approved. See [`homenv trust`](trust.md).
+instead. A project made with `homenv new` from one of homenv's own templates starts approved.
+See [`homenv trust`](trust.md).
+
+Compose settings that reach outside the project need approval too: `privileged`, the host
+network, `cap_add`, a mounted Docker socket, a mount outside the project folder and the others
+listed under [`homenv validate`](validate.md). `up` starts nothing until you have approved the
+exact list for this environment:
+
+```text
+The compose files of 'dev' ask for more than a normal container gets:
+    service "web" mounts /srv/shared, which is outside the project folder
+A container with these settings can read or change things outside /home/you/myapp.
+error: these settings are not approved. Read them, then approve in your own terminal with:  homenv trust
+```
+
+On a terminal it asks `Start 'dev' with them?` instead, and a yes is remembered until the list
+changes. A few settings are never started, approved or not: a mount of your home folder or of
+a folder that holds keys, a service with `provider:`, and an external network named `homenv-*`.
+`up` then prints `These compose settings are never started by homenv:` and stops.
 
 Every service is started with Docker's `no-new-privileges` option, so a process in a container
 cannot gain more rights than it started with. `no_new_privileges: false` in
 [`homenv.yaml`](../configuration/homenv-yaml.md) turns that off.
+
+When a service mounts the project folder, `.git`, `.claude` and `.homenv` are read-only inside
+it. Code in a container cannot plant a git hook, change agent permissions or alter homenv's
+files. `protect_repo: false` in `homenv.yaml` turns that off.
 
 `dev` runs the files in your working tree. An environment listed under `branches` in
 `homenv.yaml` (for example `prod: main`) is built from that committed branch, exported to
@@ -118,11 +140,18 @@ homenv up dev --all
 1. It reads `homenv.yaml` and the machine-wide settings, and works out the Compose project name:
    `<project>-<env>`, plus a suffix in a linked git worktree. It checks the settings it is about
    to use: `domain` must be a plain domain name, `main` a service name, and `memory` and
-   `default_memory` sizes. It stops if the project folder's path holds a quote, a backtick, a
-   dollar sign or a backslash, or if `.homenv` or one of its folders is a symbolic link.
+   `default_memory` sizes, each route `service:port` or `service:port:hostport` in digits, and
+   each `branches` value a plain branch name. It stops if the project folder's path holds a
+   quote, a backtick, a dollar sign, a backslash or a colon, if `.homenv`, one of its folders
+   or one of the files homenv reads or writes is a symbolic link (see
+   [Project layout](../configuration/project-layout.md)), or if containers named
+   `<project>-<env>` were started from another folder.
 2. For an environment that has a branch under `branches`, it empties
    `.homenv/build/<env>/src` and exports the branch into it with `git archive`. That folder is
-   the source. Otherwise the source is the project folder.
+   the source. Otherwise the source is the project folder. Every git command homenv runs has
+   hooks, the file system monitor and pagers switched off, so a hook file in the repository
+   does not run. The export is refused when the repository's own `.git/config` defines a
+   `filter` program other than git-lfs, because that program would run on your machine.
 3. It gives each routed service a localhost port and saves the result in
    `.homenv/run/<name>.ports`. A service keeps its saved port when that is still free; otherwise
    it gets the port from the route or the next free one. Ports held by other homenv
@@ -137,16 +166,22 @@ homenv up dev --all
    `environment:` for the same services, a `homenv.project` label on every image it builds, and
    the labels `homenv.project`, `homenv.env` and
    `homenv.root`, and `security_opt: no-new-privileges:true` (unless `no_new_privileges: false`).
-   A routed service also gets its `127.0.0.1:<port>` mapping and the Traefik labels for its host
-   name. It stays on the environment's own network, `<name>_default`; no network is shared
-   between projects.
-6. It runs the rule checks on the resolved services and stops on an error.
+   For each service that mounts the project folder, and only when the environment runs the
+   working tree, it adds read-only mounts of `.git`, `.claude` and `.homenv` on top (unless
+   `protect_repo: false`).
+   A routed service also gets its `127.0.0.1:<port>` mapping. It gets no proxy labels. It stays
+   on the environment's own network, `<name>_default`; no network is shared between projects.
+6. It runs the rule checks on the resolved services and stops on an error. Then it lists the
+   compose settings that reach outside the project. It stops if one of them is never allowed,
+   or if the list is not the one you approved for this environment.
 7. When domain names are in use, it creates the certificate with mkcert in
    `~/.config/homenv/certs` (HTTPS only) and runs `docker compose up -d` on the proxy.
 8. It runs `docker compose -p <name> up -d --build --remove-orphans`. When domain names are in
    use, it then connects the proxy container to the environment's network with
-   `docker network connect <name>_default homenv-proxy-traefik-1`, so the proxy can reach the
-   routed services. Then it asks each routed
+   `docker network connect <name>_default homenv-proxy-traefik-1`, and writes
+   `~/.config/homenv/dynamic/routes-<name>.yaml`. That file holds the environment's host names
+   and the IP address of each routed container on that network, and it is the only thing the
+   proxy routes from. Then it asks each routed
    service for a page with `curl` once a second. Any HTTP answer counts, even an error page
    from the app.
 9. It runs `docker inspect` on every container of the environment. A container that exited with
@@ -158,7 +193,8 @@ homenv up dev --all
     seed command stops `up` with an error; the next `up` tries again.
 
 With `--attach`, step 8 creates the containers first, connects the proxy, and then runs
-`docker compose up` without `-d`. There is no wait, no service check and no seeding.
+`docker compose up` without `-d`. The route file is written in the background once the
+containers have their addresses. There is no wait, no service check and no seeding.
 
 ## Notes
 

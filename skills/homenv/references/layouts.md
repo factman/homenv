@@ -52,18 +52,17 @@ repo/
 
 ## Several repos forming one system
 
-Each repo is its own project. They talk through the proxy hostnames:
+Each repo is its own project, and projects are isolated from each other:
 
-- From a browser: `http://api.billing-dev.localhost` (or `https://` when HTTPS is on).
-- From a container in another project: the same hostname does **not** resolve inside containers
-  by default. Add this to the calling service so the name reaches the proxy:
+- From a browser, or a tool on the machine: `http://api.billing-dev.localhost` (or `https://`
+  when HTTPS is on). Code that runs in the browser can call another project's API this way.
+  Pass the URL in through the env file (`BILLING_API_URL=http://api.billing-dev.localhost`)
+  rather than hardcoding it.
+- From a container in another project: no network is shared, and the shared proxy answers only
+  the machine's own `127.0.0.1` port, so a request to the proxy from inside a container gets
+  `403 Forbidden`. (On Docker Desktop a container can still reach ports the machine publishes
+  through `host.docker.internal`. That is a gap in isolation, not a feature to build on.) Do not work around this with `extra_hosts`, an external network or
+  `network_mode: host`. If services must call each other from inside containers, tell the user
+  they belong in one project, where they use service names (`http://api:4000`).
 
-```yaml
-services:
-  web:
-    extra_hosts:
-      - "api.billing-dev.localhost:host-gateway"
-```
-
-Pass the URL in through the env file (`BILLING_API_URL=http://api.billing-dev.localhost`) rather
-than hardcoding it. Databases are never routed, so one project cannot read another's database.
+Databases are never routed, so one project cannot read another's database.

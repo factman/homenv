@@ -33,6 +33,10 @@ A copy that is ahead of the newest release, such as a development checkout, is l
 
 It refuses to change a copy that has local changes.
 
+After it has moved to another version, it refreshes the agent skill in every folder that
+[`homenv skill install`](skill.md) copied it into, and prints
+`Updated the agent skill in <folder>/homenv.` for each.
+
 A release is a tag of the form `vX.Y.Z`, signed with a key listed in `release/allowed_signers`.
 `update` checks the signature against the list in the copy you are running, before it changes
 anything, and stops if the tag is unsigned or signed with another key. Releases up to 0.7.0 were
@@ -106,6 +110,12 @@ homenv is installed as a git checkout, and a release is a git tag named `v<versi
 9. It verifies the tag's signature if it has one. A failed check stops the update with
    `the signature on vX could not be verified, so nothing was changed`.
 10. It runs `git checkout` on the tag. The install folder is then on no branch.
+11. After a change of version, in this form and with `--to` and `--main`, the new copy of
+    homenv copies its skill again into each folder listed in `~/.config/homenv/skill-targets`
+    that still holds a copy. A folder where the skill is a link, or is gone, is left alone.
+
+The git commands run with hooks, the file system monitor and pagers switched off, like every
+git command homenv runs.
 
 Nothing in Docker changes, and running environments are not touched. The pinned images of the
 proxy, the tunnels and the add-ons change only when a release changes them, so they take effect

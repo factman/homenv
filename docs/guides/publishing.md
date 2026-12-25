@@ -37,8 +37,12 @@ with every Linux capability dropped and `no-new-privileges`.
 | Foreground | `homenv publish` | Until you press Ctrl-C. No time limit unless you give `--expire` |
 | Background | `homenv publish --detach` | 8 hours, then it closes by itself. Or until you close it, or stop the environment |
 
-`--expire TIME` sets the limit for either kind: `30m`, `8h`, `2d`, or plain seconds. `0` means
-never, which leaves a public link open until someone remembers it. Prefer a time.
+`--expire TIME` sets the limit for either kind: a number with an optional `s`, `m`, `h` or `d`,
+such as `30m`, `8h`, `2d` or `600`. Anything else is an error. `0` means never, which leaves a
+public link open until someone remembers it. Prefer a time.
+
+A foreground link whose `homenv publish` command was killed is closed the next time any
+`homenv publish ...` command runs.
 
 ```bash
 homenv publish dev api --detach --expire 2h

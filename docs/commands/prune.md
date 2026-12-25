@@ -57,7 +57,8 @@ homenv prune --cache
    when that label is an absolute path and the folder no longer holds a `homenv.yaml`. A
    container whose label is empty or is not an absolute path is left alone.
 2. It prints what it will do and asks, unless `--yes` is given.
-3. For each orphaned environment it disconnects the proxy from the environment's network,
+3. For each orphaned environment it deletes the proxy's route file, disconnects the proxy from
+   the environment's network,
    closes any public link (the tunnel containers labelled `homenv.publish=<name>`) and runs
    `docker compose -p <name> down --remove-orphans --rmi local`.
 4. It goes through the certificates in `~/.config/homenv/certs`. Each has a `<name>.root` file

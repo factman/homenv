@@ -130,7 +130,8 @@ POSTGRES_PASSWORD=
 
 On your machine an added database starts with the password `localdev`, which is fine where no
 port is published. A server is different, so the bundle carries no default for any name that
-looks like a password or key (`PASSWORD`, `SECRET`, `TOKEN`, `..._KEY`, `CREDENTIAL`). Until
+looks like a password or key: one that contains `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`,
+`CREDENTIAL`, `KEY`, `APIKEY` or `JWT`, or ends in `_PASS`, `_PWD`, `_SALT` or `_DSN`. Until
 you set each one, Compose refuses to start and names what is missing:
 
 ```text
@@ -148,12 +149,31 @@ A database keeps the password it was first started with. Set the passwords befor
 
 ### Keep the files private
 
-homenv writes `.env` with mode 600. Copying a folder to a server can change that, and `app.env`
-will hold your app's secrets once you fill it in. On the server:
+homenv writes `.env` and `app.env` with mode 600, readable by their owner only. Copying a
+folder to a server can change that, and `app.env` will hold your app's secrets once you fill it
+in. On the server:
 
 ```bash
 chmod 600 .env app.env
 ```
+
+### `.env` files stay out of the image
+
+`homenv package` refuses to build while a `.dockerignore` lets a `.env` file into an image. It
+checks every `.env` and `.env.*` file in each build folder, sub-folders included, against the
+whole `.dockerignore`, `!` lines included. The lines to have:
+
+```text
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+```
+
+A project made before the `**/` lines existed needs them added. See
+[`homenv package`](../commands/package.md).
 
 ### Admin pages stay on the server
 

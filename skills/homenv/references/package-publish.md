@@ -42,7 +42,7 @@ What it produces:
 |---|---|---|
 | `compose.yaml` | Docker Compose | The services with `image:` instead of `build:`, `ports:` for routed services (the project's own on every interface, add-on pages on `127.0.0.1` only), `restart: unless-stopped`, `no-new-privileges` on every service, data under `./data`. `${NAME}` references are kept, except that a password or key with a default becomes `${NAME:?set NAME in .env}` |
 | `.env` | Docker Compose only, to fill `${NAME}` in `compose.yaml`. Nothing in it is passed into a container | The `config:` settings from `homenv.yaml`; `HOMENV_DATA=./data`, `HOMENV_ENV`, `HOMENV_PROJECT`, `HOMENV_NAME`, `HOMENV_DOMAIN`, `HOMENV_HOST`, `HOMENV_ROOT`; per routed service `HOMENV_PORT_<SVC>`, `HOMENV_URL_<SVC>`, `HOMENV_ORIGINS_<SVC>`; then, under a `REQUIRED` heading, the passwords and keys with empty values (for example `POSTGRES_PASSWORD=`); then a commented list of the other names `compose.yaml` uses, each of which has a working default. Written with mode 600 |
-| `app.env` | The app. Passed with `env_file` into the project's own services only, not into add-on services | The variable names found in the project's dotenv files, commented out, with no values |
+| `app.env` | The app. Passed with `env_file` into the project's own services only, not into add-on services | The variable names found in the project's dotenv files, commented out, with no values. Written with mode 600 |
 | `README.txt` | People | The images and the steps to run them, including the required values and the `127.0.0.1` pages |
 | `images.tar.gz` | `docker load` | Only with `--save`: every image the bundle needs |
 
@@ -57,9 +57,10 @@ Facts to rely on:
   only; the user fills it in on the server. Do not fill it with values from the local `.env`
   files yourself.
 - **Passwords have no default in the bundle.** Locally the add-ons use `localdev`. In the bundle,
-  every `${NAME:-default}` whose name looks like a secret (contains `PASSWORD`, `PASSWD`,
-  `SECRET`, `TOKEN` or `CREDENTIAL`, ends in `_KEY`, or is `KEY`) becomes
-  `${NAME:?set NAME in .env}`. The names are in `.env` under `REQUIRED` with empty values, and
+  every `${NAME:-default}` whose name looks like a secret becomes `${NAME:?set NAME in .env}`.
+  A name looks like a secret when it contains `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`,
+  `CREDENTIAL`, `APIKEY` or `JWT`, contains `KEY` at its end or before an underscore, or ends
+  in `_PASS`, `_PWD`, `_SALT` or `_DSN`. The names are in `.env` under `REQUIRED` with empty values, and
   `docker compose up` on the server refuses to start, with `set NAME in .env`, until each is
   set. Tell the user to set each to a long random value (`openssl rand -base64 32`) and to run
   `chmod 600 .env app.env`. Never fill them in with `localdev` or with local values.
@@ -70,15 +71,22 @@ Facts to rely on:
   on every interface. Do not change these bindings.
 - **Every bundle service has `no-new-privileges`**, whatever `no_new_privileges` says in
   `homenv.yaml`.
-- **`.env` files must be kept out of the build.** If the build folder holds a `.env` or `.env.*`
-  file (other than `.env.example`) and `.dockerignore` has no line excluding them, the command
-  stops with `error: this build would copy your .env files, secrets included, into the image.`
-  and prints the fix. The fix: add these three lines to `.dockerignore`, then run it again.
+- **`.env` files must be kept out of the build.** For each build folder of the environment,
+  homenv finds every `.env` and `.env.*` file (other than `.env.example`), sub-folders
+  included, and replays the whole `.dockerignore` (or `Dockerfile.dockerignore`) against each
+  one, `!` lines included. If one would still be copied, the command stops with
+  `error: this build would copy .env files from <folder>, secrets included, into the image.`
+  and prints the fix. Listing only `.env`, or bringing a file back with `!.env.local`, does
+  not pass. `homenv validate` warns about the same thing. The fix: have these lines in that
+  folder's `.dockerignore`, remove any line that brings a `.env` file back, then run it again.
 
   ```text
   .env
   .env.*
   !.env.example
+  **/.env
+  **/.env.*
+  !**/.env.example
   ```
 
   Never remove those lines to get a variable into an image. Variables are given at run time
@@ -90,14 +98,16 @@ Facts to rely on:
   this Docker cannot save the pulled images for that platform, only the built images are saved
   and a `warning:` says the server pulls the rest itself. Relay that warning.
 - An environment that mounts the source (dev) gets the source copied into the image, so the
-  image is self-contained. That copy always leaves out `.env*` files, `.homenv` and `.git`, on
-  top of the project's `.dockerignore`. It still starts the dev command. This works for one platform only.
+  image is self-contained. That copy always leaves out `.env*` files, `.homenv`, `.git`,
+  `.claude`, `**/.npmrc`, `**/.netrc`, `**/.pypirc`, `**/*.pem`, `**/*.key`, `**/id_rsa*`,
+  `**/id_ed25519*`, `**/.aws` and `**/.ssh`, on top of the project's `.dockerignore`. It still starts the dev command. This works for one platform only.
 - On Apple silicon the image is `arm64`. For ordinary servers pass `--platform linux/amd64`.
 - It fails with a clear message if no service has a `build:`.
 - The build uses the Compose project name `<project>-package-<env>`, so a running environment is
   not disturbed.
 - homenv never signs in to a registry. If a push is refused, tell the user to run `docker login`
   themselves. Never ask for or handle their registry password.
+- Packaging removes its working files from `.homenv/run` when it is done.
 - `homenv destroy` removes `.homenv/package` and the images `homenv package` made.
 
 Typical requests:
@@ -131,7 +141,7 @@ Open a link only when the user asks for a public link. The environment must be r
 |---|---|---|
 | `homenv publish [ENV] [SERVICE]` | Prints the link, then blocks until interrupted. An agent should not use this form | no |
 | `homenv publish [ENV] [SERVICE] --detach` (`-d`) | Starts the tunnel, prints the link on stdout, returns. The tunnel keeps running in the background and closes by itself after 8 hours | no |
-| `... --expire TIME` | Sets the time limit: `30m`, `8h`, `2d`, or plain seconds. `0` means never. Default: `8h` with `--detach`, none in the foreground. Never pass `--expire 0`; pass a shorter time when the task is short | no |
+| `... --expire TIME` | Sets the time limit: a number with an optional `s`, `m`, `h` or `d` (`30m`, `8h`, `2d`, `600`). `0` means never. Anything else is an error (`--expire takes a time such as 30m, 8h or 2d (0 = never)`). Default: `8h` with `--detach`, none in the foreground. Never pass `--expire 0`; pass a shorter time when the task is short | no |
 | `homenv publish list` | Table of everything published on this machine: `ENVIRONMENT`, `SERVICE`, `VIA`, `SINCE`, `CLOSES IN` (minutes left, or `never`), `PUBLIC LINK`. Prints `Nothing is published.` when empty. Expired links are closed before it prints | yes |
 | `homenv publish stop` | Closes every link of the current project | yes |
 | `homenv publish stop ENV [SERVICE]` | Closes the links of that environment, or of that one service | yes |
@@ -196,7 +206,11 @@ How it is built, for debugging: one container per link, named
 all capabilities dropped, `no-new-privileges`, and
 the labels `homenv.publish` (the Compose project name, `<project>-<env>`),
 `homenv.publish.project`, `homenv.publish.service`, `homenv.publish.via` and, for a link with a
-time limit, `homenv.publish.expires` (a Unix time). Expiry is enforced by a background timer
-started with the link and again at the next `homenv publish ...` command. `publish list` and
-`publish stop` work from those labels. Publishing the same service again replaces its tunnel. If
+time limit, `homenv.publish.expires` (a Unix time). A foreground link also carries
+`homenv.publish.owner`, the process id of the `homenv publish` command that holds it open.
+Expiry is enforced by a background timer started with the link and again at the next
+`homenv publish ...` command. That command also closes a foreground link whose owner process
+was killed. `publish stop` ends the background timer of a detached link and removes its token
+file. `publish list` and `publish stop` work from those labels. The printed link has control
+characters removed. Publishing the same service again replaces its tunnel. If
 no link is issued within 40 seconds the tunnel is removed and the command fails.

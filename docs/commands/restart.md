@@ -46,6 +46,9 @@ homenv restart dev api
 1. It reads `homenv.yaml` only to work out the Compose project name: `<project>-<env>`, plus a
    suffix in a linked git worktree.
 2. It runs `docker compose -p <name> restart`, followed by any service names you gave.
+3. If the environment has a route file, `~/.config/homenv/dynamic/routes-<name>.yaml`, it
+   writes the file again. A restarted container can come back with another IP address, and the
+   proxy routes by address.
 
 No compose file is read and `.homenv/run/<name>.yaml` is not written again. The containers
 restart exactly as they were created, which is why a change to the compose files, the `.env`

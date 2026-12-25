@@ -63,7 +63,7 @@ the folder. With HTTPS on, [`homenv validate`](../commands/validate.md) and `hom
 compose file that mounts the folder or the key:
 
 ```text
-error: service "app" mounts /path/to/mkcert, which holds the private key of your local certificate authority. Mount only rootCA.pem
+error: service "app" mounts /path/to/mkcert, which holds the private key of your local certificate authority (mount only rootCA.pem)
 ```
 
 To remove the authority from your system and browsers when you no longer want it:

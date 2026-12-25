@@ -18,7 +18,7 @@ How the parts work and how to use them for real projects.
 | [Data and volumes](data-and-volumes.md) | Where data lives, named volumes, starting data, snapshots and database backups. |
 | [Branches and environments](branching.md) | Each environment is tied to a branch or to your working tree. How to add more, such as staging, and promote code from one to the next. |
 | [Project layouts](layouts.md) | A project is a folder with a `homenv.yaml`. That one rule covers every repository shape. |
-| [Editing compose files](compose-files.md) | The compose files are ordinary Docker Compose. homenv adds ports, proxy labels, default memory limits and env files on top, so leave those out. |
+| [Editing compose files](compose-files.md) | The compose files are ordinary Docker Compose. homenv adds ports, default memory limits and env files on top, so leave those out. |
 | [Adding services](add-ons.md) | Databases, caches, storage buckets, a mail catcher, queues and search, one command each. |
 | [Deploying](deploying.md) | Package an environment into images and a bundle that run on any Docker host, and get them there. |
 | [Publishing options](publishing.md) | Temporary public links: what is built in, ngrok, background links, and other methods. |

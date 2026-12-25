@@ -43,6 +43,8 @@ ORDER=15
 - A template of yours with the same name as a built-in one wins.
 - `AGENTS.md`, `CLAUDE.md`, `.gitignore` and `.dockerignore` are added for you unless your
   template includes its own.
+- A project made from one of your own templates does not start approved. `homenv new` tells you
+  to review its `seed:` and `check:` commands with [`homenv trust`](../commands/trust.md).
 
 ---
 

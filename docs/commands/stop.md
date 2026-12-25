@@ -25,7 +25,7 @@ Stops the containers. Memory is released, the containers and data stay, and the 
 |---|---|
 | `ENV` | Environment name. Defaults to `dev` |
 | `--all` | Run in every homenv project at or below the current folder (useful in monorepos) |
-| `--global` | Stop every homenv environment on this machine, whatever folder you are in. Also stops the shared proxy and any running [`homenv publish`](publish.md) |
+| `--global` | Stop every homenv environment on this machine, whatever folder you are in. Also stops and removes the shared proxy and closes any running [`homenv publish`](publish.md). Without a terminal it needs `--yes` |
 
 ## Examples
 
@@ -45,9 +45,12 @@ homenv stop dev --all
 
 1. It reads `homenv.yaml` only to work out the Compose project name: `<project>-<env>`, plus a
    suffix in a linked git worktree.
-2. It disconnects the proxy from the environment's network
-   (`docker network disconnect <name>_default homenv-proxy-traefik-1`); the next
-   [`homenv up`](up.md) connects it again. It removes any tunnel container labelled `homenv.publish=<name>`, so a public link from
+2. It deletes the environment's route file, `~/.config/homenv/dynamic/routes-<name>.yaml`, so
+   the proxy drops its addresses, and disconnects the proxy from the environment's network
+   (`docker network disconnect <name>_default homenv-proxy-traefik-1`). The next
+   [`homenv up`](up.md) writes the file and connects it again. If no route file of any
+   environment is left, the proxy has nothing to do: it is stopped and removed, and the next
+   `homenv up` starts it. It removes any tunnel container labelled `homenv.publish=<name>`, so a public link from
    [`homenv publish --detach`](publish.md) does not outlive its app, and prints
    `Closed the public link(s) of <name>.`
 3. It runs `docker compose -p <name> stop`. The environment is addressed by name and no compose
@@ -62,7 +65,12 @@ container, stopped ones included, and skips those ports.
 
 `--global` does not read any project. It asks Docker for every container with a
 `homenv.project` label, runs `docker compose -p <name> stop` for each Compose project found,
-removes containers labelled `homenv.publish`, and stops the proxy.
+removes containers labelled `homenv.publish`, deletes every route file, and stops and removes
+the proxy. Where there is no terminal it needs `--yes`:
+
+```text
+error: --global acts on every project on this machine: add --yes to confirm
+```
 
 ## See also
 

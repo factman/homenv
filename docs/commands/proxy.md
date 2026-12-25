@@ -17,7 +17,12 @@ homenv proxy up|down|status|logs
 ## Description
 
 The proxy is one Traefik container shared by every project. It starts by itself when a
-project that uses domain names comes up, so you rarely need this command.
+project that uses domain names comes up, and it stops and is removed by itself when the last
+routed environment is stopped. So you rarely need this command.
+
+The proxy has no access to Docker. It reads route files that homenv writes in its own folder,
+one per running routed environment. It answers only requests that come in through your
+machine's own `127.0.0.1` port. A request from inside a container gets `403 Forbidden`.
 
 Projects do not share a network with each other. The proxy joins each environment's own network
 when that environment starts, and leaves it when the environment is stopped, removed or
@@ -50,42 +55,55 @@ homenv proxy up
 ## How it works
 
 The proxy is its own Compose project, `homenv-proxy`, defined in `proxy/compose.yaml` in the
-homenv install. It has two containers:
+homenv install. It has one container:
 
 | Service | Image | Role |
 |---|---|---|
-| `socket` | `tecnativa/docker-socket-proxy:v0.4.2` | The only container that mounts the Docker socket, read-only. It answers read-only questions about containers, networks, events, the version and ping, and refuses every request that changes something (`POST: 0`). 64 MB memory limit |
-| `traefik` | `traefik:v3.8.3` | The proxy itself. It has no Docker socket. It asks `socket` at `tcp://socket:2375`. It listens on `127.0.0.1` only. 128 MB memory limit |
+| `traefik` | `traefik:v3.8.3` | The proxy. It listens on `127.0.0.1` only. 128 MB memory limit |
 
-Both run with `no-new-privileges`. `traefik` has every Linux capability dropped except the one
-that lets it bind ports 80 and 443 (`NET_BIND_SERVICE`). The two talk over `homenv-socket`, an
-internal network that no project joins. Both images are pinned to an exact version and change
-only with a homenv release.
+It runs with `no-new-privileges` and has every Linux capability dropped except the one that lets
+it bind ports 80 and 443 (`NET_BIND_SERVICE`). The image is pinned to an exact version and
+changes only with a homenv release.
 
-So a fault in the proxy does not hand over the Docker socket, and with it the machine. What the
-proxy can still read through the filter is the list of containers with their labels and
-settings.
+Nothing mounts the Docker socket. The proxy does not ask Docker anything, and homenv puts no
+`traefik.*` labels on containers. The proxy's only source of routes is the folder
+`~/.config/homenv/dynamic`, mounted read-only and watched for changes:
 
-Routing needs no configuration file. [`homenv up`](up.md) gives each routed service
-`traefik.*` labels that hold its host name, its container port and the name of its network,
-`<project>-<env>_default`. Then it connects the proxy container to that network with
-`docker network connect`. Traefik watches Docker through the filter, sees the labels, and sends
-each request to the container whose host name matches.
+| File | Written | Holds |
+|---|---|---|
+| `routes-<project>-<env>.yaml` | After [`homenv up`](up.md) and [`homenv restart`](restart.md), one per running routed environment | The host names of the environment, and for each routed service the IP address of its containers on the environment's own network, `<project>-<env>_default`, with the container port |
+| `_local.yaml` | Each time the proxy is started | The rule `homenv-local`: an allow-list that holds the subnet of the `homenv-proxy` network |
+| `<project>-<env>.yaml` | By `homenv up`, with HTTPS on | The certificate of the environment |
 
-The proxy is connected to one network per running routed environment. The environments are not
-connected to each other, so a container of one project cannot reach a container of another
-directly. [`homenv stop`](stop.md), [`homenv down`](down.md), [`homenv destroy`](destroy.md)
-and [`homenv prune`](prune.md) disconnect the proxy from the networks of the environments they
-stop or remove. A recreated proxy container starts with none of these connections, so
-`homenv up` and `homenv proxy up` connect it to every running routed environment again.
+Because the routes come from homenv's own files, a label or a network alias that another project
+puts on its containers cannot add an address or take one over.
+
+The rule `homenv-local` is applied to every entry point. A request that comes in through the
+`127.0.0.1` port arrives from the proxy's own network and is let through. A request from a
+container arrives from a project's network and gets `403 Forbidden`. So a container cannot use
+the proxy's address to reach another project. Containers of one project call each other by service name.
+
+On Docker Desktop (macOS and Windows) one route remains: a container can call the machine itself at `host.docker.internal`, and there it finds every port the machine publishes on `127.0.0.1`, homenv's included. Docker Desktop provides that route and homenv cannot close it. See [Security](../guides/security.md).
+
+The proxy is connected to one network per running routed environment
+(`docker network connect <name>_default homenv-proxy-traefik-1`). The environments are not
+connected to each other, so a container of one project cannot reach a container of another.
+[`homenv stop`](stop.md), [`homenv down`](down.md), [`homenv destroy`](destroy.md),
+[`homenv env remove`](env.md) and [`homenv prune`](prune.md) delete the route file of the
+environment and disconnect the proxy from its network. When no route file is left, the proxy is
+stopped and removed. The next `homenv up` starts it again. `homenv stop --global` and
+`homenv down --global` remove it too.
+
+A recreated proxy container starts with none of these connections, so `homenv up` and
+`homenv proxy up` connect it to every environment that has a route file. A route file whose
+network is gone or was replaced is deleted.
 
 With HTTPS on, `proxy/compose.https.yaml` is added. It opens the HTTPS port and mounts
-`~/.config/homenv/certs` and `~/.config/homenv/dynamic`. Traefik watches the `dynamic` folder,
-where `homenv up` writes one small file per environment that names its certificate.
+`~/.config/homenv/certs`.
 
 | Subcommand | Runs |
 |---|---|
-| `up` | `docker compose up -d` on the proxy files, with the ports from `~/.config/homenv/config`, then `docker network connect <name>_default homenv-proxy-traefik-1` for every running container labelled `traefik.enable=true` |
+| `up` | `docker compose up -d` on the proxy files, with the ports from `~/.config/homenv/config`. Then it writes `_local.yaml` and runs `docker network connect <name>_default homenv-proxy-traefik-1` for every environment that has a route file |
 | `down` | `docker compose down` |
 | `status` | Checks for a running container named `homenv-proxy-traefik` |
 | `logs` | `docker compose logs --tail 100` |

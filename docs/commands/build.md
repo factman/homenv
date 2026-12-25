@@ -20,6 +20,11 @@ Builds the images only. With `--working-tree`, a snapshot environment is built f
 current files under a separate name (`<project>-check`), so it never disturbs a running prod.
 That form is what the templates use in their `check` list.
 
+`build` stops when the compose files have errors, or hold settings that need your approval and
+do not have it: a build `context` outside the project folder, `additional_contexts`, `ssh`,
+build `network: host`, and the others listed under [`homenv validate`](validate.md). Approve
+them with [`homenv trust`](trust.md). On a terminal `build` asks instead.
+
 ## Arguments and options
 
 | Name | Meaning |
@@ -41,15 +46,19 @@ homenv build prod --working-tree
 
 1. It reads `homenv.yaml`. For an environment that has a branch under `branches`, it exports
    that branch (or the `--from` ref) with `git archive` into `.homenv/build/<env>/src` and
-   builds from there.
+   builds from there. The export is refused when the repository's own `.git/config` defines a
+   `filter` program other than git-lfs.
 2. With `--working-tree` it builds from the project folder instead, and changes the Compose
    project name from `<project>-<env>` to `<project>-check`. That keeps the images of a check
    build apart from the images of the real environment.
 3. It resolves the compose files the same way [`homenv up`](up.md) does: `compose.yaml`,
    `compose.<env>.yaml`, any `compose.d/*.yaml`, and the generated `.homenv/run/<name>.yaml`.
-4. It runs `docker compose -p <name> build`, followed by any service names you gave.
+4. It runs the rule checks without printing them and stops on an error
+   (`the compose files have errors: run 'homenv validate prod'`). Then it stops if a compose
+   setting is never allowed, or needs approval and is not approved for this environment.
+5. It runs `docker compose -p <name> build`, followed by any service names you gave.
 
-It does not run the rule checks, assign ports, start the proxy or start any container.
+It does not assign ports, start the proxy or start any container.
 
 ---
 

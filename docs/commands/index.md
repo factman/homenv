@@ -55,7 +55,7 @@ Commands marked with * ask questions when run on a terminal. Every answer also h
 | [`homenv validate`](validate.md) | Check the compose files and homenv.yaml against the rules. |
 | [`homenv check`](check.md) | Run the project's checks: tests, lint, a production build. |
 | [`homenv seed`](seed.md) | Fill an environment with starting data again. Runs by itself on a first start. |
-| [`homenv trust`](trust.md) | Show and approve the `seed` and `check` commands, which run on your machine. |
+| [`homenv trust`](trust.md) | Show and approve the `seed` and `check` commands, which run on your machine, and the compose settings that reach outside the project. |
 | [`homenv destroy`](destroy.md) * | Remove everything homenv created for a project. |
 
 Inside a project, `ENV` defaults to `dev`.

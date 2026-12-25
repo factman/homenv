@@ -23,7 +23,9 @@ Works with PostgreSQL, MySQL, MariaDB and MongoDB services, whether they came fr
 uses the credentials the container was started with, so there is nothing to configure.
 
 - `dump` writes the database to a file. Without `--out` the file goes to `.homenv/backups/`,
-  named after the environment, the service and the time.
+  named after the environment, the service and the time. With `--out FILE`, the file must be
+  inside the project folder, not under `.git`, `.claude` or `.homenv/run`, and must not exist
+  yet. The dump is created readable by its owner only.
 - `restore` loads a dump file. **It replaces what is in the database.**
 - `copy` dumps one environment and restores it into another, for example to bring prod data
   into dev. **It replaces the target's database.**
@@ -39,7 +41,7 @@ question.
 | `FILE` | The dump file to load |
 | `FROM_ENV, TO_ENV` | Source and target environments for `copy` |
 | `--service NAME` | Which database service, when the environment has more than one |
-| `--out FILE` | Where `dump` writes. Defaults to a timestamped file in `.homenv/backups/` |
+| `--out FILE` | Where `dump` writes: a new file inside the project folder. Defaults to a timestamped file in `.homenv/backups/` |
 | `--yes` | Do not ask before overwriting |
 
 ## Examples
@@ -50,10 +52,10 @@ Back up the dev database:
 homenv db dump
 ```
 
-Back up prod to a file you name:
+Back up prod to a file you name, inside the project:
 
 ```bash
-homenv db dump prod --out ~/backups/prod.sql
+homenv db dump prod --out backups/prod-before-migration.sql
 ```
 
 Load a backup into dev:
@@ -77,8 +79,11 @@ homenv db copy prod dev
 2. It runs the database's own tool inside that container with `docker exec`. The user name,
    password and database name are read from the container's environment variables, the same
    ones the image used to create the database.
-3. `dump` streams the tool's output to the file on your machine. A failed or empty dump is
-   deleted. `restore` streams the file into the container.
+3. `dump` checks the `--out` path first. It resolves the folder, links included, and stops
+   unless the file would be inside the project folder, outside `.git`, `.claude` and
+   `.homenv/run`, and does not exist yet, as a file or as a link. It creates the file with
+   mode 600, then streams the tool's output into it. A failed or empty dump is deleted.
+   `restore` streams the file into the container.
 4. `copy` dumps the source environment into `.homenv/backups/`, asks, then restores that file
    into the target. The dump file is kept.
 
@@ -90,6 +95,19 @@ homenv db copy prod dev
 | MongoDB | `mongodump --archive` | `mongorestore --drop --archive` | `MONGO_INITDB_ROOT_USERNAME`, `MONGO_INITDB_ROOT_PASSWORD` |
 
 ## Notes
+
+A dump holds whatever the database holds, so `--out` is strict:
+
+```text
+error: --out must be a file inside the project folder (/path/to/myapp). Copy the dump elsewhere yourself afterwards.
+```
+
+```text
+error: /path/to/myapp/backups/prod.sql already exists. Choose a new name; homenv does not overwrite a file with a dump.
+```
+
+To keep a dump somewhere else, copy it there yourself afterwards. Git-ignore the folder you
+dump into, or use the default, `.homenv/backups/`, which already is.
 
 SQL dumps are plain text; MongoDB dumps are an archive file. `.homenv/` is git-ignored, so backups
 are not committed. [`homenv destroy`](destroy.md) leaves `.homenv/backups/` in place.

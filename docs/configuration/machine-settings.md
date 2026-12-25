@@ -38,10 +38,11 @@ PROJECT_MEMORY=4g
 | Path | Holds |
 |---|---|
 | `~/.config/homenv/certs/` | One HTTPS certificate per environment |
-| `~/.config/homenv/dynamic/` | Proxy configuration for those certificates |
+| `~/.config/homenv/dynamic/` | What the proxy reads: one `routes-<project>-<env>.yaml` per running routed environment, `_local.yaml` (the rule that lets only your machine in), and the entries for the certificates |
 | `~/.config/homenv/bin/` | The downloaded certificate tool |
-| `~/.config/homenv/trust/` | Your approvals of projects' `seed:` and `check:` commands, one small file per project folder. See [`homenv trust`](../commands/trust.md) |
-| `~/.config/homenv/publish/` | The private ngrok token file of an open ngrok link (mode 600). Removed when the link closes |
+| `~/.config/homenv/trust/` | Your approvals, one small file per project folder: the `seed:` and `check:` commands, and each environment's compose settings that reach outside the project. See [`homenv trust`](../commands/trust.md) |
+| `~/.config/homenv/skill-targets` | The folders [`homenv skill install`](../commands/skill.md) copied the agent skill into |
+| `~/.config/homenv/publish/` | The private ngrok token file of an open ngrok link (mode 600) and the timer of a link with a time limit. Removed when the link closes |
 | `~/.config/homenv/templates/` | [Your own templates](../guides/custom-templates.md) |
 
 ## Environment variables homenv reads

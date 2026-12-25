@@ -3,17 +3,14 @@
 services:
   traefik:
     command:
-      - --providers.docker=true
-      - --providers.docker.endpoint=tcp://socket:2375
-      - --providers.docker.exposedbydefault=false
-      - --providers.docker.network=homenv-proxy
       - --providers.file.directory=/dynamic
       - --providers.file.watch=true
       - --entrypoints.web.address=:80
+      - --entrypoints.web.http.middlewares=homenv-local@file
       - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.http.middlewares=homenv-local@file
       - --log.level=WARN
     ports:
       - "127.0.0.1:${HOMENV_HTTPS_PORT:-443}:443"
     volumes:
       - ${HOMENV_STATE}/certs:/certs:ro
-      - ${HOMENV_STATE}/dynamic:/dynamic:ro

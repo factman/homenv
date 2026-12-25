@@ -45,6 +45,10 @@ A link opened with `--detach` stays open after you close the terminal. It closes
 after 8 hours unless you set another time with `--expire`. Check `homenv publish list` and
 close what you no longer need.
 
+A foreground link belongs to the `homenv publish` command that opened it. If that command is
+killed without a chance to clean up, the tunnel is closed the next time any
+`homenv publish ...` command runs, `homenv publish list` included.
+
 ## Providers
 
 | | `cloudflare` (default) | `ngrok` |
@@ -86,7 +90,7 @@ to the tunnel container through a private file, not as a container variable that
 | File | `~/.config/homenv/publish/homenv-publish-<project>-<env>-<service>.yml` |
 | Access | The folder has mode 700 and the file mode 600: only your user reads it |
 | In the container | Mounted read-only |
-| Removed | When the link closes: on Ctrl-C, `homenv publish stop`, expiry, or when the environment stops |
+| Removed | When the link closes: on Ctrl-C, `homenv publish stop`, expiry, or when the environment stops. A token file whose link is gone is removed by the next `homenv publish ...` command |
 
 ## Arguments and options
 
@@ -95,7 +99,7 @@ to the tunnel container through a private file, not as a container variable that
 | `ENV` | Environment name. Defaults to `dev` |
 | `SERVICE` | A service listed under `routes`. Defaults to the main service |
 | `--detach, -d` | Start the tunnel, print the link and return. The tunnel keeps running, for 8 hours unless `--expire` says otherwise |
-| `--expire TIME` | Close the link by itself after this long: `30m`, `8h`, `2d`, or plain seconds. `0` means never. Default: `8h` with `--detach`, no limit in the foreground |
+| `--expire TIME` | Close the link by itself after this long: a number with an optional `s`, `m`, `h` or `d`, such as `30m`, `8h`, `2d` or `600`. `0` means never. Anything else is an error; a typo does not mean "never". Default: `8h` with `--detach`, no limit in the foreground |
 | `--via cloudflare\|ngrok` | The tunnel provider. Defaults to `publish_via` in `homenv.yaml`, else `cloudflare` |
 | `--domain NAME` | ngrok only: the fixed domain to publish on. Must be a plain host name |
 | `--keep-host` | Pass the public host name through to your app. By default the app sees `localhost`, because dev servers refuse host names they do not know |
@@ -138,6 +142,12 @@ Publish in the background for half an hour:
 homenv publish dev api --detach --expire 30m
 ```
 
+A value that is not a time is refused:
+
+```text
+error: --expire takes a time such as 30m, 8h or 2d (0 = never)
+```
+
 ## homenv publish list
 
 ```bash
@@ -151,7 +161,8 @@ shop-dev     web      ngrok       2 hours ago     never      https://shop.ngrok.
 ```
 
 `CLOSES IN` is the time left in minutes, or `never` for a link with no limit. Links whose time
-is up are closed before the list is printed.
+is up, and foreground links whose `homenv publish` command is gone, are closed before the list
+is printed. The link is printed with control characters removed.
 
 It covers every project on the machine and works from any folder. With nothing published it
 prints `Nothing is published.`
@@ -181,6 +192,9 @@ homenv publish stop dev api
 homenv publish stop --all
 ```
 
+`publish stop` also ends the background timer of a link that had a time limit, and removes its
+token file.
+
 Links are also closed for you when their environment goes away: [`homenv stop`](stop.md),
 [`homenv down`](down.md), [`homenv env remove`](env.md), [`homenv destroy`](destroy.md) and
 [`homenv prune`](prune.md) close the public links of the environments they stop or remove, and
@@ -201,11 +215,13 @@ print `Closed the public link(s) of <name>.` A detached tunnel would otherwise o
    | `homenv.publish.service` | The service |
    | `homenv.publish.via` | `cloudflare` or `ngrok` |
    | `homenv.publish.expires` | When the link closes, as a Unix time. Absent for a link with no limit |
+   | `homenv.publish.owner` | The process id of the `homenv publish` command that holds a foreground link open. Absent with `--detach` |
 
    Because it sits on the same network, it reaches your service by
    its service name and container port (`app:3000`). No port on your machine is opened for it.
 3. The tunnel program in that container dials out to the provider and receives a public address.
-   homenv reads the address from the container's log and prints it.
+   homenv reads the address from the container's log, removes control characters from it and
+   prints it.
 4. Requests to the public address travel provider → tunnel container → your service. The `Host`
    header is rewritten to `localhost` unless you pass `--keep-host`.
 5. In the foreground, homenv waits on the container. On Ctrl-C the tunnel container is removed
@@ -213,13 +229,20 @@ print `Closed the public link(s) of <name>.` A detached tunnel would otherwise o
    leaves the container running. If no link arrives within 40 seconds, the container is removed
    in both cases.
 6. A time limit is enforced in two ways. When the link opens, homenv starts a background timer
-   on your machine that removes the tunnel container when the time is up. And every
+   on your machine that removes the tunnel container when the time is up, and records the
+   timer's process id in `~/.config/homenv/publish/<container name>.timer`. And every
    `homenv publish ...` command first removes any tunnel whose `homenv.publish.expires` label is
-   in the past, which covers a timer that did not survive a restart of the machine.
-7. `homenv publish list` runs `docker ps --filter label=homenv.publish` and reads each link back
+   in the past, which covers a timer that did not survive a restart of the machine. `--expire`
+   is checked first: it must be a number of at most nine digits with an optional `s`, `m`, `h`
+   or `d`.
+7. The same clean-up removes a tunnel whose `homenv.publish.owner` process no longer exists,
+   which covers a foreground `homenv publish` that was killed. Then it ends the timers and
+   deletes the token files of links that are gone.
+8. `homenv publish list` runs `docker ps --filter label=homenv.publish` and reads each link back
    from the container's log. `homenv publish stop` runs `docker rm -f` on the containers that
-   match the labels. Neither keeps a record anywhere else, so the list is always what is really
-   running.
+   match the labels, then runs the clean-up of step 7, which ends their timers and removes
+   their token files. Neither keeps a record of the links anywhere else, so the list is always
+   what is really running.
 
 Publishing the same service again replaces its earlier tunnel.
 

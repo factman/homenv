@@ -130,8 +130,9 @@ unverified leaves the machine. Ask the user before pushing.
 In a linked git worktree, homenv appends the worktree folder name to the environment:
 `myapp-dev-fix-login`, with URLs `web.myapp-dev-fix-login.localhost` and data in that worktree's
 own `.homenv/data`. Several agents can each run `homenv up dev` in their own worktree without
-colliding. When finished with a worktree, run `homenv destroy --yes` there before removing it: it only
-affects that worktree's environment, and removes its containers and images.
+colliding. When finished with a worktree, its environment should be removed before the folder is:
+`homenv destroy` there affects only that worktree's environment and removes its containers and
+images. `destroy` is on the "ask first" list: ask the user, then run `homenv destroy --yes`.
 
 ## The check
 

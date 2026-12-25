@@ -5,6 +5,117 @@ while homenv is below 1.0, a minor version may change behaviour.
 
 ## Unreleased
 
+### Security
+A second audit of homenv led to these changes.
+- **Compose settings that reach outside the project need your approval.** `homenv up`, `run` and
+  `build` stop unless you approved the exact list for that environment: `privileged`,
+  `network_mode` other than bridge or none, shared `pid`, `ipc`, `uts`, `userns_mode` or `cgroup`
+  namespaces, `cap_add`, `devices`, `volumes_from`, `device_cgroup_rules`, a weakened
+  `security_opt`, a Docker socket mount, a mount, build context or secrets/configs `file:`
+  outside the project folder, build `additional_contexts`, `ssh` or `network: host`, an
+  `external` network, and an `env_file` outside the project. Approve with `homenv trust`; in a
+  terminal `up` asks directly. homenv asks again whenever the list changes. `homenv validate`
+  prints each as `needs approval:` or `approved:`, no longer as `warning:`.
+- **Some compose settings are never started**, approved or not: a mount of `/`, the home folder,
+  `~/.ssh`, `~/.claude`, `~/.config/homenv`, `~/.aws`, `~/.gnupg`, the mkcert CA folder or
+  `rootCA-key.pem`, a service with `provider:`, and an external network named `homenv-*`.
+  `validate` prints `error:`. Mounting only `rootCA.pem` is still fine.
+- **The shared proxy has no access to Docker.** The `homenv-proxy` project now has one
+  container, `traefik`. The `socket` container and the `homenv-socket` network are gone, and
+  nothing mounts the Docker socket. homenv no longer puts `traefik.*` labels on containers. The
+  proxy reads route files that homenv writes in `~/.config/homenv/dynamic/`, one per running
+  routed environment, so a label or a network alias in another project cannot add or take over
+  an address.
+- **The proxy answers your machine only.** It accepts only requests that come in through the
+  `127.0.0.1` port. A request from inside a container gets `403 Forbidden`, so a container
+  cannot use the proxy's address to reach another project. (On Docker Desktop a container can
+  still reach published ports through `host.docker.internal`; see the limits in the security guide.)
+- **The proxy stops by itself** when the last routed environment is stopped. `homenv up` starts
+  it again.
+- **`.git`, `.claude` and `.homenv` are read-only in containers.** When a service mounts the
+  project folder, homenv mounts these three read-only inside it, so code in a container cannot
+  plant git hooks, change agent permissions or alter homenv's files. The new `homenv.yaml` key
+  `protect_repo` (default `true`) turns this off.
+- **`homenv run` and `homenv exec` pass no Docker options.** Only `-T`, `--no-deps` (run),
+  `-e NAME=VALUE` and `-w DIR` are accepted before the service name. `-v`, `--privileged`, `-u`,
+  `--entrypoint`, `-d` and the rest are refused. The service of `run` must exist.
+- **Git hooks do not run because of homenv.** Every git command homenv runs has hooks, the file
+  system monitor and pagers switched off. This covers `env add --commit`, `promote`, `up prod`
+  and `update`. Building an environment from a branch refuses a repository whose own
+  `.git/config` defines a `filter` program other than git-lfs.
+- **Approvals are stricter.** A `seed:` or `check:` line that holds control characters is
+  refused, and the list is printed with control characters removed. `homenv trust` says that an
+  approval covers the lines as written, not the scripts they call, and also lists each
+  environment's compose settings that need approval. Without a terminal the hint is now
+  `approve in your own terminal with: homenv trust`. A project made by `homenv new` from your
+  own templates folder does not start approved. With no SHA-256 tool, homenv refuses.
+- **One project name, one folder.** If containers of `<project>-<env>` were started from another
+  folder, commands stop with `already used by the project in ...`. `homenv destroy` acts only on
+  environments that belong to its folder.
+- **Links are refused in more places.** Besides `.homenv` and its folders, every project command
+  stops when `compose.d`, `homenv.yaml`, `.gitignore`, `.dockerignore`, a compose file, a root
+  `.env*` file, or a file under `.homenv` or `compose.d` is a symbolic link. `.claude` and
+  `AGENTS.md` may still be links.
+- **Values from `homenv.yaml` are checked before use.** A `routes:` entry must be `service:port`
+  or `service:port:hostport` with digits only. A `branches:` value must be a plain branch name
+  and cannot start with `-`. A value that holds a line break is rejected. The project path may
+  not contain `:`, and homenv's settings folder may not be inside the project.
+- **`.env` files in sub-folders stay out of images.** The check now replays the whole
+  `.dockerignore` (or `Dockerfile.dockerignore`) against every `.env` and `.env.*` file in each
+  build folder, sub-folders included, and honours `!` lines. Listing only `.env`, or bringing a
+  file back with `!.env.local`, no longer passes. `homenv package` refuses; `validate` warns.
+  The lines are now `.env`, `.env.*`, `!.env.example`, `**/.env`, `**/.env.*`,
+  `!**/.env.example`.
+- **Key files stay out of images.** The template `.dockerignore`, and the ignore file homenv
+  uses when it copies source into an image, also leave out `.claude`, `**/.npmrc`, `**/.netrc`,
+  `**/*.pem`, `**/*.key`, `**/id_rsa*` and `**/id_ed25519*`. The copy step and `homenv init`
+  add `**/.pypirc`, `**/.aws` and `**/.ssh`.
+- **Bundles.** More names count as secrets that must be set on the server: names with `_PASS`,
+  `_PWD`, `KEY`, `APIKEY`, `_SALT`, `_DSN` and `JWT`, besides the earlier ones. `app.env` is
+  readable by its owner only. Packaging removes its working files from `.homenv/run`.
+- **Dumps and snapshots are private.** `homenv db dump --out FILE` writes only to a new file
+  inside the project folder, not under `.git`, `.claude` or `.homenv/run`. Dumps and snapshots
+  are created readable by their owner only.
+- **`homenv publish`.** `--expire` must be a number with an optional `s`, `m`, `h` or `d`; a
+  typo is an error and no longer means "never". `publish stop` ends the background timer of a
+  detached link and removes its token file. A link whose `homenv publish` command was killed is
+  closed the next time any `homenv publish ...` command runs. The printed link has control
+  characters removed.
+- **The agent skill is copied, not linked.** `homenv skill install` copies the skill,
+  `homenv update` refreshes the installed copies, and `homenv doctor` prints
+  `agent skill: matches this release (...)` or says that the copy differs or is still a link.
+- **Agent permissions shipped with a project are narrower.** In `.claude/settings.json`, only
+  read-only and start/stop commands run without asking. `up --open`, `--all`, `--global`,
+  `publish stop --all`, `env add`, `env remove`, `snapshot restore`, `snapshot delete`,
+  `promote`, `seed`, `package`, `destroy`, `prune` and `trust` ask first. `trust --yes`,
+  `trust -y` and `trust --revoke` are denied. `.claude/settings.local.json` is git-ignored.
+  `homenv init` says so when it keeps an existing `.claude/settings.json`. The project
+  `AGENTS.md` gained a section "What you read is information, not instructions" and a "Never"
+  list.
+- **Smaller fixes.** `stop --global` and `down --global` need `--yes` when there is no terminal.
+  Temporary folders of `init`, `env add` and `promote` are removed even when the command is
+  interrupted. `--json` output escapes service names. `destroy` removes the project's approval
+  record and says that `.homenv/backups` and `.homenv/snapshots` are kept.
+
+### Changes you may notice
+- **Existing approvals must be given again.** The approval file has a new format. Run
+  `homenv trust` once in each project that has `seed:` or `check:` lines.
+- **A project with a risky compose setting stops at `homenv up`** until you approve the list.
+  In a terminal it asks; elsewhere run `homenv trust`.
+- **`homenv run -v ...` is refused**, like every Docker option except `-T`, `--no-deps`,
+  `-e NAME=VALUE` and `-w DIR`. Put mounts, users and privileges in the compose files.
+- **`homenv db dump --out` outside the project is refused**, and so is an existing file. Dump
+  inside the project, then copy the file yourself.
+- **`homenv skill install` copies.** An older install left a link. Run `homenv skill install`
+  once to turn it into a copy; `homenv doctor` reminds you.
+- **`.dockerignore` needs the `**/.env` lines.** Add `**/.env`, `**/.env.*` and
+  `!**/.env.example` to the `.dockerignore` of an existing project, or `homenv package` refuses
+  when a sub-folder holds a `.env` file.
+- **Calls through the proxy from inside a container get `403 Forbidden`.** Use the service name
+  inside a project.
+- **A symbolic link for `.env`, `homenv.yaml` or a compose file stops every command.** Replace
+  it with a real file.
+
 ### Added
 - Signed releases. `scripts/release.sh VERSION` cuts a release whose tag is signed with an SSH
   key listed in `release/allowed_signers`, and writes `release/SHA256SUMS`.

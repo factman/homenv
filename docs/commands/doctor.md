@@ -17,8 +17,8 @@ homenv doctor
 ## Description
 
 Reports the homenv version and install folder, Docker, Compose, whether the Docker daemon is
-reachable, git, the proxy, HTTPS and the certificate authority, the machine-wide settings, and
-whether homenv is on your PATH. It exits with an error if something required is missing.
+reachable, git, the proxy, the installed agent skill, HTTPS and the certificate authority, the
+machine-wide settings, and whether homenv is on your PATH. It exits with an error if something required is missing.
 
 ## Examples
 
@@ -40,13 +40,15 @@ any folder.
 | Daemon | `docker info`, which also gives the CPU count and memory |
 | Proxy | Is a container named `homenv-proxy-traefik` running? |
 | git | `git --version` |
+| Agent skill | For each folder that [`homenv skill install`](skill.md) copied into: `diff -rq` between the install's `skills/homenv` and the copy. Prints `agent skill: matches this release (...)`, or says that the copy differs, or that it is still a link |
 | HTTPS | When on: is `mkcert` on `PATH` or in `~/.config/homenv/bin`, and does its authority folder hold `rootCA.pem`? |
 | Settings | Read from `~/.config/homenv/config`, or the defaults when the file does not exist yet |
 | PATH | Does `PATH` contain the install's `bin` folder? |
 
 The exit status is 1 when Docker, Compose, the daemon or git is missing, or when HTTPS is on but
-mkcert or its certificate authority is missing. A stopped proxy, HTTPS being off and a missing
-PATH entry are reported but are not errors.
+mkcert or its certificate authority is missing. A stopped proxy, HTTPS being off, a skill copy
+that differs and a missing PATH entry are reported but are not errors. A stopped proxy is normal
+when no routed environment is running: it stops by itself.
 
 ## See also
 

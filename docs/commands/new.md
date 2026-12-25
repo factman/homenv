@@ -21,8 +21,10 @@ with a `main` branch (for prod), a `dev` branch (checked out) and a pre-push hoo
 [`homenv check`](check.md). Inside an existing git repository it only creates the files and
 commits nothing.
 
-The new project's `seed:` and `check:` commands are approved from the start, because they come
-from homenv's own template. If you change them later, homenv asks again. See
+A project made from one of homenv's own templates has its `seed:` and `check:` commands
+approved from the start, because they come from homenv. A project made from a template in your
+own templates folder, `~/.config/homenv/templates/`, does not: `new` tells you to review its
+commands with `homenv trust`. If you change the commands later, homenv asks again. See
 [`homenv trust`](trust.md).
 
 On a terminal, anything you leave out is asked for, including a choice of database when you
@@ -71,8 +73,10 @@ homenv new api ~/code/api --template fastify --with postgres,redis,mailpit
    `templates/<template>` in the homenv install. A template is a folder with a `template.conf`.
 2. It creates the project folder and copies the template into it, without `template.conf`. Then
    it copies the shared files from `templates/_common` (such as `AGENTS.md` and `.gitignore`)
-   where the template has no file of its own. The shared `.dockerignore` leaves `.env` files out
-   of every image build.
+   where the template has no file of its own. The shared `.dockerignore` leaves `.env` files,
+   `.claude` and common key files (`**/.npmrc`, `**/.netrc`, `**/*.pem`, `**/*.key`,
+   `**/id_rsa*`, `**/id_ed25519*`) out of every image build. The shared `.gitignore` lists
+   `.claude/settings.local.json`.
 3. It replaces the placeholder `__PROJECT__` with the project name in every file.
 4. For each `--with` name it does what [`homenv add`](add.md) does: it writes
    `compose.d/<addon>.yaml`, connected to the service that `template.conf` names in `DB_SERVICE`.
@@ -80,8 +84,10 @@ homenv new api ~/code/api --template fastify --with postgres,redis,mailpit
 6. Outside a git repository it runs `git init -b main`, commits everything, runs
    `git checkout -b dev`, and writes `.git/hooks/pre-push`, which runs `homenv check`. If the
    commit fails (for example, git has no user name yet), it warns and carries on.
-7. It stores the approval for the project's `seed:` and `check:` lines in
-   `~/.config/homenv/trust/`, as [`homenv trust --yes`](trust.md) would.
+7. When the template is one of homenv's own, it stores the approval for the project's `seed:`
+   and `check:` lines in `~/.config/homenv/trust/`, as [`homenv trust`](trust.md) would. For a
+   template from your own templates folder it stores nothing and prints
+   `This project came from your own template (<folder>). Review its commands with: homenv trust`.
 
 No Docker command runs. The first [`homenv up`](up.md) builds the images.
 

@@ -101,7 +101,11 @@ homenv up staging
    rebuilds the environment.
 
 The merge in a temporary worktree is why your checkout is never switched and your uncommitted
-work is never touched.
+work is never touched. The temporary folder is removed even when the command is interrupted.
+
+Every git command homenv runs has hooks, the file system monitor and pagers switched off
+(`core.hooksPath=/dev/null`, `core.fsmonitor=false`, `core.pager=cat`). So a hook file in the
+repository, such as `post-merge` or `post-checkout`, does not run because of a promotion.
 
 ## Notes
 

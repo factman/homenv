@@ -9,3 +9,17 @@ tmp
 .env
 .env.*
 !.env.example
+**/.env
+**/.env.*
+!**/.env.example
+# files that hold credentials or steer tools on your machine
+.claude
+**/.npmrc
+**/.netrc
+**/.pypirc
+**/.aws
+**/.ssh
+**/*.pem
+**/*.key
+**/id_rsa*
+**/id_ed25519*

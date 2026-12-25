@@ -1,40 +1,24 @@
 # The one shared piece of homenv: routes http://<service>.<project>-<env>.<domain> to containers.
 # Managed by `homenv proxy up|down`. It listens on 127.0.0.1 only, never on your network.
 #
-# The proxy never touches the Docker socket. It asks 'socket', a filter that answers read-only
-# questions about containers and nothing else, over a network no project is on.
+# The proxy has no access to Docker. It routes from files homenv writes in its own folder
+# (/dynamic), one per running environment, and answers only requests that come in through the
+# 127.0.0.1 port (the 'homenv-local' rule in /dynamic/_local.yaml).
 name: homenv-proxy
 services:
-  socket:
-    image: tecnativa/docker-socket-proxy:v0.4.2
-    environment:
-      CONTAINERS: 1
-      NETWORKS: 1
-      EVENTS: 1
-      VERSION: 1
-      PING: 1
-      POST: 0
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    networks: [homenv-socket]
-    security_opt:
-      - no-new-privileges:true
-    mem_limit: 64m
-    cpus: 0.25
-    restart: unless-stopped
   traefik:
     image: traefik:v3.8.3
-    depends_on: [socket]
     command:
-      - --providers.docker=true
-      - --providers.docker.endpoint=tcp://socket:2375
-      - --providers.docker.exposedbydefault=false
-      - --providers.docker.network=homenv-proxy
+      - --providers.file.directory=/dynamic
+      - --providers.file.watch=true
       - --entrypoints.web.address=:80
+      - --entrypoints.web.http.middlewares=homenv-local@file
       - --log.level=WARN
     ports:
       - "127.0.0.1:${HOMENV_HTTP_PORT:-80}:80"
-    networks: [homenv-proxy, homenv-socket]
+    volumes:
+      - ${HOMENV_STATE}/dynamic:/dynamic:ro
+    networks: [homenv-proxy]
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
@@ -44,6 +28,3 @@ services:
 networks:
   homenv-proxy:
     name: homenv-proxy
-  homenv-socket:
-    name: homenv-socket
-    internal: true

@@ -23,8 +23,15 @@ project (worktree environments and check builds included), its HTTPS certificate
 Data is kept unless you add `--data`.
 
 Always kept, with or without `--data`: database backups in `.homenv/backups/` and snapshots in
-`.homenv/snapshots/`. homenv says so when snapshots exist. Remove them with
-[`homenv snapshot delete`](snapshot.md) or by deleting the folder.
+`.homenv/snapshots/`. homenv says so when one of the two folders exists:
+
+```text
+  Snapshots (.homenv/snapshots) and database dumps (.homenv/backups) are kept either way; delete those folders yourself to remove them.
+```
+
+It acts only on environments that belong to this folder. A name whose containers were started
+from another folder is left alone. It also removes the project's approval record (see
+[`homenv trust`](trust.md)), so a folder made at the same path later starts unapproved.
 
 It lists what will be removed and asks you to type the project name.
 
@@ -51,12 +58,16 @@ homenv destroy --data
 
 ## How it works
 
-1. It stops if `.homenv` or one of its folders is a symbolic link (see the note below). Then it
-   collects the Compose project names that belong to this folder: every container labelled
-   `homenv.root=<project folder>`, plus every `.homenv/run/<name>.yaml` file. That is how
-   stopped environments, worktree environments and check builds are found.
+1. It stops if `.homenv`, one of its folders or one of homenv's files is a symbolic link (see
+   the note below), or if the containers of `<project>-dev` were started from another folder.
+   Then it collects the Compose project names that belong to this folder: every container
+   labelled `homenv.root=<project folder>`, plus every `.homenv/run/<name>.yaml` file whose
+   name starts with the project name. That is how stopped environments, worktree environments
+   and check builds are found. A name taken from a file counts only when no other folder owns
+   containers of that name (their `homenv.root` label).
 2. It prints the list and asks for the project name, unless `--yes` is given.
-3. For each name it disconnects the proxy from the environment's network and removes the tunnel
+3. For each name it deletes the proxy's route file, disconnects the proxy from the
+   environment's network and removes the tunnel
    containers labelled `homenv.publish=<name>`, which closes the environment's public links. Then it runs `docker compose -p <name> down --remove-orphans --rmi local`, then
    removes any image still labelled with that Compose project. With `--data` it adds
    `--volumes` and removes the named volumes labelled with the project.
@@ -64,21 +75,28 @@ homenv destroy --data
    `dynamic/<name>.yaml` entry from `~/.config/homenv/`.
 5. It deletes `.homenv/build`, `.homenv/run` and `.homenv/package`. With `--data` it also
    deletes `.homenv/data`. `.homenv/snapshots` and `.homenv/backups` are left in place.
+6. It deletes the approval file of this project folder from `~/.config/homenv/trust/`.
 
 Your source files, `homenv.yaml`, the compose files and the `.env` files are not touched.
 
 ## Notes
 
-After `destroy --data`, deleting the project folder leaves nothing behind on the machine,
-apart from the small approval file of [`homenv trust`](trust.md) in `~/.config/homenv/trust/`.
-Remove that one with `homenv trust --revoke` before you destroy, if you want it gone.
+After `destroy --data`, deleting the project folder leaves nothing behind on the machine. The
+approval file of [`homenv trust`](trust.md) is removed too.
+
+If another folder uses the same `project:` name and has containers, `destroy` stops like every
+other project command:
+
+```text
+error: 'myapp-dev' is already used by the project in /path/to/other. Two folders cannot share a project name: change 'project:' in /path/to/myapp/homenv.yaml, or run 'homenv destroy' there first.
+```
 
 `destroy` deletes folders, so it never follows a link. If `.homenv`, or one of `data`,
 `data/dev`, `build`, `build/dev`, `run`, `package`, `snapshots`, `snapshots/dev` or `backups`
 inside it, is a symbolic link, homenv stops before removing anything:
 
 ```text
-error: /path/to/myapp/.homenv/data is a symbolic link. homenv writes and deletes inside .homenv, so it refuses to follow a link there. Replace it with a real folder.
+error: /path/to/myapp/.homenv/data is a symbolic link. homenv writes and deletes there, so it refuses to follow a link. Replace it with a real file or folder.
 ```
 
 Every project command makes this check, so nothing outside the project folder is deleted.

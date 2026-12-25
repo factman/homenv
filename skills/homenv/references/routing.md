@@ -44,32 +44,36 @@ https://myapp-dev.localhost                 when HTTPS is on (domain names only)
 
 ## Domain names
 
-1. On `homenv up`, homenv writes a generated compose override (`.homenv/run/<name>.yaml`) with
-   proxy labels for each routed service. Every service, routed or not, stays on the
-   environment's own network, `<project>-<env>_default`. Projects share no network.
-2. It starts the proxy if needed: one Traefik container, bound to `127.0.0.1`, that watches
-   Docker and picks the labels up within a second or two. Then it connects the proxy container
-   to the environment's network (`docker network connect`), so the proxy reaches the routed
-   services. `homenv stop`, `down`, `destroy` and `prune` disconnect it again.
+1. On `homenv up`, homenv writes a generated compose override (`.homenv/run/<name>.yaml`). It
+   holds no proxy labels. Every service, routed or not, stays on the environment's own network,
+   `<project>-<env>_default`. Projects share no network.
+2. It starts the proxy if needed: one Traefik container (`traefik:v3.8.3`), bound to
+   `127.0.0.1`. Then it connects the proxy container to the environment's network
+   (`docker network connect`) and writes `~/.config/homenv/dynamic/routes-<project>-<env>.yaml`.
+   That file names each routed container by its IP address on that network, and it is the only
+   thing the proxy routes from. `homenv restart` writes it again. `homenv stop`, `down`,
+   `destroy`, `env remove` and `prune` delete it and disconnect the proxy.
 3. A request to `api.myapp-dev.localhost` resolves to `127.0.0.1`, reaches the proxy on port 80
    (or 443) and is forwarded by hostname.
 
 Network facts to rely on:
 
-- Containers of different projects cannot reach each other directly. Use the other project's
-  domain name through the host (`extra_hosts`, see `layouts.md`).
-- A container can reach the proxy on its own network, and through it any routed service by
-  name, as a browser on the machine can. Unrouted services (databases) are reachable only from
-  their own environment.
+- Routing comes only from `routes:` in `homenv.yaml`. Never write `traefik.*` labels or network
+  aliases to get an address: the proxy does not read them.
+- Containers of different projects cannot reach each other, directly or through the proxy.
+- The proxy answers only requests that come in through the machine's own `127.0.0.1` port. A
+  request from inside a container gets `403 Forbidden`. Inside a project, call a service by its
+  service name (`http://api:4000`).
+- The proxy stops and is removed by itself when the last routed environment is stopped.
+  `homenv up` starts it again. `homenv stop --global` and `homenv down --global` remove it too.
 - A recreated proxy container has no connections. `homenv up ENV` and `homenv proxy up` connect
   it to every running routed environment again. A name that answers `404` right after the proxy
   was restarted is fixed by either command.
-- The proxy has no Docker socket. Its Compose project `homenv-proxy` has two containers:
-  `socket` (`tecnativa/docker-socket-proxy:v0.4.2`), the only one with the socket, read-only,
-  on an internal network `homenv-socket`; and `traefik` (`traefik:v3.8.3`), which asks it at
-  `tcp://socket:2375` and runs with `no-new-privileges` and all capabilities dropped except
-  binding ports. Never mount the Docker socket into a project service, and never attach a
-  service to the proxy's networks.
+- The proxy has no access to Docker. Its Compose project `homenv-proxy` has one container,
+  `traefik`, which runs with `no-new-privileges` and all capabilities dropped except binding
+  ports. Nothing mounts the Docker socket. Never mount the Docker socket into a project
+  service, and never attach a service to the `homenv-proxy` network: an external network named
+  `homenv-*` is refused.
 
 The `main` service answers on both `myapp-dev.localhost` and `<service>.myapp-dev.localhost`.
 With a single route, that service is `main` automatically.
@@ -130,7 +134,7 @@ name resolution the user sets up (see "Custom domains" in the homenv README). Do
 |---|---|
 | Browser, curl on the host | `HOMENV_URL_<SERVICE>` or the localhost port |
 | Another service in the same project | `http://<service>:<port>` |
-| A service in another project | proxy hostname plus `extra_hosts` (see `layouts.md`) |
+| A service in another project | No path from a container: the proxy answers `403 Forbidden` there (see `layouts.md`) |
 
 Server-side code in a frontend framework runs inside the container, so it uses the internal
 address; code that runs in the browser uses the public one.

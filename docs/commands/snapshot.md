@@ -108,8 +108,9 @@ homenv snapshot delete dev before-migration
 2. If the environment is running it runs `docker compose -p <project>-<env> stop`. A database
    must be stopped while its files are copied, or the copy can be unusable.
 3. It runs a small helper container (`alpine:3.25.1`) with the data folder mounted read-only and the
-   snapshot folder mounted for writing, and runs `tar -czf` in it. A container is used because
-   database files belong to other users, which your own user often cannot read.
+   snapshot folder mounted for writing, and runs `tar -czf` in it with `umask 077`, so the
+   snapshot file is readable by its owner only. A container is used because database files
+   belong to other users, which your own user often cannot read.
 4. It runs `docker compose start` again if the environment was running. If the copy fails, the
    partial file is deleted and the environment is started again.
 
@@ -126,9 +127,9 @@ homenv snapshot delete dev before-migration
 Neither needs Docker.
 
 Every form first checks that `.homenv`, `.homenv/data`, `.homenv/data/<env>`,
-`.homenv/snapshots` and `.homenv/snapshots/<env>` are real folders. If one is a symbolic link,
-homenv stops with `... is a symbolic link`, so a restore or delete never touches files outside
-the project. A name with a slash or `..` in it is refused for the same reason.
+`.homenv/snapshots` and `.homenv/snapshots/<env>` are real folders, and that no file under
+`.homenv/snapshots` is a link. If one is a symbolic link, homenv stops with
+`... is a symbolic link`, so a restore or delete never touches files outside the project. A name with a slash or `..` in it is refused for the same reason.
 
 ## Notes
 
@@ -144,7 +145,8 @@ the project. A name with a slash or `..` in it is refused for the same reason.
 - **Helper image.** Set `HOMENV_HELPER_IMAGE` in your shell to use another image than
   `alpine:3.25.1`. It needs `sh`, `tar` and `find`.
 - **Not encrypted.** A snapshot holds the data as it is on disk, passwords and personal data
-  included. Treat the file like the database itself. See [Security](../guides/security.md).
+  included. The file is created readable by its owner only, but treat it like the database
+  itself. See [Security](../guides/security.md).
 - A snapshot is as large as the compressed data. Old ones are not removed for you.
 
 ## See also

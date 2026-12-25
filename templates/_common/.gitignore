@@ -6,6 +6,9 @@
 .env.*
 !.env.example
 
+# your own agent permissions: never shared through git
+.claude/settings.local.json
+
 node_modules/
 .next/
 .nuxt/

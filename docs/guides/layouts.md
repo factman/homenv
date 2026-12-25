@@ -46,19 +46,23 @@ Each repository is its own project. Start the ones you need.
 
 ## Calling another project
 
-Projects are isolated, so a service reaches another project through its domain name, the same
-way your browser does. Inside a container that name must point at your machine:
+Projects are isolated. A container has no network path to another project's containers, and the
+shared proxy answers only your machine's own `127.0.0.1` port: a request from inside a container
+gets `403 Forbidden`.
 
-```yaml
-services:
-  web:
-    extra_hosts:
-      - "api.billing-dev.localhost:host-gateway"
-    environment:
-      BILLING_API_URL: http://api.billing-dev.localhost
-```
+| Caller | Reaches another project |
+|---|---|
+| Your browser, or a tool on your machine | Yes, at that project's address, for example `http://api.billing-dev.localhost` |
+| A container | Not over a project network, and not through the proxy's own address |
 
-A database is never shared across projects. Expose an API instead.
+On Docker Desktop (macOS and Windows) one route remains: a container can call the machine itself at `host.docker.internal`, and there it finds every port the machine publishes on `127.0.0.1`, homenv's included. Docker Desktop provides that route and homenv cannot close it. A service that names
+`host.docker.internal` in its compose file (`extra_hosts`) can therefore reach another project's
+published address. Treat that as a deliberate choice in a project you trust, not as isolation
+you can rely on against code you do not trust.
+
+So a page in the browser can call the API of another project by its address. Services that must
+call each other from inside containers belong in one project, where they use service names
+(`http://api:4000`). A database is never shared across projects.
 
 ---
 

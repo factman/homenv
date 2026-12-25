@@ -42,19 +42,23 @@ Projects cannot see each other's containers or databases, and every service has 
 One busy project cannot starve another. See [Memory](../guides/memory.md).
 
 Each environment has its own network, and no network is shared between projects. Commands that
-a project wants to run on your machine itself (`seed` and `check`) need your approval first.
+a project wants to run on your machine itself (`seed` and `check`) need your approval first. So
+do compose settings that reach outside the project, such as a mount outside the project folder.
 See [Security](../guides/security.md) for what is and is not protected.
 
 ## The shared proxy
 
 Domain names are served by one small Traefik container shared by all projects. It starts on
 demand and listens on your own machine only. It joins the network of each running environment
-to reach its routed services, and it does not hold the Docker socket. Projects that use ports alone never start it.
+to reach its routed services. It has no access to Docker: it reads route files that homenv
+writes in its own folder. It answers your machine only, so a request from inside a container
+gets `403 Forbidden`. It stops by itself when the last routed environment is stopped. Projects
+that use ports alone never start it.
 
 ## What homenv generates
 
 On every `homenv up`, homenv writes a small Compose override into `.homenv/run/` that adds
-ports, proxy labels, default memory limits and env files. You never edit it, and the whole
+ports, default memory limits and env files. You never edit it, and the whole
 `.homenv/` folder is git-ignored.
 
 ---

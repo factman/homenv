@@ -23,13 +23,18 @@ defaults (`blank`, no database, `./NAME`). `--yes` forces the defaults.
    `homenv add`: a file in `compose.d/`, connected to the template's main service.
 4. Runs `git init` with a first commit on `main`, switches to `dev`, and installs a pre-push
    hook that runs `homenv check`. Inside an existing git repo it creates files only.
-5. Stores the user's approval for the project's `seed:` and `check:` commands, because they come
-   from homenv's own template. Editing those lines later cancels it (see `homenv trust` in
-   `commands.md`).
+5. Stores the user's approval for the project's `seed:` and `check:` commands when the template
+   is one of homenv's own, because the commands then come from homenv. A project made from a
+   template in the user's own templates folder does not start approved: `new` prints
+   `Review its commands with: homenv trust`, and the user runs that. Editing those lines later
+   cancels an approval (see `homenv trust` in `commands.md`).
 
 `homenv init` approves its own starter `check:` line (`homenv build prod --working-tree`), as
 `homenv new` does. Lines added or changed afterwards need the user's `homenv trust`.
-`init` also adds `.homenv`, `.env`, `.env.*` and `!.env.example` to `.dockerignore`.
+`init` also adds `.homenv`, the `.env` lines (`.env`, `.env.*`, `!.env.example`, `**/.env`,
+`**/.env.*`, `!**/.env.example`) and lines for key files to `.dockerignore`. When the folder
+already has a `.claude/settings.json`, `init` keeps it and says so: tell the user to read it,
+because it decides which commands an agent may run without asking.
 
 Names: lowercase letters, digits and dashes, starting with a letter. The name becomes part of
 container names and hostnames, so keep it short.

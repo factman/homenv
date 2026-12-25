@@ -90,6 +90,15 @@ turns up in it.
 
 The same variables also work as `${VAR}` in compose files.
 
+The `.env` files stay out of images too. The `.dockerignore` of a new project has the lines
+`.env`, `.env.*`, `!.env.example`, `**/.env`, `**/.env.*` and `!**/.env.example`. homenv checks
+every `.env` file in each build folder, sub-folders included, against the whole `.dockerignore`:
+[`homenv validate`](../commands/validate.md) warns when one would be copied into an image, and
+[`homenv package`](../commands/package.md) refuses to build.
+
+A `.env*` file at the project root must be a real file. homenv stops when one is a symbolic
+link.
+
 ## Which services receive the variables
 
 Every service receives them, except a service that carries this label:
@@ -129,7 +138,7 @@ would commit.
 
 | Looked at | Flagged when |
 |---|---|
-| The name | It contains `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`, `API_KEY`, `PRIVATE_KEY`, `ACCESS_KEY` or `CREDENTIAL` |
+| The name | It contains `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`, `API_KEY`, `PRIVATE_KEY`, `ACCESS_KEY`, `CREDENTIAL` or `JWT`, or ends in `_PASS`, `_PWD` or `_SALT` |
 | The value | It starts like a known key, whatever the name: `sk_live_`, `sk_test_`, `rk_live_`, `ghp_`, `gho_`, `ghs_`, `github_pat_`, `glpat-`, `xoxb-`, `xoxa-`, `xoxp-`, `xoxs-`, `AKIA...`, `AIza...`, `-----BEGIN `, or a JSON Web Token (`eyJ....eyJ`) |
 
 An empty value or a plain `${NAME}` reference is not flagged. This is a heuristic that catches

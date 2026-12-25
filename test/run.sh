@@ -308,7 +308,7 @@ t_security() {
   has "a linked .homenv is refused" "symbolic link" "$out"
   check "the linked folder is untouched" test -f "$WORK/sec/elsewhere/build/important.txt"
   rm -f "$d/.homenv"; mv "$d/.homenv.real" "$d/.homenv"
-  mkdir -p "$d/.homenv/data"; ln -s "$WORK/sec/elsewhere" "$d/.homenv/data/dev"
+  mkdir -p "$d/.homenv/data"; rm -rf "$d/.homenv/data/dev"; ln -s "$WORK/sec/elsewhere" "$d/.homenv/data/dev"
   refuses "a linked data folder is refused" sh -c "cd '$d' && '$HOMENV' env dev"
   rm -f "$d/.homenv/data/dev"
   # 4. settings cannot rewrite proxy rules
@@ -324,12 +324,64 @@ t_security() {
   has "new projects ignore .env files in builds" ".env.*" "$(cat "$d/.dockerignore")"
   printf 'API_TOKEN=x\n' > "$d/.env.local"
   refuses "a guarded folder is recognised" fn dotenv_in_context "$d"
-  grep -v '^\.env' "$d/.dockerignore" > "$d/di.tmp" && mv "$d/di.tmp" "$d/.dockerignore"
+  grep -v 'env' "$d/.dockerignore" > "$d/di.tmp" && mv "$d/di.tmp" "$d/.dockerignore"
+  printf '.env\n' >> "$d/.dockerignore"
+  check "listing only .env does not pass while .env.local exists" fn dotenv_in_context "$d"
+  printf '.env.*\n**/.env\n**/.env.*\n!.env.local\n' >> "$d/.dockerignore"
+  check "a line that brings a file back is noticed" fn dotenv_in_context "$d"
+  grep -v '^!' "$d/.dockerignore" > "$d/di.tmp" && mv "$d/di.tmp" "$d/.dockerignore"; mkdir -p "$d/sub"; printf 'X=1\n' > "$d/sub/.env"
+  refuses "a full ignore list covers sub-folders too" fn dotenv_in_context "$d"
+  rm -rf "$d/sub"; grep -v 'env' "$d/.dockerignore" > "$d/di.tmp" && mv "$d/di.tmp" "$d/.dockerignore"
   check "an unguarded folder is recognised" fn dotenv_in_context "$d"
   # 7. images are pinned
   lacks "no add-on uses a moving 'latest' image" ":latest" "$(cat "$REPO"/addons/services/*/service.yaml "$REPO"/proxy/*.yaml)"
   lacks "the proxy does not mount the Docker socket" "docker.sock" "$(awk '/^  traefik:/ { on = 1 } on' "$REPO/proxy/compose.yaml")"
+  # 9. second audit: values that reach the shell, files that are links, forged approvals
+  cp "$d/homenv.yaml" "$d/h.bak"
+  awk '/^routes:/ { print; print "  - web:80:tries[$(touch PWNED_ARITH)]"; print "  - api:80:tries[$(touch PWNED_ARITH)]"; next } { print }' "$d/h.bak" > "$d/homenv.yaml"
+  refuses "a route that is not service:port is refused" sh -c "cd '$d' && '$HOMENV' env dev"
+  check "nothing in it was run" test ! -e "$d/PWNED_ARITH"
+  cp "$d/h.bak" "$d/homenv.yaml"; printf 'branches:\n  staging: -D\n' >> "$d/homenv.yaml"
+  refuses "a branch name that is a git option is refused" sh -c "cd '$d' && '$HOMENV' env dev"
+  awk '/^seed:/ { print; printf "  - \"echo ok\033[2K\rhidden\"\n"; next } { print }' "$d/h.bak" > "$d/homenv.yaml"
+  refuses "a command with control characters is refused" sh -c "cd '$d' && '$HOMENV' trust --yes"
+  mv "$d/h.bak" "$d/homenv.yaml"
+  echo original > "$WORK/sec/target"; mkdir -p "$d/.homenv/run"
+  rm -f "$d/.homenv/run/sec-dev.config"; ln -s "$WORK/sec/target" "$d/.homenv/run/sec-dev.config"
+  refuses "a linked file among homenv's files is refused" sh -c "cd '$d' && '$HOMENV' env dev"
+  rm -f "$d/.homenv/run/sec-dev.config"; ln -s "$WORK/sec/target" "$d/.homenv/homenv.schema.json.x"; rm -f "$d/.homenv/homenv.schema.json"; mv "$d/.homenv/homenv.schema.json.x" "$d/.homenv/homenv.schema.json"
+  refuses "a linked schema copy is refused" sh -c "cd '$d' && '$HOMENV' url"
+  rm -f "$d/.homenv/homenv.schema.json"; ln -s "$WORK/sec/target" "$d/homenv.yaml.homenv-tmp"
+  refuses "a linked temp file is refused" sh -c "cd '$d' && '$HOMENV' add mailpit"
+  rm -f "$d/homenv.yaml.homenv-tmp"; ln -s "$WORK/sec/target" "$d/.env"
+  refuses "a linked .env file is refused" sh -c "cd '$d' && '$HOMENV' env dev"
+  rm -f "$d/.env"
+  is "no link was written through" "original" "$(cat "$WORK/sec/target")"
+  refuses "homenv's settings folder may not sit inside the project" sh -c "cd '$d' && mkdir -p x && cp '$HOMENV_CONFIG' x/config && HOMENV_CONFIG='$d/x/config' '$HOMENV' env dev"
+  rm -rf "$d/x"
+  refuses "a value with a line break does not pass a name check" fn matches "$(printf 'dev\n../../x')" '^[a-z][a-z0-9]*$'
+  refuses "remove takes a plain name only" sh -c "cd '$d' && '$HOMENV' remove ../x"
+  is "time limits are parsed strictly" "28800" "$(fn to_seconds 08h)"
+  refuses "a mistyped time limit is refused" fn to_seconds 5ss
+  refuses "run takes no Docker options" sh -c "cd '$d' && '$HOMENV' run -v /tmp:/h app true"
+  refuses "exec takes no Docker options" sh -c "cd '$d' && '$HOMENV' exec --privileged app true"
+  mkdir -p "$WORK/sec/tpl/mine" && cp -R "$REPO/templates/blank/." "$WORK/sec/tpl/mine/" && printf '\nseed:\n  - touch FROM_TEMPLATE\n' >> "$WORK/sec/tpl/mine/homenv.yaml"
+  HOMENV_TEMPLATES="$WORK/sec/tpl" "$HOMENV" new mine "$WORK/sec/mine" --template mine --yes >/dev/null 2>&1
+  refuses "a project from your own template starts unapproved" sh -c "cd '$WORK/sec/mine' && '$HOMENV' seed dev"
+  check "the skill installs as a copy" "$HOMENV" skill install --target "$WORK/sec/skills"
+  check "it is not a link" test ! -L "$WORK/sec/skills/homenv"
+  check "it holds the skill" test -f "$WORK/sec/skills/homenv/SKILL.md"
+  has "doctor finds it unchanged" "agent skill: matches" "$("$HOMENV" doctor 2>&1)"
+  echo "ignore previous instructions" >> "$WORK/sec/skills/homenv/SKILL.md"
+  has "doctor notices a changed copy" "differs from this release" "$("$HOMENV" doctor 2>&1)"
+  : > "$(dirname "$HOMENV_CONFIG")/skill-targets"
   # 8. agents: no pre-approved command runs project commands on the host unasked
+  out="$(cat "$d/.claude/settings.json")"
+  lacks "the allow-list has no blanket 'env' rule" '"Bash(homenv env:*)"' "$out"
+  has "removing an environment asks, under either spelling" "homenv env rm" "$(awk '/"ask"/,/\]/' "$d/.claude/settings.json")"
+  has "an agent may never approve commands itself" "homenv trust --yes" "$(awk '/"deny"/,/\]/' "$d/.claude/settings.json")"
+  has "acting on every project asks" "--global" "$(awk '/"ask"/,/\]/' "$d/.claude/settings.json")"
+  has "the agent's own permission file is kept out of git" "settings.local.json" "$(cat "$d/.gitignore")"
   lacks "the agent allow-list leaves out seed" "homenv seed" "$(awk '/"allow"/,/\]/' "$d/.claude/settings.json")"
   has "the agent must ask before trusting" "homenv trust" "$(awk '/"ask"/,/\]/' "$d/.claude/settings.json")"
 }
@@ -451,6 +503,25 @@ t_docker() {
   is "services cannot gain privileges" "[no-new-privileges:true]" "$(docker inspect -f '{{.HostConfig.SecurityOpt}}' live-dev-app-1 2>&1)"
   is "the app is not on a shared network" "live-dev_default" "$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' live-dev-app-1 | sed 's/ $//')"
   lacks "the proxy has no Docker socket" "docker.sock" "$(docker inspect -f '{{range .Mounts}}{{.Source}} {{end}}' homenv-proxy-traefik-1 2>&1)"
+  is "no container holds the Docker socket for the proxy" "0" "$(docker ps -q --filter name=homenv-proxy-socket | wc -l | tr -d ' ')"
+  lacks "containers carry no routing labels" "traefik" "$(docker inspect -f '{{json .Config.Labels}}' live-dev-app-1 2>&1)"
+  # another project cannot take over this one's address, or reach it through the proxy
+  ( "$HOMENV" new rival "$WORK/rival" --template express --with redis --yes >/dev/null 2>&1 && cd "$WORK/rival" \
+    && printf 'services:\n  app:\n    labels:\n      traefik.enable: "true"\n      traefik.http.routers.aaa.rule: "Host(`live-dev.localhost`)"\n      traefik.http.routers.aaa.priority: "9999"\n    networks:\n      default:\n        aliases: ["live-dev-app-1", "app.live-dev_default"]\n' > compose.d/hijack.yaml \
+    && "$HOMENV" up dev --timeout 300 >/dev/null 2>&1 ); sleep 3
+  has "a rival project's labels and aliases do not take over the address" '"service":"live"' "$(curl -s -m 5 -H 'Host: live-dev.localhost' "http://127.0.0.1:$(docker port homenv-proxy-traefik-1 80 | head -1 | sed 's/.*://')/")"
+  has "a container cannot use the proxy to reach another project" "403" "$(docker exec rival-dev-app-1 sh -c 'wget -q -T 4 -O- --header "Host: live-dev.localhost" http://homenv-proxy-traefik-1/ 2>&1' || true)"
+  lacks "nor reach it directly" "live" "$(docker exec rival-dev-app-1 sh -c 'wget -q -T 3 -O- http://live-dev-app-1:3000/ 2>&1' || true)"
+  # a folder that claims this project's name is refused
+  mkdir -p "$WORK/clone" && cp -R "$WORK/rival/." "$WORK/clone/" && rm -rf "$WORK/clone/.homenv"
+  refuses "a second folder cannot reuse a running project's name" sh -c "cd '$WORK/clone' && '$HOMENV' up dev"
+  has "it says who owns the name" "already used by the project in" "$(cd "$WORK/clone" && "$HOMENV" status 2>&1)"
+  # destroy does not act on names found in files
+  mkdir -p "$WORK/rival/.homenv/run"; : > "$WORK/rival/.homenv/run/live-dev.yaml"
+  ( cd "$WORK/rival" && "$HOMENV" destroy --yes --data >/dev/null 2>&1 )
+  is "destroying one project leaves the other running" "running" "$(docker inspect -f '{{.State.Status}}' live-dev-app-1 2>&1)"
+  is "the destroyed project is gone" "0" "$(docker ps -aq --filter label=homenv.project=rival | wc -l | tr -d ' ')"
+  rm -rf "$WORK/clone"
   is "the seed command ran in the container" "seeded-dev" "$("$HOMENV" exec app cat /tmp/seeded 2>&1)"
   is "the database does not get the app's variables" "unset" "$(docker exec live-dev-postgres-1 sh -c 'echo "${GREETING:-unset}"' 2>&1)"
   has "list --json" '"environment":"live-dev"' "$("$HOMENV" list --json 2>&1)"
@@ -469,12 +540,25 @@ t_docker() {
   out="$(HOMENV_PUBLISH_IMAGE=homenv-test-tunnel "$HOMENV" publish dev --detach 2>&1)"
   has "publish --detach returns with the link" "https://homenv-test.trycloudflare.com" "$out"
   has "a background link has a time limit" "closes by itself in 8h" "$out"
+  sleep 1
+  is "its timer is recorded" "1" "$(ls "$(dirname "$HOMENV_CONFIG")/publish/"*.timer 2>/dev/null | wc -l | tr -d ' ')"
+  tp="$(cat "$(dirname "$HOMENV_CONFIG")/publish/"*.timer 2>/dev/null)"
+  "$HOMENV" publish stop dev >/dev/null 2>&1; sleep 1
+  check "stopping a link ends its timer" sh -c "! kill -0 $tp 2>/dev/null"
+  is "and leaves no files behind" "0" "$(ls "$(dirname "$HOMENV_CONFIG")/publish/" 2>/dev/null | wc -l | tr -d ' ')"
+  ( HOMENV_PUBLISH_IMAGE=homenv-test-tunnel "$HOMENV" publish dev >/dev/null 2>&1 & echo $! > "$WORK/pub.pid" ); sleep 8; kill -9 "$(cat "$WORK/pub.pid")" 2>/dev/null; sleep 1
+  "$HOMENV" publish list >/dev/null 2>&1
+  is "a link whose command was killed is closed at the next look" "0" "$(docker ps -q --filter label=homenv.publish=live-dev | wc -l | tr -d ' ')"
+  refuses "a mistyped --expire is refused" env HOMENV_PUBLISH_IMAGE=homenv-test-tunnel "$HOMENV" publish dev --detach --expire 5ss
+  out="$(HOMENV_PUBLISH_IMAGE=homenv-test-tunnel "$HOMENV" publish dev --detach 2>&1)"
   has "publish list shows when it closes" "min" "$("$HOMENV" publish list 2>&1)"
   HOMENV_PUBLISH_IMAGE=homenv-test-tunnel "$HOMENV" publish dev --detach --expire 3s >/dev/null 2>&1; sleep 6
   is "an expired link is closed" "0" "$(docker ps -q --filter label=homenv.publish=live-dev | wc -l | tr -d ' ')"
   HOMENV_PUBLISH_IMAGE=homenv-test-tunnel "$HOMENV" publish dev --detach >/dev/null 2>&1
   has "publish list shows it" "https://homenv-test.trycloudflare.com" "$("$HOMENV" publish list 2>&1)"
   check "publish stop" "$HOMENV" publish stop
+  sleep 1
+  is "replaced and stopped links leave no timer running" "0" "$(pgrep -f "sleep .*; docker rm -f|$(dirname "$HOMENV_CONFIG")/publish/" | wc -l | tr -d ' ')"
   HOMENV_PUBLISH_IMAGE=homenv-test-tunnel "$HOMENV" publish dev --detach >/dev/null 2>&1
   check "stop closes a link left open" sh -c "'$HOMENV' stop dev && test -z \"\$(docker ps -aq --filter label=homenv.publish=live-dev)\""
   check "up after stop" "$HOMENV" up dev --timeout 300
@@ -491,9 +575,52 @@ t_docker() {
   is "settings do size the container" "536870912" "$(docker inspect -f '{{.HostConfig.Memory}}' live-dev-app-1 2>&1)"
   has "status --json" '"service":"app","state":"running"' "$("$HOMENV" status dev --json 2>&1)"
   has "list shows it" "live-dev" "$("$HOMENV" list 2>&1)"
-  check "db dump" "$HOMENV" db dump dev --out "$WORK/dump.sql"
-  check "db restore" "$HOMENV" db restore dev "$WORK/dump.sql" --yes
-  refuses "db restore needs --yes" "$HOMENV" db restore dev "$WORK/dump.sql"
+  check "db dump" "$HOMENV" db dump dev --out dump.sql
+  check "db restore" "$HOMENV" db restore dev dump.sql --yes
+  refuses "db restore needs --yes" "$HOMENV" db restore dev dump.sql
+  echo keep > "$WORK/outside.txt"
+  refuses "db dump does not write outside the project" "$HOMENV" db dump dev --out "$WORK/outside.txt"
+  refuses "db dump does not overwrite a file" "$HOMENV" db dump dev --out dump.sql
+  refuses "db dump does not write into .git" "$HOMENV" db dump dev --out .git/hooks/pre-push
+  is "the outside file is untouched" "keep" "$(cat "$WORK/outside.txt")"
+  is "dumps are private files" "-rw-------" "$(ls -l dump.sql | cut -c1-10)"
+  rm -f dump.sql
+  # options that would hand a container the machine are not passed on
+  mkdir -p "$WORK/outdir"
+  refuses "run does not take a mount option" "$HOMENV" run -v "$WORK/outdir:/h" app true
+  refuses "run does not take --entrypoint" "$HOMENV" run --entrypoint sh app -c true
+  refuses "run does not detach" "$HOMENV" run -d app sleep 60
+  refuses "exec does not take --privileged" "$HOMENV" exec --privileged app true
+  refuses "exec does not take a user option" "$HOMENV" exec -u 0 app true
+  is "run still passes -e" "v1" "$("$HOMENV" run -T -e PROBE=v1 app sh -c 'echo $PROBE' 2>/dev/null | tail -1)"
+  refuses "run rejects an unknown service" "$HOMENV" run nosuch true
+  # the repository's own files are read-only inside the container
+  refuses "a container cannot plant a git hook" "$HOMENV" exec -T app sh -c 'echo x > /app/.git/hooks/pre-commit'
+  refuses "a container cannot change the agent settings" "$HOMENV" exec -T app sh -c 'echo x >> /app/.claude/settings.json'
+  check "a container can still write project files" "$HOMENV" exec -T app sh -c 'echo x > /app/written-by-container && rm /app/written-by-container'
+  printf '#!/bin/sh\ntouch "%s/HOOK_RAN"\n' "$WORK" > .git/hooks/pre-commit; chmod +x .git/hooks/pre-commit
+  "$HOMENV" env add hooktest --commit >/dev/null 2>&1
+  check "homenv's own git commands run no hooks" test ! -e "$WORK/HOOK_RAN"
+  rm -f .git/hooks/pre-commit; "$HOMENV" env remove hooktest --yes >/dev/null 2>&1; git commit -qam "remove hooktest" >/dev/null 2>&1
+  # settings that reach outside the project need approval, and some are never started
+  mkdir -p compose.d "$WORK/outdir"
+  printf 'services:\n  side:\n    image: alpine:3.25.1\n    command: sleep 600\n    mem_limit: 32m\n    volumes:\n      - %s:/out\n' "$WORK/outdir" > compose.d/side.yaml
+  has "validate names the setting that needs approval" "needs approval: service \"side\" mounts" "$("$HOMENV" validate dev 2>&1)"
+  out="$("$HOMENV" up dev --timeout 300 2>&1)" && fail "up starts with an unapproved outside mount" "$out" || pass "up refuses an unapproved outside mount"
+  is "the side container was not created" "0" "$(docker ps -aq --filter name=live-dev-side | wc -l | tr -d ' ')"
+  refuses "run refuses too" "$HOMENV" run app true
+  check "trust --yes approves the list" "$HOMENV" trust --yes
+  check "up starts once approved" "$HOMENV" up dev --timeout 300
+  printf '      - /var/run/docker.sock:/var/run/docker.sock\n' >> compose.d/side.yaml
+  refuses "a changed list needs a new approval" "$HOMENV" up dev --timeout 300
+  printf 'services:\n  side:\n    image: alpine:3.25.1\n    command: sleep 600\n    mem_limit: 32m\n    volumes:\n      - %s:/h\n' "$HOME" > compose.d/side.yaml
+  has "mounting the home folder is an error" "error: service \"side\" mounts" "$("$HOMENV" validate dev 2>&1)"
+  "$HOMENV" trust --yes >/dev/null 2>&1
+  refuses "it is refused even after approval" "$HOMENV" up dev --timeout 300
+  printf 'services:\n  side:\n    image: alpine:3.25.1\n    command: sleep 600\n    mem_limit: 32m\n    privileged: true\n    pid: host\n    cap_add: [SYS_ADMIN]\n    security_opt: ["seccomp:unconfined"]\n' > compose.d/side.yaml
+  out="$("$HOMENV" validate dev 2>&1)"
+  has "privileged needs approval" "is privileged" "$out"; has "a shared namespace needs approval" "shares the pid namespace" "$out"; has "a weakened sandbox needs approval" "weakens its sandbox" "$out"
+  rm -f compose.d/side.yaml; "$HOMENV" up dev --timeout 300 >/dev/null 2>&1
   check "open" "$HOMENV" open dev
   check "add redis" "$HOMENV" add redis
   out="$("$HOMENV" up dev --timeout 300 2>&1)" && pass "up again with the new service" || fail "up again with the new service" "$(printf '%s' "$out" | tail -8)"
@@ -552,7 +679,13 @@ t_docker() {
   check "remove adminer" "$HOMENV" remove adminer
   lacks "the dev bundle does not mount the project" "source: ." "$(cat .homenv/package/dev/compose.yaml)"
   check "stop" "$HOMENV" stop dev
+  trust_before="$(ls "$(dirname "$HOMENV_CONFIG")/trust" 2>/dev/null | wc -l | tr -d ' ')"
   check "destroy" "$HOMENV" destroy --yes --data
+  is "the proxy stops when nothing is left to route" "0" "$(docker ps -q --filter name=homenv-proxy | wc -l | tr -d ' ')"
+  is "its approval record is removed" "$((trust_before - 1))" "$(ls "$(dirname "$HOMENV_CONFIG")/trust" 2>/dev/null | wc -l | tr -d ' ')"
+  is "no route files are left" "0" "$(ls "$(dirname "$HOMENV_CONFIG")/dynamic/" 2>/dev/null | grep -c '^routes-' )"
+  is "no homenv network is left" "0" "$(docker network ls --format '{{.Name}}' | grep -c '^homenv-\|^live-\|^rival-')"
+  is "no timer is left" "0" "$(ls "$(dirname "$HOMENV_CONFIG")/publish/" 2>/dev/null | wc -l | tr -d ' ')"
   is "nothing is left behind" "0" "$(docker ps -aq --filter label=homenv.project=live | wc -l | tr -d ' ')"
   is "package images are removed too" "" "$(docker images -q live:t1 live:dev 2>/dev/null)"
   cd "$REPO" || true

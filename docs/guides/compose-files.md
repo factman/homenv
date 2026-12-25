@@ -6,8 +6,8 @@ nav_order: 8
 
 # Editing compose files
 
-The compose files are ordinary Docker Compose. homenv adds ports, proxy labels, default memory
-limits and env files on top, so leave those out.
+The compose files are ordinary Docker Compose. homenv adds ports, default memory limits and env
+files on top, so leave those out. Routing comes only from `routes` in `homenv.yaml`.
 
 ## Adding a service
 
@@ -50,8 +50,19 @@ homenv validate
 ## Do not
 
 - write `ports:` (use `routes`),
-- write Traefik labels or attach the proxy network,
+- write Traefik labels or attach the proxy network: the proxy reads no labels, and an external
+  network named `homenv-*` is refused,
 - hardcode addresses (use `HOMENV_URL_<SERVICE>`).
+
+## Settings that need your approval
+
+Some settings let a container reach outside the project: `privileged`, `network_mode: host`,
+`cap_add`, `devices`, a mounted Docker socket, a mount or build context outside the project
+folder, an `external` network. [`homenv validate`](../commands/validate.md) lists each as
+`needs approval:`, and `homenv up`, `run` and `build` stop until you approve the list with
+[`homenv trust`](../commands/trust.md). A few are never started: a mount of your home folder or
+of `~/.ssh`, `~/.claude`, `~/.config/homenv`, `~/.aws` or `~/.gnupg`, and a service with
+`provider:`. See [Rules](../configuration/rules.md).
 
 See [Rules](../configuration/rules.md) and
 [Settings and variables](../configuration/environment-variables.md).

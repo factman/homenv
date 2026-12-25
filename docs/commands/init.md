@@ -25,8 +25,14 @@ The starter `homenv.yaml` it writes has one `check:` line, `homenv build prod --
 That line is homenv's own, so `init` approves it for you, as `homenv new` does. Any `seed:` or
 `check:` line you add later needs your approval: see [`homenv trust`](trust.md).
 
-Run [`homenv trust`](trust.md) once, and again after you edit the `seed:` or `check:` lines.
-Until then `homenv check` and the pre-push hook refuse to run them.
+Run [`homenv trust`](trust.md) after you edit the `seed:` or `check:` lines. Until then
+`homenv check` and the pre-push hook refuse to run them.
+
+When the folder already has a `.claude/settings.json`, `init` keeps it and says so:
+
+```text
+  note: the existing .claude/settings.json decides which commands an agent may run without asking. Read it before you let an agent work here.
+```
 
 The starter compose files define no services. Describe yours, list the routed ones in
 `homenv.yaml`, then run [`homenv validate`](validate.md).
@@ -62,10 +68,13 @@ homenv init ~/code/legacy-app --name legacy
    files from `addons/init` in the homenv install, and the shared files from
    `templates/_common`. There it replaces the placeholder `__PROJECT__` with the name.
 3. It copies from the temporary folder into your project only the files that do not exist yet.
+   The temporary folder is removed even when the command is interrupted.
 4. It appends `.homenv/`, `.env`, `.env.*` and `!.env.example` to `.gitignore`. To
-   `.dockerignore` it appends `.homenv`, and the three lines `.env`, `.env.*` and
-   `!.env.example` when `.env` is not listed there yet, so a build never copies your variable
-   files into an image. A line that is already there is not added twice.
+   `.dockerignore` it appends `.homenv`, and, when `**/.env.*` is not listed there yet, the
+   lines `.env`, `.env.*`, `!.env.example`, `**/.env`, `**/.env.*` and `!**/.env.example`, so
+   a build never copies your variable files into an image. With them come lines for files that
+   hold credentials: `.claude`, `**/.npmrc`, `**/.netrc`, `**/.pypirc`, `**/*.pem`, `**/*.key`,
+   `**/id_rsa*`, `**/id_ed25519*`, `**/.aws` and `**/.ssh`.
 5. It copies the settings schema to `.homenv/homenv.schema.json`. The first line of
    `homenv.yaml` points editors at it.
 6. It writes `.git/hooks/pre-push`, which runs `homenv check`. An existing hook is kept.

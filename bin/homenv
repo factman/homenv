@@ -145,7 +145,7 @@ secret_names() {
     p = index($0, "="); if (p < 2) next
     k = substr($0, 1, p - 1); v = substr($0, p + 1); gsub(/^["\047]|["\047]$/, "", v)
     if (v == "" || v ~ /^\$\{[A-Za-z_0-9]+\}$/) next
-    if (toupper(k) ~ /(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIAL)/) { printf "%s ", k; next }
+    if (toupper(k) ~ /(PASSWORD|PASSWD|_PASS$|_PWD$|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIAL|_SALT$|JWT)/) { printf "%s ", k; next }
     # A value shaped like a well-known key, whatever the name says.
     if (v ~ /^(sk_live_|sk_test_|rk_live_|ghp_|gho_|ghs_|github_pat_|glpat-|xox[abps]-|AKIA[0-9A-Z]+|AIza[0-9A-Za-z_-]+|-----BEGIN |eyJ[A-Za-z0-9_-]+\.eyJ)/) printf "%s ", k
   }'
@@ -175,7 +175,13 @@ need_docker() {
   docker info >/dev/null 2>&1 || die "cannot reach the Docker daemon - is Docker Desktop running?"
 }
 
-valid_name() { printf '%s' "$1" | grep -Eq '^[a-z][a-z0-9-]*$'; }
+# matches VALUE REGEX - the whole value, not one of its lines, must match.
+matches() { case "$1" in *"
+"*) return 1 ;; esac; [[ "$1" =~ $2 ]]; }
+valid_name() { matches "$1" '^[a-z][a-z0-9-]*$'; }
+# homenv's own git calls never run a repository's hooks or helpers: a project (or a container
+# with the project mounted) can write them.
+git() { command git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.pager=cat "$@"; }
 upper() { printf '%s' "$1" | tr 'a-z-' 'A-Z_'; }
 json_esc() { printf '%s' "$1" | tr '\n\r\t' '   ' | tr -d '\000-\037\177' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 json_str() { if [ -n "$1" ]; then printf '"%s"' "$(json_esc "$1")"; else printf 'null'; fi; }
@@ -236,85 +242,138 @@ worktree_suffix() {
 # homenv creates and deletes folders under .homenv. If one of them were a link, that work would
 # land somewhere else on the machine, so a link there stops everything.
 guard_state() {
-  local p
+  local p l
   for p in "$ROOT/.homenv" "$ROOT/.homenv/data" "$ROOT/.homenv/data/$ENV_NAME" "$ROOT/.homenv/build" \
            "$ROOT/.homenv/build/$ENV_NAME" "$ROOT/.homenv/run" "$ROOT/.homenv/package" \
-           "$ROOT/.homenv/snapshots" "$ROOT/.homenv/snapshots/$ENV_NAME" "$ROOT/.homenv/backups"; do
-    [ ! -L "$p" ] || die "$p is a symbolic link. homenv writes and deletes inside .homenv, so it refuses to follow a link there. Replace it with a real folder."
+           "$ROOT/.homenv/snapshots" "$ROOT/.homenv/snapshots/$ENV_NAME" "$ROOT/.homenv/backups" \
+           "$ROOT/compose.d" "$ROOT/$PCONF" "$ROOT/$PCONF.homenv-tmp" "$ROOT/.gitignore" "$ROOT/.dockerignore" \
+           "$ROOT/compose.yaml"; do
+    [ ! -L "$p" ] || die "$p is a symbolic link. homenv writes and deletes there, so it refuses to follow a link. Replace it with a real file or folder."
   done
+  # Files homenv writes or reads as its own: none of them may be a link either.
+  l="$( { find "$ROOT/.homenv" -maxdepth 2 -type l 2>/dev/null
+          find "$ROOT/.homenv/run" "$ROOT/.homenv/package" "$ROOT/.homenv/backups" "$ROOT/.homenv/snapshots" "$ROOT/compose.d" -maxdepth 2 -type l 2>/dev/null
+          find "$ROOT" -maxdepth 1 -type l \( -name '.env*' -o -name 'compose*.yaml' -o -name '*.homenv-tmp' \) 2>/dev/null; } | head -1)"
+  [ -z "$l" ] || die "$l is a symbolic link. homenv does not follow links among its own files, the compose files or the .env files. Replace it with a real file."
 }
 
 # --- trust: commands a project wants run on this machine ---------------------------------
 # 'seed:' and 'check:' lines run on the host as you. homenv runs them only after you have seen
 # and approved them, and asks again whenever they change. Approvals are kept outside the
 # project (in homenv's own folder), so a project cannot approve itself.
-hash_text() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 | cut -d' ' -f1; else sha256sum | cut -d' ' -f1; fi; }
-trust_lines() { # trust_lines ROOT
+hash_text() {
+  local h
+  if command -v shasum >/dev/null 2>&1; then h="$(shasum -a 256 | cut -d' ' -f1)"; else h="$(sha256sum 2>/dev/null | cut -d' ' -f1)"; fi
+  matches "$h" '^[0-9a-f]{64}$' || die "no SHA-256 tool (shasum or sha256sum) was found, so approvals cannot be checked"
+  printf '%s' "$h"
+}
+trust_lines() { # trust_lines ROOT - the commands a project asks to run on this machine
   local l
   y_list "$1/$PCONF" seed | while IFS= read -r l; do printf 'seed:  %s\n' "$l"; done
   y_list "$1/$PCONF" check | while IFS= read -r l; do printf 'check: %s\n' "$l"; done
 }
-trust_file() { printf '%s/trust/%s' "$STATE_DIR" "$(printf '%s' "$1" | hash_text)"; }
+has_control() { printf '%s' "$1" | LC_ALL=C grep -q '[[:cntrl:]]' ; }
+trust_file() { local h; h="$(printf '%s' "$1" | hash_text)" || exit 1; printf '%s/trust/%s' "$STATE_DIR" "$h"; }
+# The store holds one line per approved thing: "host HASH" for the seed/check commands and
+# "compose-ENV HASH" for an environment's risky compose settings.
+trust_has() { # trust_has ROOT KEY TEXT
+  local h; h="$(printf '%s' "$3" | hash_text)" || exit 1
+  grep -Fqx "$2 $h" "$(trust_file "$1")" 2>/dev/null
+}
+trust_put() { # trust_put ROOT KEY TEXT
+  local f h; f="$(trust_file "$1")"; h="$(printf '%s' "$3" | hash_text)" || exit 1
+  mkdir -p "$STATE_DIR/trust"; chmod 700 "$STATE_DIR/trust" 2>/dev/null || true
+  [ ! -L "$f" ] || rm -f "$f"
+  { grep -v "^$2 " "$f" 2>/dev/null || true; printf '%s %s\n' "$2" "$h"; } > "$f.new" && mv -f "$f.new" "$f"
+}
 trusted() { # trusted ROOT
-  local lines
-  lines="$(trust_lines "$1")"
+  local lines; lines="$(trust_lines "$1")"
   [ -z "$lines" ] && return 0
-  [ "$(cat "$(trust_file "$1")" 2>/dev/null)" = "$(printf '%s' "$lines" | hash_text)" ]
+  trust_has "$1" host "$lines"
 }
-trust_grant() { # trust_grant ROOT
-  mkdir -p "$STATE_DIR/trust"
-  trust_lines "$1" | { printf '%s' "$(cat)"; } | hash_text > "$(trust_file "$1")"
-}
+trust_grant() { trust_put "$1" host "$(trust_lines "$1")"; }
+show_lines() { printf '%s\n' "$1" | LC_ALL=C tr -d '\000-\010\013-\037\177' | sed 's/^/    /' >&2; }
 # require_trust: succeed when the project's commands are approved; ask in a terminal.
+# On success TRUSTED_LINES holds exactly the text that was approved: run from that, not from the file.
 require_trust() {
-  trusted "$ROOT" && return 0
+  local lines; lines="$(trust_lines "$ROOT")"
+  TRUSTED_LINES="$lines"
+  [ -n "$lines" ] || return 0
+  ! has_control "$(printf '%s' "$lines" | tr -d '\n')" || die "a seed or check line in $ROOT/$PCONF holds control characters, which can hide what it does. Remove them."
+  trust_has "$ROOT" host "$lines" && return 0
   info "${C_Y}This project wants to run these commands on your machine, as you:${C_0}"
-  trust_lines "$ROOT" | sed 's/^/    /' >&2
+  show_lines "$lines"
   info "They come from $ROOT/$PCONF. Approve them only if you trust this project."
+  info "The approval covers these lines as written. A script or task they start can change later without a new question."
   if interactive; then
-    if confirm "Allow them?" n; then trust_grant "$ROOT"; ok "Approved. homenv asks again if these lines change."; return 0; fi
+    if confirm "Allow them?" n; then trust_put "$ROOT" host "$lines"; ok "Approved. homenv asks again if these lines change."; return 0; fi
     return 1
   fi
-  info "Not approved yet. Read them, then approve with:  homenv trust --yes"
+  info "Not approved yet. Read them, then approve in your own terminal with:  homenv trust"
   return 1
 }
 cmd_trust() {
-  local yes=0 revoke=0 a lines
+  local yes=0 revoke=0 a lines e risky any=0
   for a in "$@"; do case "$a" in --yes|-y) yes=1 ;; --revoke) revoke=1 ;; *) die "usage: homenv trust [--yes] | --revoke" ;; esac; done
   load_project dev
   if [ "$revoke" -eq 1 ]; then rm -f "$(trust_file "$ROOT")"; ok "Approval withdrawn for $ROOT."; return 0; fi
   lines="$(trust_lines "$ROOT")"
-  if [ -z "$lines" ]; then info "This project has no 'seed:' or 'check:' commands, so there is nothing to approve."; return 0; fi
-  if trusted "$ROOT"; then
-    info "Approved. These commands may run on this machine:"; printf '%s\n' "$lines" | sed 's/^/    /' >&2; return 0
+  if [ -n "$lines" ]; then
+    any=1
+    ! has_control "$(printf '%s' "$lines" | tr -d '\n')" || die "a seed or check line in $ROOT/$PCONF holds control characters, which can hide what it does. Remove them."
+    if trust_has "$ROOT" host "$lines"; then info "Approved. These commands may run on this machine:"; show_lines "$lines"
+    elif [ "$yes" -eq 1 ]; then
+      info "Approving these commands to run on this machine:"; show_lines "$lines"
+      trust_put "$ROOT" host "$lines"; ok "Approved. homenv asks again if these lines change."
+    else require_trust || die "not approved"; fi
   fi
-  if [ "$yes" -eq 1 ]; then
-    info "Approving these commands to run on this machine:"; printf '%s\n' "$lines" | sed 's/^/    /' >&2
-    trust_grant "$ROOT"; ok "Approved. homenv asks again if these lines change."; return 0
+  # Compose settings that reach outside the project or lift a container's limits.
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    for e in $(project_envs); do
+      ( WORKTREE_MODE=1; FROM_REF=""; ASSIGN_PORTS=0; open_env "$e" >/dev/null 2>&1 || exit 3
+        risky="$(risky_compose)"; [ -n "$risky" ] || exit 3
+        if trust_has "$ROOT" "compose-$e" "$risky"; then info "Approved for '$e':"; show_lines "$risky"; exit 0; fi
+        if [ "$yes" -eq 1 ]; then info "Approving for '$e':"; show_lines "$risky"; trust_put "$ROOT" "compose-$e" "$risky"; exit 0; fi
+        require_safe_compose ) && any=1 || { [ $? -eq 3 ] || die "not approved"; }
+    done
   fi
-  require_trust || die "not approved"
+  [ "$any" -eq 1 ] || info "This project has no 'seed:' or 'check:' commands and no risky compose settings, so there is nothing to approve."
 }
 
 load_project() {
   ENV_NAME="${1:-dev}"
-  printf '%s' "$ENV_NAME" | grep -Eq '^[a-z][a-z0-9]*$' || die "invalid environment name '$ENV_NAME'"
+  matches "$ENV_NAME" '^[a-z][a-z0-9]*$' || die "invalid environment name '$ENV_NAME'"
   ROOT="$(find_root)" || die "no homenv project here (no $PCONF in this folder or above). Run 'homenv new' or 'homenv init'."
   local cfg="$ROOT/$PCONF" fmt n
+  ENV_NAME_FOR_GUARD="$ENV_NAME"; guard_state
   sync_schema "$ROOT"
   fmt="$(y_get "$cfg" version 1)"
   [ "$fmt" -le "$HOMENV_FORMAT_SUPPORTED" ] 2>/dev/null \
     || die "$cfg uses version $fmt; this homenv ($HOMENV_VERSION) supports up to $HOMENV_FORMAT_SUPPORTED. Update homenv."
   PROJECT="$(y_get "$cfg" project)"
   valid_name "$PROJECT" || die "'project' in $cfg must be lowercase letters, digits and dashes"
+  local _rt
+  while IFS= read -r _rt; do
+    [ -n "$_rt" ] || continue
+    matches "$_rt" '^[a-z0-9][a-z0-9_-]*:[0-9]{1,5}(:[0-9]{1,5})?$' \
+      || die "a route in $cfg must look like service:port or service:port:host-port (got '$(printf '%s' "$_rt" | tr -d '\000-\037\177' | cut -c1-60)')"
+  done <<EOF
+$(y_list "$cfg" routes)
+EOF
   ROUTES="$(y_list "$cfg" routes | tr '\n' ' ')"
+  for _rt in $(y_map "$cfg" branches | tr -d ' '); do
+    matches "${_rt#*=}" '^[A-Za-z0-9][A-Za-z0-9._/-]*$' || die "a branch name in 'branches' of $cfg is not usable (got '${_rt#*=}')"
+  done
   # The branch this environment is built from ('branches:' in homenv.yaml); empty means it
   # runs the working tree.
   ENV_BRANCH="$(y_map "$cfg" branches "$ENV_NAME")"
   DOMAIN="$(y_get "$cfg" domain "$(global_domain)")"
-  printf '%s' "$DOMAIN" | grep -Eq '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' || die "'domain' in $cfg must be a plain domain name such as localhost or test (got '$DOMAIN')"
-  case "$ROOT" in *[\"\`\$\\]*|*"
-"*) die "the project folder's path holds a quote, backtick, dollar sign or backslash, which homenv cannot use safely: $ROOT" ;; esac
-  guard_state
+  matches "$DOMAIN" '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' || die "'domain' in $cfg must be a plain domain name such as localhost or test (got '$DOMAIN')"
+  case "$ROOT" in *[\"\`\$\\:]*|*"
+"*) die "the project folder's path holds a quote, backtick, dollar sign, backslash or colon, which homenv cannot use safely: $ROOT" ;; esac
+  # homenv's own folders must not sit inside a project: a project could then approve itself.
+  case "$STATE_DIR/" in "$ROOT"/*) die "homenv's settings folder ($STATE_DIR) is inside this project. Unset HOMENV_CONFIG." ;; esac
+  case "$HOMENV_DIR/" in "$ROOT"/*) die "homenv itself ($HOMENV_DIR) is inside this project. Unset HOMENV_DIR." ;; esac
   ROUTING="$(y_get "$cfg" routing "$(global_routing)")"
   case "$ROUTING" in
     ports)   USE_PORTS=1; USE_DOMAINS=0 ;;
@@ -323,17 +382,18 @@ load_project() {
     *) die "'routing' must be ports, domains or both (got '$ROUTING')" ;;
   esac
   MAIN="$(y_get "$cfg" main)"
-  [ -z "$MAIN" ] || printf '%s' "$MAIN" | grep -Eq '^[a-z0-9][a-z0-9_-]*$' || die "'main' in $cfg must be a service name (got '$MAIN')"
+  [ -z "$MAIN" ] || matches "$MAIN" '^[a-z0-9][a-z0-9_-]*$' || die "'main' in $cfg must be a service name (got '$MAIN')"
   if [ -z "$MAIN" ]; then
     n=0; for _r in $ROUTES; do n=$((n+1)); done
     [ "$n" -ne 1 ] || MAIN="${ROUTES%%:*}"
   fi
   DEFAULT_MEM="$(y_get "$cfg" default_memory "$(global_default_mem)")"
   BUDGET="$(y_get "$cfg" memory "$(global_budget)")"
-  printf '%s' "$DEFAULT_MEM" | grep -Eq '^[0-9]+(\.[0-9]+)?[kmgKMG]?[bB]?$' || die "'default_memory' in $cfg must be a size such as 512m or 1g (got '$DEFAULT_MEM')"
-  printf '%s' "$BUDGET" | grep -Eq '^[0-9]+(\.[0-9]+)?[kmgKMG]?[bB]?$' || die "'memory' in $cfg must be a size such as 4g, or 0 (got '$BUDGET')"
+  matches "$DEFAULT_MEM" '^[0-9]+(\.[0-9]+)?[kmgKMG]?[bB]?$' || die "'default_memory' in $cfg must be a size such as 512m or 1g (got '$DEFAULT_MEM')"
+  matches "$BUDGET" '^[0-9]+(\.[0-9]+)?[kmgKMG]?[bB]?$' || die "'memory' in $cfg must be a size such as 4g, or 0 (got '$BUDGET')"
   NAMED_VOLUMES=0; if y_true "$cfg" named_volumes; then NAMED_VOLUMES=1; fi
   NO_NEW_PRIVS=0; if y_true "$cfg" no_new_privileges true; then NO_NEW_PRIVS=1; fi
+  PROTECT_REPO=0; if y_true "$cfg" protect_repo true; then PROTECT_REPO=1; fi
   INJECT_ENV=0; if y_true "$cfg" inject_env true; then INJECT_ENV=1; fi
   ENV_DOTFILES=0; if y_true "$cfg" env_files true; then ENV_DOTFILES=1; fi
   WT="$(worktree_suffix "$ROOT")"
@@ -351,7 +411,15 @@ load_project() {
   DATA="$ROOT/.homenv/data/$ENV_NAME"
   SRC="$ROOT"
   SRC_REF=""
-  PORTMAP="$(cat "$ROOT/.homenv/run/$NAME.ports" 2>/dev/null || true)"
+  PORTMAP="$(awk '$1 ~ /^[a-z0-9][a-z0-9_-]*$/ && $2 ~ /^[0-9]+$/ && NF == 2' "$ROOT/.homenv/run/$NAME.ports" 2>/dev/null || true)"
+  owned_by_other_folder
+}
+# Two folders with the same 'project:' name would start, stop and delete each other's containers.
+owned_by_other_folder() {
+  command -v docker >/dev/null 2>&1 || return 0
+  local other
+  other="$(docker ps -a --filter "label=com.docker.compose.project=$NAME" --format '{{.Label "homenv.root"}}' 2>/dev/null | grep -v "^$" | grep -Fxv "$ROOT" | head -1 || true)"
+  [ -z "$other" ] || die "'$NAME' is already used by the project in $other. Two folders cannot share a project name: change 'project:' in $ROOT/$PCONF, or run 'homenv destroy' there first."
 }
 
 # --- routes, ports and URLs -----------------------------------------------------
@@ -386,6 +454,7 @@ assign_ports() {
       if [ -n "$p" ] && [ -z "$running" ] && port_listening "$p"; then p=""; fi
     fi
     if [ -z "$p" ]; then
+      matches "$pref" '^[0-9]{1,5}$' || die "the port of route '$r' is not a number"
       p="$pref"; tries=0
       while :; do
         case "$taken$new " in *" $p "*) ;; *) if ! port_listening "$p"; then break; fi ;; esac
@@ -399,7 +468,7 @@ assign_ports() {
   done > "$ROOT/.homenv/run/$NAME.ports.tmp"
   cat "$ROOT/.homenv/run/$NAME.ports.tmp" > "$ROOT/.homenv/run/$NAME.ports"
   rm -f "${ROOT:?}/.homenv/run/${NAME:?}.ports.tmp"
-  PORTMAP="$(cat "$ROOT/.homenv/run/$NAME.ports")"
+  PORTMAP="$(awk '$2 ~ /^[0-9]+$/' "$ROOT/.homenv/run/$NAME.ports")"
 }
 
 domain_url() { # the name a service answers on: the root name for the main service
@@ -426,6 +495,9 @@ prepare_snapshot() {
   rel="${ROOT#"$top"}"; rel="${rel#/}"
   dest="${ROOT:?}/.homenv/build/${ENV_NAME:?}/src"
   rm -rf "${dest:?}"; mkdir -p "$dest"
+  local flt
+  flt="$(command git -C "$top" config --local --get-regexp '^filter\..*\.(smudge|process|clean)$' 2>/dev/null | grep -Ev '^filter\.lfs\.(smudge|process|clean) git-lfs ' || true)"
+  [ -z "$flt" ] || die "this repository's own git settings (.git/config) define a filter program, which would run on your machine while the code is exported: $(printf '%s' "$flt" | head -1 | tr -d '\000-\037\177' | cut -c1-80). Remove it from .git/config, or use --working-tree."
   git -C "$top" archive "$ref" | tar -x -C "$dest"
   SRC="$dest${rel:+/$rel}"
   [ -f "$SRC/compose.yaml" ] || die "'$ref' has no compose.yaml at ${rel:-the repo root}; commit the project files to '$ref' first."
@@ -523,6 +595,12 @@ env_files() {
   done
 }
 
+# The folders the environment's images are built from (paths without spaces only).
+build_contexts() {
+  printf '%s\n' "$BASECFG" | awk '
+    /^[A-Za-z]/ { on = ($0 ~ /^services:/); next }
+    on && /^      context: \// { v = $0; sub(/^ *context: */, "", v); gsub(/^"|"$/, "", v); if (v !~ /[[:space:]]/) print v }' | sort -u
+}
 # Services that are built from a Dockerfile.
 built_services() {
   printf '%s\n' "$BASECFG" | awk '
@@ -586,6 +664,13 @@ prepare_compose() {
 
   # Generated override: ownership labels and default limits on every service, routing on routed ones.
   OVERRIDE="$ROOT/.homenv/run/$NAME.yaml"
+  # Where each service mounts the project folder itself ("service target" per line).
+  local rootmounts
+  rootmounts="$(printf '%s\n' "$BASECFG" | awk -v root="$ROOT" '
+    /^[A-Za-z]/ { on = ($0 ~ /^services:/); next }
+    on && /^  [A-Za-z0-9._-]+:[[:space:]]*$/ { svc = $1; sub(/:$/, "", svc); next }
+    on && /^ +(- )?source: / { v = $0; sub(/^ *(- )?source: */, "", v); gsub(/^"|"$/, "", v); src = v }
+    on && /^ +target: / { v = $0; sub(/^ *target: */, "", v); gsub(/^"|"$/, "", v); if (src == root) print svc, v; src = "" }')"
   {
     echo "# Generated by homenv on every run. Do not edit."
     echo "services:"
@@ -616,6 +701,18 @@ prepare_compose() {
         echo "    security_opt:"
         echo "      - no-new-privileges:true"
       fi
+      if [ "$PROTECT_REPO" -eq 1 ] && [ "$SRC" = "$ROOT" ]; then
+        # Git's own files, the agent settings and homenv's files run on the host or steer it, so
+        # a container that has the project mounted sees them read-only.
+        local _tg _pp _first=1
+        for _tg in $(printf '%s\n' "$rootmounts" | awk -v s="$svc" '$1 == s && $2 !~ /[^A-Za-z0-9._\/-]/ { print $2 }'); do
+          for _pp in .git .claude .homenv; do
+            [ -e "$ROOT/$_pp" ] || continue
+            if [ "$_first" -eq 1 ]; then echo "    volumes:"; _first=0; fi
+            echo "      - \"$ROOT/$_pp:${_tg%/}/$_pp:ro\""
+          done
+        done
+      fi
       echo "    labels:"
       echo "      homenv.project: \"$PROJECT\""
       echo "      homenv.env: \"$ENV_NAME\""
@@ -629,22 +726,6 @@ prepare_compose() {
         if [ "$USE_DOMAINS" -eq 1 ]; then
           rule="Host(\`$svc.$HOST\`)"
           [ "$svc" != "$MAIN" ] || rule="Host(\`$HOST\`) || Host(\`$svc.$HOST\`)"
-          echo "      traefik.enable: \"true\""
-          echo "      traefik.docker.network: \"${NAME}_default\""
-          echo "      traefik.http.services.$NAME-$svc.loadbalancer.server.port: \"$cport\""
-          if [ "$HTTPS" -eq 1 ]; then
-            echo "      traefik.http.routers.$NAME-$svc.rule: \"$rule\""
-            echo "      traefik.http.routers.$NAME-$svc.entrypoints: \"websecure\""
-            echo "      traefik.http.routers.$NAME-$svc.tls: \"true\""
-            echo "      traefik.http.routers.$NAME-$svc-http.rule: \"$rule\""
-            echo "      traefik.http.routers.$NAME-$svc-http.entrypoints: \"web\""
-            echo "      traefik.http.routers.$NAME-$svc-http.middlewares: \"$NAME-$svc-tls\""
-            echo "      traefik.http.middlewares.$NAME-$svc-tls.redirectscheme.scheme: \"https\""
-            [ -z "$PORT_SUFFIX" ] || echo "      traefik.http.middlewares.$NAME-$svc-tls.redirectscheme.port: \"${PORT_SUFFIX#:}\""
-          else
-            echo "      traefik.http.routers.$NAME-$svc.rule: \"$rule\""
-            echo "      traefik.http.routers.$NAME-$svc.entrypoints: \"web\""
-          fi
           echo "    networks: [default]"
         fi
         if [ "$USE_PORTS" -eq 1 ]; then
@@ -669,16 +750,90 @@ proxy_dc() {
     docker compose "${f[@]}" "$@"
 }
 PROXY_CONTAINER="homenv-proxy-traefik-1"
-# Projects do not share a network. The proxy joins each environment's own network instead, so it
-# can reach every routed service while the projects cannot reach each other.
+# Projects do not share a network. The proxy joins each environment's own network, and it routes
+# only from files homenv writes in its own folder: nothing a project puts on its containers can
+# add or take over an address. It answers requests from this machine only, so a container cannot
+# use it to reach another project.
 proxy_attach() { # proxy_attach COMPOSE_PROJECT_NAME
   docker network connect "${1}_default" "$PROXY_CONTAINER" >/dev/null 2>&1 || true
 }
-proxy_detach() { docker network disconnect -f "${1}_default" "$PROXY_CONTAINER" >/dev/null 2>&1 || true; }
-proxy_attach_all() { # after the proxy was (re)created: join every running routed environment again
-  local p
-  for p in $(docker ps --filter label=homenv.project --filter label=traefik.enable=true \
-               --format '{{.Label "com.docker.compose.project"}}' | sort -u); do proxy_attach "$p"; done
+route_file() { printf '%s/dynamic/routes-%s.yaml' "$STATE_DIR" "$1"; }
+proxy_detach() { # the environment is going away: drop its addresses and let go of its network
+  rm -f "$(route_file "${1:?}")"
+  docker network disconnect -f "${1}_default" "$PROXY_CONTAINER" >/dev/null 2>&1 || true
+  proxy_idle_stop
+}
+# With no environment left to route, the proxy has nothing to do: stop it.
+proxy_idle_stop() {
+  [ "${PROXY_KEEP:-0}" -eq 0 ] || return 0
+  ls "$STATE_DIR"/dynamic/routes-*.yaml >/dev/null 2>&1 && return 0
+  proxy_running || return 0
+  proxy_dc down >/dev/null 2>&1 || true
+}
+# write_routes: the addresses of the current environment, pointing at its containers by their
+# address on the environment's own network.
+write_routes() {
+  local f r svc cport rule ids id ip ips netid any=0
+  f="$(route_file "$NAME")"
+  netid="$(docker network inspect -f '{{.Id}}' "${NAME}_default" 2>/dev/null)" || return 0
+  mkdir -p "$STATE_DIR/dynamic"
+  [ ! -L "$f" ] || rm -f "$f"
+  {
+    echo "# network $netid"
+    echo "http:"
+    echo "  routers:"
+    for r in $ROUTES; do
+      svc="$(route_svc "$r")"
+      rule="Host(\`$svc.$HOST\`)"
+      [ "$svc" != "$MAIN" ] || rule="Host(\`$HOST\`) || Host(\`$svc.$HOST\`)"
+      if [ "$HTTPS" -eq 1 ]; then
+        printf '    %s:\n      rule: "%s"\n      entryPoints: ["websecure"]\n      service: %s\n      tls: {}\n' "$NAME-$svc" "$rule" "$NAME-$svc"
+        printf '    %s-http:\n      rule: "%s"\n      entryPoints: ["web"]\n      service: %s\n      middlewares: ["%s-tls"]\n' "$NAME-$svc" "$rule" "$NAME-$svc" "$NAME-$svc"
+      else
+        printf '    %s:\n      rule: "%s"\n      entryPoints: ["web"]\n      service: %s\n' "$NAME-$svc" "$rule" "$NAME-$svc"
+      fi
+    done
+    if [ "$HTTPS" -eq 1 ]; then
+      echo "  middlewares:"
+      for r in $ROUTES; do
+        printf '    %s-tls:\n      redirectScheme:\n        scheme: https\n' "$NAME-$(route_svc "$r")"
+        [ -z "$PORT_SUFFIX" ] || printf '        port: "%s"\n' "${PORT_SUFFIX#:}"
+      done
+    fi
+    echo "  services:"
+    for r in $ROUTES; do
+      svc="$(route_svc "$r")"; cport="$(route_cport "$r")"; ips=""
+      ids="$(docker ps -q --filter "label=com.docker.compose.project=$NAME" --filter "label=com.docker.compose.service=$svc" 2>/dev/null)"
+      for id in $ids; do
+        ip="$(docker inspect -f "{{with index .NetworkSettings.Networks \"${NAME}_default\"}}{{.IPAddress}}{{end}}" "$id" 2>/dev/null || true)"
+        matches "$ip" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' && ips="$ips $ip"
+      done
+      printf '    %s:\n      loadBalancer:\n        servers:' "$NAME-$svc"
+      if [ -z "$ips" ]; then printf ' []\n'; else printf '\n'; for ip in $ips; do printf '          - url: "http://%s:%s"\n' "$ip" "$cport"; done; fi
+    done
+  } > "$f.tmp" && mv -f "$f.tmp" "$f"
+}
+# After the proxy was (re)created: join every routed environment again, and drop the addresses
+# of environments whose network is gone or was replaced.
+proxy_attach_all() {
+  local f n want
+  for f in "$STATE_DIR"/dynamic/routes-*.yaml; do
+    [ -f "$f" ] || continue
+    n="$(basename "$f" .yaml)"; n="${n#routes-}"
+    want="$(sed -n '1s/^# network //p' "$f")"
+    if [ -n "$want" ] && [ "$(docker network inspect -f '{{.Id}}' "${n}_default" 2>/dev/null)" = "$want" ]; then proxy_attach "$n"
+    else rm -f "$f"; fi
+  done
+}
+# The proxy answers only requests that come in through this machine's own 127.0.0.1 port. Those
+# arrive from the proxy's own network; a container calling the proxy arrives from a project's.
+write_local_guard() {
+  local net
+  net="$(docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' homenv-proxy 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9.]+/[0-9]+$' | head -1)"
+  [ -n "$net" ] || return 1
+  mkdir -p "$STATE_DIR/dynamic"
+  printf 'http:\n  middlewares:\n    homenv-local:\n      ipAllowList:\n        sourceRange: ["%s"]\n' "$net" > "$STATE_DIR/dynamic/_local.yaml.tmp" \
+    && mv -f "$STATE_DIR/dynamic/_local.yaml.tmp" "$STATE_DIR/dynamic/_local.yaml"
 }
 proxy_running() { [ -n "$(docker ps -q --filter name='^homenv-proxy-traefik' --filter status=running)" ]; }
 proxy_ports() { if global_https; then printf '%s and %s' "$(global_port)" "$(global_https_port)"; else global_port; fi; }
@@ -686,13 +841,14 @@ ensure_proxy() {
   local out
   proxy_running || info "Starting the shared proxy on port $(proxy_ports)..."
   # Always reconcile, so a changed port or HTTPS setting is picked up.
-  out="$(proxy_dc up -d 2>&1)" || { printf '%s\n' "$out" >&2; die "could not start the proxy. If the port is taken, run 'homenv setup --http-port 8080', or use ports only with 'homenv setup --routing ports'."; }
+  out="$(proxy_dc up -d --remove-orphans 2>&1)" || { printf '%s\n' "$out" >&2; die "could not start the proxy. If the port is taken, run 'homenv setup --http-port 8080', or use ports only with 'homenv setup --routing ports'."; }
+  write_local_guard || die "could not read the proxy's network, so it was not opened"
   proxy_attach_all
 }
 cmd_proxy() {
   need_docker
   case "${1:-status}" in
-    up) proxy_dc up -d; proxy_attach_all; ok "Proxy is up on port $(proxy_ports)." ;;
+    up) ensure_proxy; ok "Proxy is up on port $(proxy_ports)." ;;
     down)
       proxy_dc down
       ok "Proxy stopped. Domain names stop answering until 'homenv proxy up'; localhost ports keep working." ;;
@@ -700,6 +856,90 @@ cmd_proxy() {
     logs) proxy_dc logs --tail 100 ;;
     *) die "usage: homenv proxy up|down|status|logs" ;;
   esac
+}
+
+# --- compose settings that reach outside the project ---------------------------------
+# compose_scan prints one line per finding from the project's own compose config:
+#   "risk <text>"  needs your approval once (homenv trust), and again when the list changes
+#   "deny <text>"  is refused always
+compose_scan() {
+  printf '%s\n' "$BASECFG" | awk -v root="$ROOT" -v home="$HOME" -v state="$STATE_DIR" -v ca="$HOMENV_CAROOT" '
+    function unq(v) { gsub(/^"|"$/, "", v); gsub(/^\047|\047$/, "", v); return v }
+    function rest(k,   v) { v = $0; sub("^ *(- )?" k ": *", "", v); return unq(v) }
+    function inside(p, d) { return (p == d || index(p, d "/") == 1) }
+    function holds(p, d) { return (d != "" && (inside(p, d) || inside(d, p))) }   # p is d, in d, or a parent of d
+    function path(what, p,   t) {
+      if (p == "/" || holds(p, home "/.ssh") || holds(p, home "/.claude") || holds(p, home "/.config/homenv") || holds(p, state) \
+          || holds(p, home "/.aws") || holds(p, home "/.gnupg") || p == home) {
+        printf "deny %s %s, which holds your keys, your settings or your whole home folder\n", what, p; return }
+      if (p ~ /rootCA-key\.pem$/ || (ca != "" && (p == ca || p == ca "/"))) {
+        printf "deny %s %s, which holds the private key of your local certificate authority (mount only rootCA.pem)\n", what, p; return }
+      if (p ~ /docker\.sock/ || p == "/var/run" || p == "/run") {
+        printf "risk %s the Docker socket (%s): whoever controls that container controls this machine\n", what, p; return }
+      if (ca != "" && p == ca "/rootCA.pem") return
+      if (!inside(p, root)) printf "risk %s %s, which is outside the project folder\n", what, p
+    }
+    /^[A-Za-z]/ { top = $1; sub(/:.*/, "", top); svc = ""; k4 = ""; next }
+    top == "services" {
+      if ($0 ~ /^  [A-Za-z0-9._-]+:[[:space:]]*$/) { svc = $1; sub(/:$/, "", svc); k4 = ""; next }
+      if ($0 ~ /^    [a-z_]+:/) { k4 = $1; sub(/:.*/, "", k4) }
+      w = "service \"" svc "\""
+      if ($0 ~ /^    privileged: "?true/) print "risk " w " is privileged: it has full control of this machine"
+      if ($0 ~ /^    network_mode: /) { v = rest("network_mode"); if (v != "bridge" && v != "none" && v != "default") print "risk " w " uses network_mode " v ": it is not kept on the project network" }
+      if ($0 ~ /^    (pid|ipc|userns_mode|uts|cgroup): /) { v = $2; v = unq(v); if (v ~ /^(host|container:|service:)/) print "risk " w " shares the " k4 " namespace (" v ")" }
+      if ($0 ~ /^    (cap_add|devices|volumes_from|device_cgroup_rules):/) print "risk " w " sets " k4
+      if ($0 ~ /^    provider:/) print "deny " w " uses a provider, which runs a program on this machine"
+      if (k4 == "security_opt" && $0 ~ /^ +- / && $0 ~ /(unconfined|label[:=]disable|no-new-privileges[:=]false)/) print "risk " w " weakens its sandbox: " rest("")
+      if (k4 == "build") {
+        if ($0 ~ /^      context: /) { p = rest("context"); if (p ~ /^\// && !inside(p, root)) path(w " builds from", p) }
+        if ($0 ~ /^      (additional_contexts|ssh):/) { v = $1; sub(/:.*/, "", v); print "risk " w " builds with " v " (the build can reach outside the project)" }
+        if ($0 ~ /^      network: "?host/) print "risk " w " builds on the host network"
+      }
+      if ($0 ~ /^ +(- )?source: \//) path(w " mounts", rest("source"))
+      next
+    }
+    top == "networks" {
+      if ($0 ~ /^    name: /) nname = rest("name")
+      if ($0 ~ /^    external: "?true/) {
+        if (nname ~ /^homenv-/) print "deny the project joins " nname ", a network of homenv itself"
+        else print "risk the project joins the existing network " nname ", so it can reach whatever else is on it"
+      }
+      next
+    }
+    (top == "secrets" || top == "configs") && /^    file: \// { path("a " top " entry reads", rest("file")) }
+  '
+  # env_file is resolved away in the config above, so look at the files as written.
+  local f
+  for f in "$SRC"/compose.yaml "$SRC/compose.$ENV_NAME.yaml" "$SRC"/compose.d/*.yaml; do
+    [ -f "$f" ] || continue
+    awk -v n="$(basename "$f")" '
+      /^[[:space:]]*env_file:/ { on = 1; v = $0; sub(/^[[:space:]]*env_file:[[:space:]]*/, "", v); if (v != "") chk(v); next }
+      on && /^[[:space:]]*-[[:space:]]/ { v = $0; sub(/^[[:space:]]*-[[:space:]]*(path:[[:space:]]*)?/, "", v); chk(v); next }
+      on && /^[[:space:]]*path:/ { v = $0; sub(/^[[:space:]]*path:[[:space:]]*/, "", v); chk(v); next }
+      on && /^[[:space:]]*(required|format):/ { next }
+      { on = 0 }
+      function chk(v) { gsub(/["\047\[\]]/, "", v); if (v ~ /^\// || v ~ /^~/ || v ~ /\.\.\// || v ~ /\$/) printf "risk %s reads variables from %s, a file outside the project\n", n, v }
+    ' "$f"
+  done
+}
+risky_compose() { compose_scan | sed -n 's/^risk //p' | LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C sort -u; }
+denied_compose() { compose_scan | sed -n 's/^deny //p' | LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C sort -u; }
+# Stops unless this environment's risky settings, exactly as they are now, were approved.
+require_safe_compose() {
+  local risky bad
+  bad="$(denied_compose)"
+  if [ -n "$bad" ]; then info "${C_R}These compose settings are never started by homenv:${C_0}"; show_lines "$bad"; die "remove them from the compose files"; fi
+  risky="$(risky_compose)"
+  [ -n "$risky" ] || return 0
+  trust_has "$ROOT" "compose-$ENV_NAME" "$risky" && return 0
+  info "${C_Y}The compose files of '$ENV_NAME' ask for more than a normal container gets:${C_0}"
+  show_lines "$risky"
+  info "A container with these settings can read or change things outside $ROOT."
+  if interactive; then
+    if confirm "Start '$ENV_NAME' with them?" n; then trust_put "$ROOT" "compose-$ENV_NAME" "$risky"; ok "Approved. homenv asks again if this list changes."; return 0; fi
+    die "not approved"
+  fi
+  die "these settings are not approved. Read them, then approve in your own terminal with:  homenv trust"
 }
 
 # --- validation ---------------------------------------------------------------
@@ -713,7 +953,7 @@ run_validate() {
   local rc=0 r svc sum n=0 total budget
   for r in $ROUTES; do
     svc="$(route_svc "$r")"
-    printf '%s\n' "$r" | grep -Eq '^[a-z0-9][a-z0-9_-]*:[0-9]+(:[0-9]+)?$' \
+    matches "$r" '^[a-z0-9][a-z0-9_-]*:[0-9]+(:[0-9]+)?$' \
       || { info "  error: route '$r' must look like service:port (or service:port:host-port)"; rc=1; }
     printf '%s\n' $SERVICES | grep -qx "$svc" || { info "  error: route names '$svc', which is not a service in the compose files"; rc=1; }
   done
@@ -749,29 +989,23 @@ run_validate() {
       if (named) printf "  note: service \"%s\" uses a named volume: its data lives inside Docker, not in the project folder (removed by homenv destroy --data)\n", svc
       else { printf "  error: service \"%s\" uses a named volume; bind-mount under ${HOMENV_DATA} instead, or set named_volumes: true in homenv.yaml\n", svc; bad = 1 }
     }
-    /^    privileged: true/ { printf "  warning: service \"%s\" is privileged: it has full control of this machine\n", svc }
-    /^    network_mode: "?host"?/ { printf "  warning: service \"%s\" uses the host network: it is not isolated and its ports are open to your network\n", svc }
-    /^    pid: "?host"?/ { printf "  warning: service \"%s\" shares the host process list\n", svc }
-    /^    cap_add:/ { printf "  warning: service \"%s\" adds Linux capabilities (cap_add): check that it needs them\n", svc }
     /^ +- mode:/ { hip = "" }
     /^ +host_ip:/ { hip = $2 }
     /^ +published:/ && (hip == "" || hip ~ /^"?0\.0\.0\.0"?$/ || hip ~ /^"?::"?$/) { printf "  warning: service \"%s\" publishes a port on every network interface, so other machines on your network can reach it. Write it as 127.0.0.1:PORT:PORT, or list the service under routes\n", svc }
     /^ +published:/ { printf "  warning: service \"%s\" publishes a host port itself; list it under routes in homenv.yaml so homenv can avoid collisions\n", svc }
-    /^ +source: \// {
-      s = $2
-      if (s ~ /docker\.sock$/)
-        printf "  warning: service \"%s\" mounts the Docker socket: whoever controls that container controls this machine\n", svc
-      else if (s ~ /rootCA-key\.pem$/ || (ca != "" && (s == ca || s == ca "/"))) {
-        printf "  error: service \"%s\" mounts %s, which holds the private key of your local certificate authority. Mount only rootCA.pem\n", svc, s; bad = 1
-      }
-      else if (index(s, root) != 1 && !(ca != "" && index(s, ca) == 1))
-        printf "  warning: service \"%s\" mounts %s, which is outside the project folder\n", svc, s
-    }
     END { exit bad }
   ' >&2 || rc=1
-  if [ -n "$BUILT" ] && dotenv_in_context "$SRC"; then
-    info "  warning: .dockerignore does not leave out the .env files, so a build copies them, secrets included, into the image. Add the lines .env, .env.* and !.env.example to .dockerignore"
+  local _risk _deny
+  _deny="$(denied_compose)"; _risk="$(risky_compose)"
+  if [ -n "$_deny" ]; then printf '%s\n' "$_deny" | sed 's/^/  error: /' >&2; rc=1; fi
+  if [ -n "$_risk" ]; then
+    if trust_has "$ROOT" "compose-$ENV_NAME" "$_risk"; then printf '%s\n' "$_risk" | sed 's/^/  approved: /' >&2
+    else printf '%s\n' "$_risk" | sed 's/^/  needs approval: /' >&2; info "  ('homenv up $ENV_NAME' asks before it starts with these; 'homenv trust' approves them)"; fi
   fi
+  local _ctx
+  for _ctx in $(build_contexts); do
+    ! dotenv_in_context "$_ctx" || info "  warning: $_ctx/.dockerignore does not leave out every .env file there, so a build copies them, secrets included, into the image. Add: .env, .env.*, !.env.example, **/.env, **/.env.*, !**/.env.example"
+  done
   # Budgets: 'memory' and 'cpus' in homenv.yaml, or BUDGET_MEMORY / BUDGET_CPUS in the
   # environment's config section, which win.
   local bmem bcpu cpusum
@@ -824,8 +1058,8 @@ parse_env_args() {
       --no-wait) WAIT=0 ;;
       --follow|-f) FOLLOW=1 ;;
       --no-follow) FOLLOW=0 ;;
-      --tail) shift; TAIL="${1:-}"; printf '%s' "$TAIL" | grep -Eq '^[0-9]+$' || die "--tail needs a number of lines" ;;
-      --timeout) shift; WAIT_TIMEOUT="${1:-}"; printf '%s' "$WAIT_TIMEOUT" | grep -Eq '^[0-9]+$' || die "--timeout needs a number of seconds" ;;
+      --tail) shift; TAIL="${1:-}"; matches "$TAIL" '^[0-9]+$' || die "--tail needs a number of lines" ;;
+      --timeout) shift; WAIT_TIMEOUT="${1:-}"; matches "$WAIT_TIMEOUT" '^[0-9]+$' || die "--timeout needs a number of seconds" ;;
       --global|-g) GLOBAL=1 ;;
       --cache) CACHE=1 ;;
       --keep-host) KEEP_HOST=1 ;;
@@ -868,6 +1102,7 @@ cmd_up() {
   ASSIGN_PORTS=1
   open_env "${ENV_ARG:-dev}"
   run_validate || die "fix the errors above, then run 'homenv up' again ('homenv validate' re-checks)"
+  require_safe_compose
   if [ -n "$ROUTES" ] && [ "$USE_DOMAINS" -eq 1 ]; then
     [ "$HTTPS" -eq 0 ] || ensure_cert
     ensure_proxy
@@ -877,11 +1112,15 @@ cmd_up() {
   if [ -n "$ROUTES" ] && [ "$USE_DOMAINS" -eq 1 ]; then routed_env=1; fi
   if [ "$ATTACH" -eq 1 ]; then
     print_urls
-    if [ "$routed_env" -eq 1 ]; then dc up --no-start --build --remove-orphans && proxy_attach "$NAME"; fi
+    if [ "$routed_env" -eq 1 ]; then
+      dc up --no-start --build --remove-orphans && proxy_attach "$NAME"
+      # the containers get their addresses once they start: write the routes shortly after
+      ( n=0; while [ $n -lt 20 ]; do sleep 3; write_routes; n=$((n+1)); done ) >/dev/null 2>&1 &
+    fi
     dc up --build --remove-orphans
   else
     dc up -d --build --remove-orphans
-    [ "$routed_env" -eq 0 ] || proxy_attach "$NAME"
+    if [ "$routed_env" -eq 1 ]; then proxy_attach "$NAME"; write_routes; fi
     ok "$NAME is up (memory limits: $MEM_SUMMARY)."
     print_urls
     local ready=1
@@ -994,14 +1233,18 @@ cmd_simple() { # stop | down | restart
   if [ "$GLOBAL" -eq 1 ]; then
     [ "$action" != "restart" ] || die "--global works with stop and down"
     local p n=0
+    if [ "$YES" -eq 0 ] && ! interactive; then die "--global acts on every project on this machine: add --yes to confirm"; fi
     docker ps -aq --filter label=homenv.publish | xargs -r docker rm -f >/dev/null 2>&1 || true
+    publish_reap
+    PROXY_KEEP=1
     for p in $(docker ps -a --filter label=homenv.project --format '{{.Label "com.docker.compose.project"}}' | sort -u); do
       proxy_detach "$p"
       if [ "$action" = "stop" ]; then docker compose -p "$p" stop >/dev/null 2>&1 || warn "could not stop $p"
       else docker compose -p "$p" down --remove-orphans >/dev/null 2>&1 || warn "could not remove $p"; fi
       info "  $p"; n=$((n+1))
     done
-    if proxy_running; then proxy_dc stop >/dev/null 2>&1 || true; info "  shared proxy"; fi
+    rm -f "$STATE_DIR"/dynamic/routes-*.yaml
+    if proxy_running; then proxy_dc down >/dev/null 2>&1 || true; info "  shared proxy"; fi
     if [ "$action" = "stop" ]; then ok "Stopped $n environment(s) on this machine. Their memory is released; data and containers are kept."
     else ok "Removed the containers of $n environment(s) on this machine. Data in each project's .homenv/data is kept."; fi
     return
@@ -1011,7 +1254,8 @@ cmd_simple() { # stop | down | restart
   case "$action" in
     stop) unpublish "$NAME"; docker compose -p "$NAME" stop; ok "$NAME stopped (containers kept, memory released)." ;;
     down) unpublish "$NAME"; docker compose -p "$NAME" down --remove-orphans; ok "$NAME removed (data in .homenv/data/$ENV_NAME kept)." ;;
-    restart) docker compose -p "$NAME" restart ${REST[@]+"${REST[@]}"} ;;
+    restart) docker compose -p "$NAME" restart ${REST[@]+"${REST[@]}"}
+             if [ -f "$(route_file "$NAME")" ]; then write_routes; fi ;;
   esac
 }
 
@@ -1034,24 +1278,51 @@ cmd_build() {
     PORTMAP=""
   fi
   prepare_compose
+  run_validate >/dev/null 2>&1 || die "the compose files have errors: run 'homenv validate ${ENV_ARG:-dev}'"
+  require_safe_compose
   dc build ${REST[@]+"${REST[@]}"}
 }
+
+# Docker options are not passed through: with them a command could mount any folder of this
+# machine or ask for full privileges. Only these are let in, before the service name.
+service_first() { # service_first run|exec ARGS... -> SVC_OPTS (allowed options), SVC_FIRST (the service)
+  local what="$1"; shift
+  SVC_OPTS=(); SVC_FIRST=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -T|--no-TTY|--no-deps) SVC_OPTS+=("$1") ;;
+      -e|--env-var) [ $# -ge 2 ] || die "$1 needs NAME=VALUE"; SVC_OPTS+=(-e "$2"); shift ;;
+      -w|--workdir) [ $# -ge 2 ] || die "$1 needs a folder"; SVC_OPTS+=(-w "$2"); shift ;;
+      -*) die "homenv $what does not pass '$1' on to Docker. Allowed before the service name: -T, --no-deps, -e NAME=VALUE, -w DIR. Anything else belongs in the compose files, where 'homenv validate' sees it." ;;
+      *) SVC_FIRST="$1"; break ;;
+    esac; shift
+  done
+  [ -n "$SVC_FIRST" ] || die "usage: homenv $what [--env ENV] SERVICE COMMAND..."
+  SVC_SHIFT=$#
+}
+known_service() { printf '%s\n' $SERVICES | grep -Fqx "$1" || die "'$1' is not a service of this project. Services: $SERVICES"; }
 
 cmd_run() { # homenv run [--env E] SERVICE CMD...
   local env="${HOMENV_SEED_ENV:-dev}"
   if [ "${1:-}" = "--env" ]; then env="${2:-}"; shift 2; fi
   [ $# -ge 1 ] || die "usage: homenv run [--env ENV] SERVICE [COMMAND...]"
+  service_first "run" "$@"; shift $(( $# - SVC_SHIFT ))
   need_docker; WORKTREE_MODE=0; FROM_REF=""
   open_env "$env"
-  dc run --rm "$@"
+  known_service "$SVC_FIRST"
+  run_validate >/dev/null 2>&1 || die "the compose files have errors: run 'homenv validate $env'"
+  require_safe_compose
+  dc run --rm ${SVC_OPTS[@]+"${SVC_OPTS[@]}"} "$@"
 }
 
 cmd_exec() {
   local env="${HOMENV_SEED_ENV:-dev}"   # inside a seed command: the environment being seeded
   if [ "${1:-}" = "--env" ]; then env="${2:-}"; shift 2; fi
   [ $# -ge 2 ] || die "usage: homenv exec [--env ENV] SERVICE COMMAND..."
+  service_first "exec" "$@"; shift $(( $# - SVC_SHIFT ))
   need_docker; load_project "$env"
-  docker compose -p "$NAME" exec "$@"
+  matches "$SVC_FIRST" '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "'$SVC_FIRST' is not a service name"
+  docker compose -p "$NAME" exec ${SVC_OPTS[@]+"${SVC_OPTS[@]}"} "$@"
 }
 
 cmd_validate() {
@@ -1089,7 +1360,7 @@ cmd_status() {
       while IFS='|' read -r svc state url lurl; do
         [ -n "$svc" ] || continue
         [ $efirst -eq 1 ] || printf ','; efirst=0
-        printf '{"service":"%s","state":"%s","url":%s,"local_url":%s}' "$svc" "$state" "$(json_str "$url")" "$(json_str "$lurl")"
+        printf '{"service":"%s","state":"%s","url":%s,"local_url":%s}' "$(json_esc "$svc")" "$(json_esc "$state")" "$(json_str "$url")" "$(json_str "$lurl")"
       done <<EOF
 $(docker ps -a --filter "label=com.docker.compose.project=$NAME" --format "$fmt" | sort)
 EOF
@@ -1128,7 +1399,7 @@ run_seed() { # run_seed [force]
     ( cd "$ROOT" && PATH="$HOMENV_DIR/bin:$PATH" HOMENV_ENV="$ENV_NAME" HOMENV_SEED_ENV="$ENV_NAME" bash -euo pipefail -c "$line" </dev/null ) \
       || die "seeding failed at: $line   (fix it, then run: homenv seed $ENV_NAME)"
   done <<EOF
-$list
+$(printf '%s\n' "$TRUSTED_LINES" | sed -n 's/^seed:  //p')
 EOF
   mkdir -p "$DATA"; date > "$mark"
   ok "Seeded '$ENV_NAME' ($n steps)."
@@ -1165,14 +1436,14 @@ cmd_snapshot() {
       if [ -n "$ENV_ARG" ] && [ ${#REST[@]} -eq 0 ] && [ ! -f "$ROOT/compose.$ENV_ARG.yaml" ]; then REST=("$ENV_ARG"); ENV_ARG=""; fi
       load_project "${ENV_ARG:-dev}"
       name="${REST[0]:-$(date +%Y%m%d-%H%M%S)}"
-      printf '%s' "$name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "a snapshot name is letters, digits, dots and dashes (got '$name')"
+      matches "$name" '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "a snapshot name is letters, digits, dots and dashes (got '$name')"
       [ -d "$DATA" ] || die "'$ENV_NAME' has no data yet (.homenv/data/$ENV_NAME does not exist)"
       dir="$ROOT/.homenv/snapshots/$ENV_NAME"; mkdir -p "$dir"
       [ ! -e "$dir/$name.tar.gz" ] || die "'$ENV_NAME' already has a snapshot named '$name'. Pick another name or delete it: homenv snapshot delete $ENV_NAME $name"
       if docker ps -q --filter "label=com.docker.compose.project=$NAME" | grep -q .; then running=1; fi
       # A database must be stopped while its files are copied, or the copy can be unusable.
       if [ "$running" -eq 1 ]; then info "Pausing $NAME while its data is copied..."; docker compose -p "$NAME" stop >/dev/null 2>&1 || true; fi
-      snap_helper -v "$DATA:/data:ro" -v "$dir:/out" "$img" tar -czf "/out/$name.tar.gz" -C /data . \
+      snap_helper -v "$DATA:/data:ro" -v "$dir:/out" "$img" sh -c "umask 077; tar -czf '/out/$name.tar.gz' -C /data ." \
         || { rm -f "${dir:?}/${name:?}.tar.gz"; [ "$running" -eq 0 ] || docker compose -p "$NAME" start >/dev/null 2>&1; die "could not save the snapshot"; }
       if [ "$running" -eq 1 ]; then docker compose -p "$NAME" start >/dev/null 2>&1 || warn "could not start $NAME again: run 'homenv up $ENV_NAME'"; fi
       ok "Saved the data of '$ENV_NAME' as snapshot '$name' ($(human_bytes "$(wc -c < "$dir/$name.tar.gz" | tr -d ' ')"))."
@@ -1181,7 +1452,7 @@ cmd_snapshot() {
       need_docker; load_project "${ENV_ARG:-dev}"
       name="${REST[0]:-}"
       [ -n "$name" ] || die "usage: homenv snapshot restore ENV NAME [--yes]"
-      printf '%s' "$name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "a snapshot name is letters, digits, dots and dashes (got '$name')"
+      matches "$name" '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "a snapshot name is letters, digits, dots and dashes (got '$name')"
       file="$ROOT/.homenv/snapshots/$ENV_NAME/$name.tar.gz"
       [ -f "$file" ] || die "'$ENV_NAME' has no snapshot named '$name' (see: homenv snapshot list)"
       info "This replaces ALL data of '$ENV_NAME' (.homenv/data/$ENV_NAME) with snapshot '$name'. What is there now is lost."
@@ -1200,7 +1471,7 @@ cmd_snapshot() {
       load_project "${ENV_ARG:-dev}"
       name="${REST[0]:-}"
       [ -n "$name" ] || die "usage: homenv snapshot delete ENV NAME"
-      printf '%s' "$name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "a snapshot name is letters, digits, dots and dashes (got '$name')"
+      matches "$name" '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "a snapshot name is letters, digits, dots and dashes (got '$name')"
       file="$ROOT/.homenv/snapshots/$ENV_NAME/$name.tar.gz"
       [ -f "$file" ] || die "'$ENV_NAME' has no snapshot named '$name'"
       rm -f "${file:?}"
@@ -1244,7 +1515,7 @@ cmd_promote() {
     info "'$dst' already contains everything from '$src'."
   else
     # Both branches have their own commits: merge in a throwaway checkout, so yours is untouched.
-    tmp="$(mktemp -d "${TMPDIR:-/tmp}/homenv-promote.XXXXXX")"
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/homenv-promote.XXXXXX")"; cleanup_later "$tmp"
     git -C "$top" worktree add -q "$tmp/w" "$dst" >/dev/null 2>&1 || { rm -rf "${tmp:?}"; die "could not prepare a merge of '$dst' (is it checked out in another worktree?)"; }
     if ! git -C "$tmp/w" merge --no-edit "$src" >/dev/null 2>&1; then
       git -C "$tmp/w" merge --abort >/dev/null 2>&1 || true
@@ -1273,7 +1544,7 @@ cmd_check() {
     info "${C_B}check $n:${C_0} $line"
     ( cd "$ROOT" && PATH="$HOMENV_DIR/bin:$PATH" bash -euo pipefail -c "$line" </dev/null ) || die "check failed at: $line"
   done <<EOF
-$(y_list "$ROOT/$PCONF" check)
+$(printf '%s\n' "$TRUSTED_LINES" | sed -n 's/^check: //p')
 EOF
   [ $n -gt 0 ] || die "no checks defined - add a 'check:' list of commands to $PCONF"
   ok "check passed ($n steps)."
@@ -1283,13 +1554,21 @@ cmd_destroy() {
   parse_env_args "$@"; need_docker; load_project dev
   local projects p ans vol=""
   projects="$( { docker ps -a --filter "label=homenv.root=$ROOT" --format '{{.Label "com.docker.compose.project"}}'
-                 ls "$ROOT/.homenv/run" 2>/dev/null | sed -n 's/\.yaml$//p'; } | sort -u | tr '\n' ' ')"
+                 ls "$ROOT/.homenv/run" 2>/dev/null | sed -n 's/\.yaml$//p' | grep -E "^$PROJECT-[a-z][a-z0-9]*(-[a-z0-9-]+)?$" || true; } | sort -u | tr '\n' ' ')"
+  # A name taken from a file counts only if no other folder owns containers of that name.
+  local keep=""
+  for p in $projects; do
+    matches "$p" '^[a-z][a-z0-9-]*$' || continue
+    [ -z "$(docker ps -a --filter "label=com.docker.compose.project=$p" --format '{{.Label "homenv.root"}}' | grep -v '^$' | grep -Fxv "$ROOT" | head -1)" ] || continue
+    keep="$keep$p "
+  done
+  projects="$keep"
   info "This removes for project '$PROJECT' ($ROOT):"
   info "  - containers, networks and locally built images of: ${projects:-(nothing running)}"
   info "  - .homenv/build, .homenv/run and .homenv/package (images made by 'homenv package' included)"
   if [ "$WITH_DATA" -eq 1 ]; then info "  - ${C_R}ALL DATA: .homenv/data and any named volumes (databases, storage) - cannot be undone${C_0}"; vol="--volumes"
   else info "  Data is kept: .homenv/data and any named volumes (add --data to delete them too)."; fi
-  [ ! -d "$ROOT/.homenv/snapshots" ] || info "  Snapshots in .homenv/snapshots are kept either way; delete that folder yourself to remove them."
+  [ ! -d "$ROOT/.homenv/snapshots" ] && [ ! -d "$ROOT/.homenv/backups" ] || info "  Snapshots (.homenv/snapshots) and database dumps (.homenv/backups) are kept either way; delete those folders yourself to remove them."
   if [ "$YES" -eq 0 ]; then
     interactive || die "refusing to destroy without --yes in a non-interactive shell"
     ans="$(ask "Type the project name to confirm" "")"
@@ -1304,6 +1583,7 @@ cmd_destroy() {
   done
   rm -rf "${ROOT:?}/.homenv/build" "${ROOT:?}/.homenv/run" "${ROOT:?}/.homenv/package"
   if [ "$WITH_DATA" -eq 1 ]; then rm -rf "${ROOT:?}/.homenv/data"; fi
+  rm -f "$(trust_file "$ROOT")"   # a folder made here later starts unapproved
   ok "Destroyed. The folder $ROOT can now be deleted."
 }
 
@@ -1316,7 +1596,7 @@ cmd_url() {
     for r in $ROUTES; do
       svc="$(route_svc "$r")"
       [ $first -eq 1 ] || printf ','; first=0
-      printf '{"service":"%s","url":%s,"local_url":%s}' "$svc" \
+      printf '{"service":"%s","url":%s,"local_url":%s}' "$(json_esc "$svc")" \
         "$(if [ "$USE_DOMAINS" -eq 1 ]; then json_str "$(domain_url "$svc")"; else printf 'null'; fi)" \
         "$(if [ "$USE_PORTS" -eq 1 ]; then json_str "$(local_url "$svc")"; else printf 'null'; fi)"
     done
@@ -1445,9 +1725,9 @@ cmd_setup() {
     pmem="$(global_budget)"
     [ $prompt -eq 0 ] || pmem="$(ask "Memory budget per project environment (0 = no budget)" "$pmem")"
   fi
-  printf '%s' "$domain" | grep -Eq '^[a-z0-9][a-z0-9.-]*$' || die "invalid domain '$domain'"
-  printf '%s' "$port" | grep -Eq '^[0-9]+$' || die "invalid port '$port'"
-  printf '%s' "$https_port" | grep -Eq '^[0-9]+$' || die "invalid port '$https_port'"
+  matches "$domain" '^[a-z0-9][a-z0-9.-]*$' || die "invalid domain '$domain'"
+  matches "$port" '^[0-9]+$' || die "invalid port '$port'"
+  matches "$https_port" '^[0-9]+$' || die "invalid port '$https_port'"
   [ "$(to_bytes "$dmem")" -gt 0 ] || die "invalid memory size '$dmem' (use forms like 512m or 2g)"
   [ "$pmem" = "0" ] || [ "$(to_bytes "$pmem")" -gt 0 ] || die "invalid memory size '$pmem' (use forms like 4g, or 0)"
   case "$domain" in
@@ -1514,6 +1794,18 @@ cmd_doctor() {
       if verify_release "$rt"; then ok "release: $rt ($VERIFY_HOW)"; else info "release: $rt NOT VERIFIED - $VERIFY_WHY (run 'homenv verify')"; fi ;;
     development\ *) info "release: development copy, not a signed release" ;;
   esac
+  local st
+  if [ -f "$STATE_DIR/skill-targets" ]; then
+    while IFS= read -r st; do
+      [ -n "$st" ] || continue
+      if [ -L "$st/homenv" ]; then info "agent skill: $st/homenv is a link, so it changes whenever its target does - run 'homenv skill install' to make it a copy"
+      elif [ ! -d "$st/homenv" ]; then continue
+      elif diff -rq "$HOMENV_DIR/skills/homenv" "$st/homenv" >/dev/null 2>&1; then ok "agent skill: matches this release ($st/homenv)"
+      else info "agent skill: $st/homenv differs from this release - read what changed, or run 'homenv skill install' to replace it"; fi
+    done < "$STATE_DIR/skill-targets"
+  elif [ -L "$HOME/.claude/skills/homenv" ]; then
+    info "agent skill: $HOME/.claude/skills/homenv is a link, so it changes whenever its target does - run 'homenv skill install' to make it a copy"
+  fi
   if global_https; then
     local mk
     if mk="$(mkcert_bin)"; then
@@ -1561,11 +1853,17 @@ cmd_templates() {
 }
 
 # copy_tree SRC DEST [quiet] - copy without overwriting existing files.
+path_has_link() { # path_has_link BASE REL -> 0 when a folder on the way from BASE to REL is a link
+  local d; d="$(dirname "$2")"
+  while [ "$d" != "." ] && [ "$d" != "/" ]; do [ ! -L "$1/$d" ] || return 0; d="$(dirname "$d")"; done
+  return 1
+}
 copy_tree() {
   local src="$1" dest="$2" quiet="${3:-}" f rel
   ( cd "$src" && find . -type f ! -name .DS_Store ! -name template.conf ) | while IFS= read -r f; do
     rel="${f#./}"
-    if [ -e "$dest/$rel" ]; then [ -n "$quiet" ] || info "  kept existing $rel"
+    if [ -e "$dest/$rel" ] || [ -L "$dest/$rel" ] || path_has_link "$dest" "$rel"; then [ -n "$quiet" ] || info "  kept existing $rel"
+      case "$rel" in .claude/settings.json) [ -n "$quiet" ] || info "  note: the existing .claude/settings.json decides which commands an agent may run without asking. Read it before you let an agent work here." ;; esac
     else mkdir -p "$(dirname "$dest/$rel")"; cp -p "$src/$rel" "$dest/$rel"; fi
   done
 }
@@ -1583,7 +1881,7 @@ install_hook() {
   top="$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" || return 0
   hook="$(git -C "$1" rev-parse --absolute-git-dir)/hooks/pre-push"
   [ "$top" = "$1" ] || { info "  (monorepo member: add 'homenv check' to the repo's pre-push hook yourself)"; return 0; }
-  if [ -e "$hook" ]; then info "  kept existing pre-push hook"; return 0; fi
+  if [ -e "$hook" ] || [ -L "$hook" ]; then info "  kept existing pre-push hook"; return 0; fi
   mkdir -p "$(dirname "$hook")"
   printf '#!/bin/sh\n# Installed by homenv: run the local checks before every push.\nexec homenv check\n' > "$hook"
   chmod +x "$hook"
@@ -1658,7 +1956,10 @@ cmd_new() {
     install_hook "$path"
     info "Git: branches 'main' (prod) and 'dev' (current), pre-push hook installed."
   fi
-  trust_grant "$(cd -P "$path" && pwd)"   # its commands come from homenv's own template
+  case "$tdir/" in
+    "$HOMENV_DIR/templates/"*) trust_grant "$(cd -P "$path" && pwd)" ;;   # its commands come from homenv's own template
+    *) info "This project came from your own template ($tdir). Review its commands with: homenv trust" ;;
+  esac
   ok "Created $name at $path (template: $tpl${with:+, add-ons: $with})"
   info "Next:  cd $path && homenv up dev"
 }
@@ -1687,7 +1988,7 @@ cmd_init() {
   valid_name "$name" || die "could not derive a valid name; pass --name"
   info "Adopting $path as '$name' (existing files are never overwritten):"
   # Stage the starter files, stamp the name there, then copy in only what is missing.
-  local stage; stage="$(mktemp -d "${TMPDIR:-/tmp}/homenv-init.XXXXXX")"
+  local stage; stage="$(mktemp -d "${TMPDIR:-/tmp}/homenv-init.XXXXXX")"; cleanup_later "$stage"
   copy_tree "$HOMENV_DIR/addons/init" "$stage" quiet
   copy_tree "$HOMENV_DIR/templates/_common" "$stage" quiet
   rm -f "${stage:?}/.gitignore" "${stage:?}/.dockerignore"   # merged line by line below instead
@@ -1699,7 +2000,7 @@ cmd_init() {
   done
   sync_schema "$path"
   grep -qxF '.homenv' "$path/.dockerignore" 2>/dev/null || printf '.homenv\n' >> "$path/.dockerignore"
-  grep -qxF '.env' "$path/.dockerignore" 2>/dev/null || printf '%s\n' "$DOCKERIGNORE_ENV" >> "$path/.dockerignore"
+  grep -qxF '**/.env.*' "$path/.dockerignore" 2>/dev/null || printf '%s\n%s\n' "$DOCKERIGNORE_ENV" "$DOCKERIGNORE_SECRETS" >> "$path/.dockerignore"
   install_hook "$path"
   trust_grant "$(cd -P "$path" && pwd)"   # the starter's commands are homenv's own
   ok "homenv is set up here. Now describe your services in compose.yaml, list the routes in $PCONF, then run 'homenv validate'."
@@ -1762,8 +2063,8 @@ cmd_add() {
   local addon="" to="" as="" route=1 dir targets="" t gives tune
   while [ $# -gt 0 ]; do
     case "$1" in
-      --to) shift; to="${1:-}" ;;
-      --as) shift; as="${1:-}" ;;
+      --to) shift; to="${1:-}"; matches "$to" '^[a-z0-9][a-z0-9_-]*$' || die "--to needs a service name" ;;
+      --as) shift; as="${1:-}"; matches "$as" '^[a-z0-9][a-z0-9_-]*$' || die "--as needs a name of lowercase letters, digits and dashes" ;;
       --no-route) route=0 ;;
       --list) addon="" ;;
       -*) die "unknown option $1" ;;
@@ -1802,6 +2103,7 @@ cmd_add() {
 cmd_remove() {
   local as="${1:-}"
   [ -n "$as" ] || die "usage: homenv remove SERVICE_NAME   (a service added with 'homenv add')"
+  matches "$as" '^[a-z0-9][a-z0-9_-]*$' || die "'$as' is not a service name"
   load_project dev
   [ -f "$ROOT/compose.d/$as.yaml" ] || die "'$as' was not added with 'homenv add' (no compose.d/$as.yaml)"
   rm -f "${ROOT:?}/compose.d/${as:?}.yaml"
@@ -1951,7 +2253,7 @@ cmd_env_add() {
     esac; shift
   done
   [ -n "$name" ] || die "usage: homenv env add NAME [--like ENV] [--branch BRANCH | --live] [--commit | --no-commit]"
-  printf '%s' "$name" | grep -Eq '^[a-z][a-z0-9]*$' || die "an environment name is lowercase letters and digits, starting with a letter (got '$name')"
+  matches "$name" '^[a-z][a-z0-9]*$' || die "an environment name is lowercase letters and digits, starting with a letter (got '$name')"
   case "$name" in add|remove|rm|list|ls|stop|default) die "'$name' cannot be used as an environment name" ;; esac
   [ "$live" -eq 0 ] || [ -z "$branch" ] || die "--live and --branch do not go together: a live environment runs your working tree"
   load_project dev
@@ -1964,7 +2266,7 @@ cmd_env_add() {
     grep -Ev "^# (Dev|Prod|Local prod|The '[a-z0-9]*' environment)" "$ROOT/compose.$like.yaml" || true
   } > "$ROOT/compose.$name.yaml"
 
-  tmp="$(mktemp "${TMPDIR:-/tmp}/homenv-env.XXXXXX")"
+  tmp="$(mktemp "${TMPDIR:-/tmp}/homenv-env.XXXXXX")"; cleanup_later "$tmp"
   if [ -n "$(config_section_lines "$cfg" "$like")" ]; then
     { echo "  $name:"; config_section_lines "$cfg" "$like"; } > "$tmp"
     yaml_block_append "$cfg" config "$tmp"
@@ -1998,7 +2300,7 @@ cmd_env_add() {
   fi
   if [ -n "$top" ] && [ "$commit" = "1" ]; then
     git -C "$ROOT" add "compose.$name.yaml" "$PCONF" >/dev/null 2>&1 \
-      && git -C "$ROOT" commit -q -m "Add the $name environment" -- "compose.$name.yaml" "$PCONF" >/dev/null 2>&1 \
+      && git -C "$ROOT" commit -q --no-verify -m "Add the $name environment" -- "compose.$name.yaml" "$PCONF" >/dev/null 2>&1 \
       || die "could not commit the new files. Commit compose.$name.yaml and $PCONF yourself, then merge into '$ENV_BRANCH'."
     cur="$(git -C "$top" symbolic-ref --quiet --short HEAD || true)"
     if [ "$cur" = "$ENV_BRANCH" ]; then onbranch=1
@@ -2073,7 +2375,7 @@ ngrok_token() {
   dotenv_value NGROK_AUTHTOKEN
 }
 PUBLISH_URL_PAT='https://[a-z0-9-]+\.trycloudflare\.com|url=https://[^[:space:]"]+'
-publish_url() { docker logs "$1" 2>&1 | grep -Eo "$PUBLISH_URL_PAT" | head -1 | sed 's/^url=//' || true; }
+publish_url() { docker logs "$1" 2>&1 | LC_ALL=C tr -d '\000-\010\013-\037\177' | grep -Eo "$PUBLISH_URL_PAT" | head -1 | sed 's/^url=//' || true; }
 # Close the public links of one environment: a tunnel has no use once its app stops, and it
 # would hold the environment's network open.
 unpublish() { # unpublish COMPOSE_PROJECT_NAME
@@ -2083,27 +2385,43 @@ unpublish() { # unpublish COMPOSE_PROJECT_NAME
   [ -n "$ids" ] || return 0
   # shellcheck disable=SC2086
   docker rm -f $ids >/dev/null 2>&1 || true
-  rm -f "${STATE_DIR:?}/publish/homenv-publish-$1-"*.yml 2>/dev/null || true
+  publish_reap
   info "Closed the public link(s) of $1."
 }
 # Links opened with a time limit: close the ones whose time is up.
+# pid_gone PID -> 0 only when no such process exists ("not permitted" means it does, e.g. seen
+# from a sandbox, and must not count as gone).
+pid_gone() {
+  local e
+  e="$(LC_ALL=C kill -0 "$1" 2>&1)" && return 1
+  case "$e" in *"o such process"*) return 0 ;; *) return 1 ;; esac
+}
 publish_reap() {
-  local now id exp name
+  local now id exp name owner f t
   now="$(date +%s)"
-  docker ps --filter label=homenv.publish.expires --format '{{.ID}}|{{.Label "homenv.publish.expires"}}|{{.Names}}' 2>/dev/null \
-    | while IFS='|' read -r id exp name; do
-        case "$exp" in ''|*[!0-9]*) continue ;; esac
-        if [ "$exp" -le "$now" ]; then docker rm -f "$id" >/dev/null 2>&1 || true; rm -f "${STATE_DIR:?}/publish/$name.yml" 2>/dev/null || true; fi
+  docker ps -a --filter label=homenv.publish --format '{{.ID}}|{{.Label "homenv.publish.expires"}}|{{.Names}}|{{.Label "homenv.publish.owner"}}' 2>/dev/null \
+    | while IFS='|' read -r id exp name owner; do
+        # its time is up, or the 'homenv publish' that was holding it open is gone
+        if { matches "$exp" '^[0-9]+$' && [ "$exp" -le "$now" ]; } || { matches "$owner" '^[0-9]+$' && pid_gone "$owner"; }; then
+          docker rm -f "$id" >/dev/null 2>&1 || true
+        fi
       done
+  # token files and timers whose link is gone
+  for f in "$STATE_DIR"/publish/*.yml "$STATE_DIR"/publish/*.timer; do
+    [ -f "$f" ] || continue
+    name="$(basename "$f")"; name="${name%.yml}"; name="${name%.timer}"
+    [ -n "$(docker ps -q --filter "name=^${name}\$" 2>/dev/null)" ] && continue
+    case "$f" in *.timer) t="$(cat "$f" 2>/dev/null)"; matches "$t" '^[0-9]+$' && kill "$t" 2>/dev/null || true ;; esac
+    rm -f "$f"
+  done
 }
 # to_seconds 30m|8h|2d|600 -> seconds (0 = never)
 to_seconds() {
-  case "$1" in
-    0) echo 0 ;;
-    *[!0-9smhd]*|'') return 1 ;;
-    *s) echo "${1%s}" ;; *m) echo $(( ${1%m} * 60 )) ;; *h) echo $(( ${1%h} * 3600 )) ;; *d) echo $(( ${1%d} * 86400 )) ;;
-    *) echo "$1" ;;
-  esac
+  local n u
+  matches "$1" '^[0-9]{1,9}[smhd]?$' || return 1
+  n="${1%[smhd]}"; u="${1#"$n"}"; n="$((10#$n))"
+  case "$u" in m) n=$((n * 60)) ;; h) n=$((n * 3600)) ;; d) n=$((n * 86400)) ;; esac
+  echo "$n"
 }
 cmd_publish_list() {
   need_docker; publish_reap
@@ -2134,8 +2452,7 @@ cmd_publish_stop() {
   if [ -z "$ids" ]; then info "Nothing is published $what."; return 0; fi
   # shellcheck disable=SC2086
   docker rm -f $ids >/dev/null
-  if [ "$ALL" -eq 1 ] || [ "$GLOBAL" -eq 1 ]; then rm -f "${STATE_DIR:?}/publish/"*.yml 2>/dev/null || true
-  else rm -f "${STATE_DIR:?}/publish/homenv-publish-$PROJECT-"*.yml 2>/dev/null || true; fi
+  publish_reap
   ok "Stopped publishing $what ($(printf '%s\n' $ids | wc -l | tr -d ' ') link(s) closed)."
 }
 cmd_publish() {
@@ -2158,7 +2475,7 @@ cmd_publish() {
   # A link left open in the background closes by itself: after 8 hours unless told otherwise.
   if [ -z "$expire" ]; then if [ "$detach" -eq 1 ]; then expire="8h"; else expire="0"; fi; fi
   secs="$(to_seconds "$expire")" || die "--expire takes a time such as 30m, 8h or 2d (0 = never)"
-  [ -z "$domain" ] || printf '%s' "${domain#https://}" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$' || die "--domain must be a plain host name"
+  [ -z "$domain" ] || matches "${domain#https://}" '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$' || die "--domain must be a plain host name"
   [ -n "$via" ] || via="${HOMENV_PUBLISH_VIA:-$(y_get "$ROOT/$PCONF" publish_via cloudflare)}"
   local svc r cport cid net img cname url="" i=0 run=() token=""
   svc="$(pick_service "${REST[0]:-}")" || exit 1
@@ -2194,16 +2511,19 @@ cmd_publish() {
     info "Requests arrive as if they came from 'localhost', so a visitor sees what a browser on this machine sees,"
     info "debug pages and dev tools included. Do not publish a service that shows secrets or runs commands."
   fi
+  # Publishing the same service again replaces its link: end the old one and its timer first.
   docker rm -f "$cname" >/dev/null 2>&1 || true
+  publish_reap
   PUBLISH_CNAME="$cname"
   # Until the link is known, an interrupt or a failure removes the tunnel again.
   PUBLISH_TFILE="$tfile"
-  trap 'docker rm -f "$PUBLISH_CNAME" >/dev/null 2>&1 || true; [ -z "$PUBLISH_TFILE" ] || rm -f "$PUBLISH_TFILE"' EXIT
+  trap 'docker rm -f "$PUBLISH_CNAME" >/dev/null 2>&1 || true; publish_reap; cleanup_now' EXIT
   trap 'exit 130' INT TERM
   if [ "$secs" -gt 0 ]; then until="$(( $(date +%s) + secs ))"; fi
   local pid
   pid="$(docker run -d --rm --name "$cname" --network "$net" --label "homenv.publish=$NAME" --label "homenv.publish.project=$PROJECT" \
     --label "homenv.publish.service=$svc" --label "homenv.publish.via=$via" ${until:+--label "homenv.publish.expires=$until"} \
+    $( [ "$detach" -eq 1 ] || printf -- '--label homenv.publish.owner=%s' "$$" ) \
     --memory 128m --security-opt no-new-privileges:true --cap-drop ALL \
     ${tfile:+-v "$tfile:/etc/ngrok-homenv.yml:ro"} "$img" "${run[@]}")" || die "could not start the tunnel container"
   while [ $i -lt 40 ]; do
@@ -2217,11 +2537,12 @@ cmd_publish() {
   printf '%s\n' "$url"
   if [ "$secs" -gt 0 ]; then
     # Close it when its time is up, even if homenv is not run again before then.
-    ( nohup sh -c "sleep $secs; docker rm -f $pid >/dev/null 2>&1; rm -f '$tfile'" >/dev/null 2>&1 & ) >/dev/null 2>&1
+    mkdir -p "$STATE_DIR/publish"; chmod 700 "$STATE_DIR/publish"
+    ( nohup sh -c "echo \$\$ > '$STATE_DIR/publish/$cname.timer'; sleep $secs & sp=\$!; trap 'kill \$sp 2>/dev/null; exit 0' TERM INT; wait \$sp; docker rm -f $pid >/dev/null 2>&1; rm -f '$tfile' '$STATE_DIR/publish/$cname.timer'" >/dev/null 2>&1 & ) >/dev/null 2>&1
     info "This link closes by itself in $expire (change with --expire; 0 = never)."
   fi
   if [ "$detach" -eq 1 ]; then
-    trap - EXIT
+    trap cleanup_now EXIT
     info "It stays published in the background. See it with 'homenv publish list'; end it with 'homenv publish stop $ENV_NAME $svc'."
     return 0
   fi
@@ -2232,19 +2553,42 @@ cmd_publish() {
 # Lines that keep the variable files out of a Docker build.
 DOCKERIGNORE_ENV='.env
 .env.*
-!.env.example'
-# dotenv_in_context DIR: succeed when a build with context DIR would copy a dotenv file,
-# i.e. one exists there and .dockerignore does not leave it out.
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example'
+# Files that hold credentials whatever the project: left out of every image homenv builds itself.
+DOCKERIGNORE_SECRETS='.claude
+**/.npmrc
+**/.netrc
+**/.pypirc
+**/*.pem
+**/*.key
+**/id_rsa*
+**/id_ed25519*
+**/.aws
+**/.ssh'
+# dotenv_in_context DIR -> 0 when a build from DIR would copy a dotenv file into the image.
+# Docker reads <Dockerfile>.dockerignore before .dockerignore, and a later "!" line brings a
+# file back, so the whole file is replayed against each dotenv file found.
 dotenv_in_context() {
-  local f found=0
-  for f in "$1"/.env "$1"/.env.*; do
-    [ -f "$f" ] || continue
-    case "$(basename "$f")" in .env.example) continue ;; esac
-    found=1; break
-  done
-  [ "$found" -eq 1 ] || return 1
-  if grep -Eq '^(\*\*/)?\.env(\*|\.\*)?[[:space:]]*$' "$1/.dockerignore" 2>/dev/null; then return 1; fi
-  return 0
+  local ign="$1/.dockerignore" f rel hit=1
+  [ ! -f "$1/Dockerfile.dockerignore" ] || ign="$1/Dockerfile.dockerignore"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    rel="${f#"$1"/}"
+    case "$(basename "$rel")" in .env.example) continue ;; esac
+    if ! awk -v p="$rel" '
+        function glob2re(g,   r) { r = g; gsub(/[.+^$(){}|\\]/, "\\\\&", r); gsub(/\*\*\//, "\001", r); gsub(/\*\*/, "\002", r); gsub(/\*/, "[^/]*", r); gsub(/\?/, "[^/]", r); gsub(/\001/, "(.*/)?", r); gsub(/\002/, ".*", r); return "^" r "(/.*)?$" }
+        { line = $0; sub(/\r$/, "", line); sub(/^[[:space:]]+/, "", line); sub(/[[:space:]]+$/, "", line) }
+        line == "" || line ~ /^#/ { next }
+        { neg = 0; if (line ~ /^!/) { neg = 1; line = substr(line, 2) }; sub(/^\//, "", line); sub(/\/$/, "", line)
+          if (p ~ glob2re(line)) ignored = !neg }
+        END { exit !ignored }' "$ign" 2>/dev/null; then hit=0; break; fi
+  done <<EOF
+$(find "$1" \( -name node_modules -o -name .git -o -name .homenv \) -prune -o -type f \( -name '.env' -o -name '.env.*' \) -print 2>/dev/null | head -200)
+EOF
+  return "$hit"
 }
 
 # --- package: turn an environment into images and a bundle that run anywhere ----------
@@ -2282,8 +2626,8 @@ cmd_package() {
   [ -n "$registry" ] || registry="$(y_get "$cfg" registry)"
   registry="${registry%/}"
   if [ -z "$tag" ]; then if [ "$ENV_NAME" = "prod" ]; then tag="latest"; else tag="$ENV_NAME"; fi; fi
-  printf '%s' "$tag" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]*$' || die "invalid tag '$tag'"
-  [ -z "$registry" ] || printf '%s' "$registry" | grep -Eq '^[a-z0-9][a-z0-9._:/-]*$' || die "invalid registry '$registry' (examples: docker.io/yourname, ghcr.io/yourname, localhost:5000)"
+  matches "$tag" '^[A-Za-z0-9_][A-Za-z0-9_.-]*$' || die "invalid tag '$tag'"
+  [ -z "$registry" ] || matches "$registry" '^[a-z0-9][a-z0-9._:/-]*$' || die "invalid registry '$registry' (examples: docker.io/yourname, ghcr.io/yourname, localhost:5000)"
   [ "$push" -eq 0 ] || [ -n "$registry" ] || die "--push needs somewhere to push to: add --registry docker.io/YOURNAME (or set 'registry:' in $PCONF)"
   case "$platform" in *,*) multi=1 ;; esac
   [ "$multi" -eq 0 ] || [ "$push" -eq 1 ] || die "an image for several platforms cannot be kept locally: add --push, or name one platform"
@@ -2292,6 +2636,7 @@ cmd_package() {
   NAME="$PROJECT-package-$ENV_NAME${WT:+-$WT}"; PORTMAP=""   # keep package builds apart from the running environment
   prepare_compose
   run_validate >/dev/null 2>&1 || { run_validate || true; die "fix the errors above before packaging"; }
+  require_safe_compose
 
   built="$BUILT"
   for svc in $built; do n=$((n+1)); done
@@ -2344,10 +2689,13 @@ EOF
   FILES+=(-f "$dfile")
 
   # An image goes to other machines, so a build must not pick up the variable files.
-  if [ -n "$built" ] && dotenv_in_context "$SRC"; then
-    die "this build would copy your .env files, secrets included, into the image. Add these three lines to $SRC/.dockerignore and run it again:
+  local ctx
+  for ctx in $(build_contexts); do
+    if dotenv_in_context "$ctx"; then
+      die "this build would copy .env files from $ctx, secrets included, into the image. Add these lines to $ctx/.dockerignore (and remove any line that brings them back) and run it again:
 $DOCKERIGNORE_ENV"
-  fi
+    fi
+  done
   info "Building '$ENV_NAME' of $PROJECT from $(if [ -n "$SRC_REF" ]; then printf '%s at %s' "${FROM_REF:-$ENV_BRANCH}" "$SRC_REF"; else printf 'your current files'; fi)..."
   if [ "$multi" -eq 1 ]; then
     # shellcheck disable=SC2086
@@ -2365,7 +2713,7 @@ $DOCKERIGNORE_ENV"
       # homenv's and git's folders, whatever the project's .dockerignore says.
       cfile="$ROOT/.homenv/run/$NAME.copy.Dockerfile"
       printf 'FROM %s\nCOPY . %s\n' "$img" "$m_tgt" > "$cfile"
-      { cat "$m_src/.dockerignore" 2>/dev/null || true; printf '\n.homenv\n.git\n%s\n' "$DOCKERIGNORE_ENV"; } > "$cfile.dockerignore"
+      { cat "$m_src/.dockerignore" 2>/dev/null || true; printf '\n.homenv\n.git\n%s\n%s\n' "$DOCKERIGNORE_ENV" "$DOCKERIGNORE_SECRETS"; } > "$cfile.dockerignore"
       docker build -q ${platform:+--platform "$platform"} -t "$img" -f "$cfile" "$m_src" >/dev/null \
         || die "could not copy the source into $img"
       rm -f "${cfile:?}" "${cfile:?}.dockerignore"
@@ -2441,7 +2789,7 @@ EOF
       line = $0; res = ""
       while (match(line, /\$\{[A-Za-z_][A-Za-z0-9_]*:-[^}]*\}/)) {
         ref = substr(line, RSTART, RLENGTH); name = ref; sub(/^\$\{/, "", name); sub(/:-.*$/, "", name)
-        if (toupper(name) ~ /(PASSWORD|PASSWD|SECRET|TOKEN|_KEY$|^KEY$|CREDENTIAL)/) ref = "${" name ":?set " name " in .env}"
+        if (toupper(name) ~ /(PASSWORD|PASSWD|_PASS$|_PWD$|SECRET|TOKEN|KEY($|_)|APIKEY|CREDENTIAL|_SALT$|_DSN$|JWT)/) ref = "${" name ":?set " name " in .env}"
         res = res substr(line, 1, RSTART - 1) ref; line = substr(line, RSTART + RLENGTH)
       }
       print res line
@@ -2562,6 +2910,8 @@ EOF
   if [ -z "$platform" ]; then
     case "$(uname -m)" in arm64|aarch64) info "Built for this machine's processor (arm64). Most cloud servers need: --platform linux/amd64" ;; esac
   fi
+  rm -f "${ROOT:?}/.homenv/run/${NAME:?}".* 2>/dev/null || true
+  chmod 600 "$out/app.env" 2>/dev/null || true
   info "Bundle (compose.yaml, .env, app.env, README.txt$( [ "$save" -eq 1 ] && printf ', images.tar.gz')): ${out#"$ROOT"/}/"
   if [ "$n" -eq 1 ] && [ "$(printf '%s\n' $SERVICES | wc -l | tr -d ' ')" = "1" ] && r="$(routed "${built% }")"; then
     info "Run it anywhere:  docker run -p $(route_pref "$r"):$(route_cport "$r") ${images# }"
@@ -2613,7 +2963,17 @@ cmd_db() {
     dump|backup)
       parse_env_args "$@"; need_docker; load_project "${ENV_ARG:-dev}"; db_find
       file="$OUT_ARG"
-      if [ -z "$file" ]; then mkdir -p "$ROOT/.homenv/backups"; file="$ROOT/.homenv/backups/$ENV_NAME-$DB_SVC-$(date +%Y%m%d-%H%M%S).$(db_ext)"; fi
+      if [ -z "$file" ]; then mkdir -p "$ROOT/.homenv/backups"; file="$ROOT/.homenv/backups/$ENV_NAME-$DB_SVC-$(date +%Y%m%d-%H%M%S).$(db_ext)"
+      else
+        # A dump holds whatever the database holds, so it is never written over an existing
+        # file, through a link, or outside the project folder.
+        local odir
+        odir="$(cd -P "$(dirname "$file")" 2>/dev/null && pwd)" || die "the folder of --out does not exist: $(dirname "$file")"
+        file="$odir/$(basename "$file")"
+        case "$file" in "$ROOT"/.git/*|"$ROOT"/.claude/*|"$ROOT"/.homenv/run/*) die "--out cannot write there: $file" ;; "$ROOT"/*) ;; *) die "--out must be a file inside the project folder ($ROOT). Copy the dump elsewhere yourself afterwards." ;; esac
+        [ ! -e "$file" ] && [ ! -L "$file" ] || die "$file already exists. Choose a new name; homenv does not overwrite a file with a dump."
+      fi
+      ( umask 077; : > "$file" ) || die "cannot write $file"
       db_dump_to "$file" || { rm -f "${file:?}"; die "the dump failed"; }
       [ -s "$file" ] || { rm -f "${file:?}"; die "the dump came out empty"; }
       ok "Saved $DB_KIND database '$DB_SVC' of $NAME to ${file#"$ROOT"/} ($(wc -c < "$file" | tr -d ' ') bytes)"
@@ -2653,6 +3013,13 @@ cmd_db() {
 }
 
 # --- updating homenv itself ----------------------------------------------------------
+# Temporary files and folders registered here are removed when homenv exits, however it exits.
+CLEANUP=()
+cleanup_later() { CLEANUP+=("$1"); }
+cleanup_now() { local p; for p in ${CLEANUP[@]+"${CLEANUP[@]}"}; do case "$p" in */homenv-*) rm -rf "$p" 2>/dev/null || true ;; esac; done; }
+trap cleanup_now EXIT
+trap 'exit 130' INT TERM
+
 # --- genuine releases ---------------------------------------------------------------------
 # A release is a tag vX.Y.Z signed with a key listed in release/allowed_signers. The list that
 # counts is the one shipped with the running script, so the copy being replaced cannot vouch
@@ -2668,7 +3035,7 @@ verify_release() {
   local tag="$1" pin
   VERIFY_WHY=""; VERIFY_HOW=""
   case "$tag" in *[!v0-9.]*|'') VERIFY_WHY="'$tag' is not a version"; return 1 ;; esac
-  printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { VERIFY_WHY="'$tag' is not a version"; return 1; }
+  matches "$tag" '^v[0-9]+\.[0-9]+\.[0-9]+$' || { VERIFY_WHY="'$tag' is not a version"; return 1; }
   for pin in $LEGACY_RELEASES; do
     [ "${pin%%=*}" = "$tag" ] || continue
     if [ "$(git -C "$HOMENV_DIR" rev-parse --verify --quiet "refs/tags/$tag^{commit}" 2>/dev/null)" = "${pin#*=}" ]; then
@@ -2741,6 +3108,7 @@ cmd_update() {
     clean; verify_tag "$to"
     git -C "$HOMENV_DIR" checkout -q "refs/tags/$to" || die "could not switch $HOMENV_DIR to $to"
     ok "homenv is now at $("$HOMENV_DIR/bin/homenv" version | awk '{ print $2 }') ($to). 'homenv update' moves to the latest release."
+    "$HOMENV_DIR/bin/homenv" skill-refresh || true
     return 0
   fi
   if [ "$main" -eq 1 ]; then
@@ -2759,6 +3127,7 @@ cmd_update() {
     git -C "$HOMENV_DIR" merge -q --ff-only '@{upstream}' || die "could not fast-forward $HOMENV_DIR; update it with git yourself"
     warn "the development line is not a release and is not signature-checked"
     ok "Updated to the newest development code ($("$HOMENV_DIR/bin/homenv" version | awk '{ print $2 }'))."
+    "$HOMENV_DIR/bin/homenv" skill-refresh || true
     return 0
   fi
   # Default: the newest release.
@@ -2776,6 +3145,7 @@ cmd_update() {
   clean; verify_tag "$latest"
   git -C "$HOMENV_DIR" checkout -q "refs/tags/$latest" || die "could not switch $HOMENV_DIR to $latest"
   ok "Updated homenv $before -> $("$HOMENV_DIR/bin/homenv" version | awk '{ print $2 }') ($latest). See CHANGELOG.md for what changed."
+  "$HOMENV_DIR/bin/homenv" skill-refresh || true
 }
 
 # --- shell completion ----------------------------------------------------------------
@@ -2895,15 +3265,35 @@ complete -F _homenv homenv henv
 EOF
 }
 
+# The skill is copied, not linked: an agent then reads the text of the release you installed, and
+# a change to the homenv folder does not silently become instructions for your agents.
+skill_copy() { # skill_copy TARGET_DIR
+  local target="$1"
+  mkdir -p "$target" || return 1
+  if [ -L "$target/homenv" ]; then rm -f "$target/homenv"; fi
+  rm -rf "${target:?}/homenv"
+  cp -R "$HOMENV_DIR/skills/homenv" "$target/homenv"
+}
+skill_refresh() { # after an update: bring the installed copies along
+  local t
+  [ -f "$STATE_DIR/skill-targets" ] || return 0
+  while IFS= read -r t; do
+    [ -n "$t" ] && [ -d "$t/homenv" ] && [ ! -L "$t/homenv" ] || continue
+    skill_copy "$t" && info "Updated the agent skill in $t/homenv."
+  done < "$STATE_DIR/skill-targets"
+}
 cmd_skill() {
   [ "${1:-}" = "install" ] || die "usage: homenv skill install [--target DIR]"
   shift
   local target="$HOME/.claude/skills"
   if [ "${1:-}" = "--target" ]; then target="${2:-}"; fi
   [ -n "$target" ] || die "--target needs a folder"
-  mkdir -p "$target"
-  ln -sfn "$HOMENV_DIR/skills/homenv" "$target/homenv"
-  ok "Linked the homenv skill into $target/homenv (it updates whenever homenv does)."
+  has_control "$target" && die "--target is not a usable folder name"
+  skill_copy "$target" || die "could not write to $target"
+  target="$(cd "$target" && pwd -P)"
+  mkdir -p "$STATE_DIR"
+  grep -qxF "$target" "$STATE_DIR/skill-targets" 2>/dev/null || printf '%s\n' "$target" >> "$STATE_DIR/skill-targets"
+  ok "Copied the homenv skill into $target/homenv. 'homenv update' keeps it current; 'homenv doctor' says if it differs."
 }
 
 usage() {
@@ -2929,7 +3319,7 @@ Machine-wide:
   homenv completion install | uninstall       turn Tab completion on or off in your shell profile
   homenv completion bash|zsh                  print the shell completion script
   henv ...                                    short name for homenv: same commands, same arguments
-  homenv skill install [--target DIR]         link the agent skill
+  homenv skill install [--target DIR]         copy the agent skill to where your agent reads it
   homenv doctor                               check the installation
   homenv verify                               check that this copy is a genuine, unchanged release
 
@@ -3019,6 +3409,7 @@ main() {
     templates) cmd_templates "$@" ;;
     init) cmd_init "$@" ;;
     skill) cmd_skill "$@" ;;
+    skill-refresh) skill_refresh ;;
     version|--version|-v) echo "homenv $HOMENV_VERSION" ;;
     help|--help|-h) usage ;;
     *) usage >&2; die "unknown command '$cmd'" ;;

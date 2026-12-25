@@ -108,14 +108,18 @@ environment's data into another.
 ## What is not protected
 
 - **Nothing here is encrypted.** The data folder, snapshots and database dumps hold your data
-  as plain files. Anyone who can read the project folder can read them. Treat a snapshot or a
-  dump like the database itself, and do not put real customer data on a machine you would not
-  trust with it.
+  as plain files. Snapshots and dumps are created readable by their owner only, but anyone who
+  can read as you can read them. Treat a snapshot or a dump like the database itself, and do
+  not put real customer data on a machine you would not trust with it.
 - **Nothing leaves the project folder.** homenv creates and deletes folders under `.homenv`.
   If `.homenv` or one of its folders (`data`, `data/<env>`, `build`, `build/<env>`, `run`,
   `package`, `snapshots`, `snapshots/<env>`, `backups`) is a symbolic link, every project
-  command stops with `... is a symbolic link` instead of following it. To keep data on
-  another disk, move the whole project folder there.
+  command stops with `... is a symbolic link` instead of following it. The same goes for
+  `compose.d`, `homenv.yaml`, `.gitignore`, `.dockerignore`, the compose files, the `.env*`
+  files at the project root, and any file under `.homenv` or `compose.d`. `.claude` and
+  `AGENTS.md` may be links. To keep data on another disk, move the whole project folder there.
+- **A dump goes inside the project.** `homenv db dump --out FILE` writes only to a new file
+  inside the project folder, and never over an existing one. Copy it elsewhere yourself.
 
 See [Security](security.md).
 

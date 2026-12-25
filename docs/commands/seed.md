@@ -39,8 +39,10 @@ asks again when the `seed:` or `check:` lines change. See [`homenv trust`](trust
 | `homenv up` | The environment starts, seeding is skipped, and a warning says so: `'dev' was not seeded. Approve the commands, then run: homenv seed dev` |
 | `homenv seed` | Stops with `the seed commands are not approved` |
 
-On a terminal both show the commands and ask instead. A project made with `homenv new` starts
-approved.
+On a terminal both show the commands and ask instead. Without one they print the hint
+`approve in your own terminal with:  homenv trust`. A project made with `homenv new` from one
+of homenv's own templates starts approved. The approval covers the lines as written, not the
+scripts they call. A line that holds control characters is refused.
 
 Inside a seed command, `homenv exec` and `homenv run` address the environment being seeded, so
 the same list works for `dev`, `staging` and `prod` without naming any of them. The
@@ -108,8 +110,9 @@ homenv up dev
    with an error when the list is empty or missing; `homenv up` just skips seeding.
 2. `homenv seed` checks that the environment has a running container.
 3. It checks that the commands are approved: the hash of the project's `seed:` and `check:`
-   lines must match the one stored in `~/.config/homenv/trust/`. If not, it prints the commands.
-   On a terminal it asks, and a yes stores the approval. Otherwise `homenv seed` stops with an
+   lines must match the one stored in `~/.config/homenv/trust/`. If not, it prints the commands,
+   with control characters removed. On a terminal it asks, and a yes stores the approval. The
+   commands it then runs are the approved text, not a second read of the file. Otherwise `homenv seed` stops with an
    error, and `homenv up` warns and carries on without seeding.
 4. Each item runs as its own `bash -euo pipefail -c '<item>'`, from the project folder, with no
    terminal input. `HOMENV_ENV` is set to the environment being seeded. The homenv install's

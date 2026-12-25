@@ -52,6 +52,14 @@ Never write `ports:` in a compose file; read the address from [`homenv url`](../
 `*.localhost` resolves to your own machine with no setup. A request reaches the shared proxy on
 port 80 (or 443) and is forwarded to the right container by its hostname.
 
+The proxy knows the names from files that homenv writes in its own folder:
+`~/.config/homenv/dynamic/routes-<project>-<env>.yaml`, one per running routed environment.
+[`homenv up`](../commands/up.md) and [`homenv restart`](../commands/restart.md) write the file.
+It points at each routed container by its IP address on the environment's own network.
+Stopping, removing or destroying the environment deletes it. homenv puts no proxy labels on
+containers, and the proxy does not read any, so a label or a network alias in another project
+cannot add an address or take one over.
+
 ## Networks
 
 Every environment has its own network, `<project>-<env>_default`. Projects do not share one.
@@ -67,18 +75,20 @@ The proxy joins an environment's network when that environment starts
 destroyed. So the proxy reaches every routed service, and the containers of one project cannot
 reach the containers of another.
 
-Two limits to know:
+Three things to know:
 
-- A container can reach the proxy on its own network, and through the proxy any routed service
-  by its name, exactly as a browser on your machine can. Isolation covers what is not routed:
-  databases, caches, workers.
+- The proxy answers only requests that come in through your machine's own `127.0.0.1` port. A
+  request from inside a container gets `403 Forbidden`. So a container cannot use the proxy to
+  reach another project, or its own project's domain names. Inside a project, call a service by
+  its service name.
+- The proxy stops and is removed by itself when the last routed environment is stopped.
+  `homenv up` starts it again.
 - A recreated proxy container starts with no connections. `homenv up` and `homenv proxy up`
   connect it to every running routed environment again. If a name answers `404` after the
   proxy was restarted by hand, run one of the two.
 
-The proxy does not hold the Docker socket. A small filter container holds it and answers the
-proxy's read-only questions. See [`homenv proxy`](../commands/proxy.md) and
-[Security](security.md).
+The proxy has no access to Docker. Nothing mounts the Docker socket. See
+[`homenv proxy`](../commands/proxy.md) and [Security](security.md).
 
 ## Calls between services
 
@@ -86,7 +96,7 @@ proxy's read-only questions. See [`homenv proxy`](../commands/proxy.md) and
 |---|---|
 | Your browser, or a tool on your machine | `HOMENV_URL_<SERVICE>` or the localhost port |
 | Another service in the same project | `http://<service>:<port>`, for example `http://api:4000` |
-| A service in another project | That project's domain name, through your machine. There is no direct network path. See [Project layouts](layouts.md) |
+| A service in another project | No shared network, and the proxy answers `403 Forbidden` to containers (on Docker Desktop, `host.docker.internal` still reaches published ports). Only your browser and tools on your machine reach that project's addresses. See [Project layouts](layouts.md) |
 
 For CORS, allow every address a front end answers on with `HOMENV_ORIGINS_<SERVICE>`.
 

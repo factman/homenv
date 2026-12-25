@@ -1,8 +1,10 @@
 # Editing compose files
 
 homenv runs: `compose.yaml` + `compose.<env>.yaml` + every file in `compose.d/` + a generated
-override that adds labels, default memory limits, published ports and proxy routing. Do not
-write Traefik labels, `ports:` or proxy networks yourself.
+override that adds homenv's own labels, default memory limits and published ports. Routing comes
+only from `routes:` in `homenv.yaml`: homenv writes the proxy's route files itself, and the
+proxy reads no container labels. Do not write Traefik labels, `ports:` or proxy networks
+yourself.
 
 ## Variables homenv provides
 
@@ -122,22 +124,60 @@ project, for an image that needs setuid programs. That weakens a safeguard: neve
 asking the user, and prefer a fix that needs no `sudo`. Containers still run as the image's user
 (often root) with a writable filesystem; a non-root user is set in the Dockerfile (`USER`).
 
-Do not write any of these in a compose file unless the user asked for exactly that. `homenv
-validate` warns about each, and on a project someone else wrote, tell the user when you see one:
+When a service mounts the project folder, the override also mounts `.git`, `.claude` and
+`.homenv` read-only inside it (`protect_repo`, `true` by default, only when the environment runs
+the working tree). Code in a container cannot plant git hooks, change agent permissions or alter
+homenv's files; a write there fails with `Read-only file system`. Run git on the host. Never set
+`protect_repo: false` yourself: if a tool in the container must write to `.git`, tell the user.
+
+Do not write any of these in a compose file unless the user asked for exactly that. Each one
+needs the user's approval: `homenv validate` prints it as `needs approval:`, and `homenv up`,
+`run` and `build` stop until the user approved the exact list for that environment by running
+`homenv trust` in their own terminal. On a project someone else wrote, tell the user when you
+see one:
 
 | Setting | Why not |
 |---|---|
 | `privileged: true` | Full control of the machine |
-| `network_mode: host` | No isolation; ports open to the network |
-| `pid: host` | Sees every process of the machine |
-| `cap_add` | Extra rights a container does not need by default |
-| A port bound to `0.0.0.0` | Other machines can reach it. Use `routes` |
+| `network_mode` other than `bridge` or `none` | Not kept on the project network; with `host`, ports open to the network |
+| `pid`, `ipc`, `uts`, `userns_mode`, `cgroup` shared with the host or another container | Sees, and may act on, what is outside the container |
+| `cap_add`, `devices`, `volumes_from`, `device_cgroup_rules` | Extra rights or access a container does not need by default |
+| `security_opt` with `unconfined`, `label:disable` or `no-new-privileges:false` | Weakens the container's sandbox |
 | A mount of `/var/run/docker.sock` | Whoever controls that container controls the machine |
-| A mount of the mkcert folder or `rootCA-key.pem` | An error. Mount only `rootCA.pem` |
-| A mount outside the project folder | The project is no longer self-contained |
+| A mount, a build `context` or a `secrets`/`configs` `file:` outside the project folder | The project is no longer self-contained |
+| Build `additional_contexts`, `ssh`, `network: host` | The build can reach outside the project |
+| An `external` network | The project can reach whatever else is on it |
+| An `env_file` outside the project | Variables come from a file that is not the project's |
 
-Keep the lines `.env`, `.env.*` and `!.env.example` in `.dockerignore`. They keep the variable
-files, secrets included, out of every image. `homenv package` refuses to build without them.
+These are never started, whatever the user approves. `homenv validate` prints `error:`. Do not
+write them, and remove them when asked to make a project start:
+
+| Setting | Why |
+|---|---|
+| A mount of `/`, the home folder, `~/.ssh`, `~/.claude`, `~/.config/homenv`, `~/.aws`, `~/.gnupg` | Keys, settings, or the whole home folder |
+| A mount of the mkcert folder or `rootCA-key.pem` | The certificate authority's private key. Mount only `rootCA.pem` |
+| A service with `provider:` | It runs a program on the host |
+| An `external` network named `homenv-*` | A network of homenv itself |
+
+A port bound to `0.0.0.0` is a warning: other machines can reach it. Use `routes`.
+
+Keep these lines in `.dockerignore`. They keep the variable files, secrets included, out of
+every image. homenv replays the whole `.dockerignore` against every `.env` file in each build
+folder, sub-folders included, and honours `!` lines, so listing only `.env`, or bringing a file
+back with `!.env.local`, does not pass. `homenv package` refuses to build; `homenv validate`
+warns.
+
+```text
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+```
+
+The template `.dockerignore` also leaves out `.claude`, `**/.npmrc`, `**/.netrc`, `**/*.pem`,
+`**/*.key`, `**/id_rsa*` and `**/id_ed25519*`. Keep those lines too.
 
 ## Dev versus prod
 
@@ -198,7 +238,7 @@ seed:
 | Which environment | Inside a seed command, `homenv exec` and `homenv run` address the environment being seeded. Do not put an environment in the command. `HOMENV_ENV` holds its name for commands that want it |
 | Marker | `.homenv/data/<env>/.seeded`. Deleting the data (or `destroy --data`) makes the next start seed again |
 | Failure | Stops at the failing line with `seeding failed at: ...`; no marker is written, so the next `up` retries |
-| Approval | Seed commands run on the user's machine, as the user, so homenv runs them only after the user approved them (`homenv trust`). Any change to a `seed:` or `check:` line cancels the approval. Unapproved: `homenv up` starts the environment, skips seeding and warns; `homenv seed` refuses. Never run `homenv trust --yes` yourself |
+| Approval | Seed commands run on the user's machine, as the user, so homenv runs them only after the user approved them (`homenv trust`). Any change to a `seed:` or `check:` line cancels the approval. The approval covers the lines as written, not the scripts they call. Unapproved: `homenv up` starts the environment, skips seeding and warns; `homenv seed` refuses. Never run `homenv trust --yes` yourself: the user runs `homenv trust` in their own terminal |
 | Good content | Schema migrations, demo users, sample products, a search index, a storage bucket. Anything a command can fill: SQL databases, MongoDB, Redis, Meilisearch, object storage |
 | Never | Secrets (the file is committed), or real customer data |
 
