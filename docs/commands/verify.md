@@ -25,6 +25,18 @@ homenv verify
 | Files | No file was added or changed since that version was checked out |
 | Checksums | Every file matches `release/SHA256SUMS` (releases after 0.7.0) |
 
+A copy installed as a package (npm, npx, JSR, GitHub Packages) has no git tag, so it is checked
+another way:
+
+| Check | Passes when |
+|---|---|
+| Release | `release/SHA256SUMS.sig` is a signature over the checksum list by a release key |
+| Checksums | Every file in the package matches `release/SHA256SUMS` |
+
+The list also names files a package leaves out, such as the docs and tests; those are not
+compared. `package.json` is not compared either, because each registry carries its own package
+name in it.
+
 It exits with status 1 when a check fails on a release. On a development copy (one that is ahead
 of the newest release) there is no signature to check; it lists the changed files and exits 0.
 

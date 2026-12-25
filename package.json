@@ -1,0 +1,23 @@
+{
+  "name": "homenv",
+  "version": "0.8.1",
+  "description": "Self-contained local dev environments on Docker Compose: every project isolated, dev and prod side by side.",
+  "keywords": ["docker", "docker-compose", "local-development", "dev-environment", "cli"],
+  "homepage": "https://homenv.vercel.app",
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "factman",
+  "repository": { "type": "git", "url": "git+https://github.com/factman/homenv.git" },
+  "bin": { "homenv": "bin/homenv", "henv": "bin/henv" },
+  "os": ["darwin", "linux"],
+  "files": [
+    "bin/",
+    "addons/",
+    "proxy/",
+    "release/",
+    "schema/",
+    "skills/",
+    "templates/",
+    ".claude-plugin/",
+    "CHANGELOG.md"
+  ]
+}

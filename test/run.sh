@@ -472,7 +472,7 @@ t_release() {
   git clone -q "$REPO" "$src" 2>/dev/null || { fail "clone for release test"; return; }
   ( cd "$REPO" && git ls-files -co --exclude-standard -z | tar cf - --null -T - 2>/dev/null ) | tar xf - -C "$src"
   git -C "$src" config user.email t@example.com; git -C "$src" config user.name t
-  printf 'homenv-release namespaces="git" %s\n' "$(cut -d' ' -f1,2 "$r/key.pub")" > "$src/release/allowed_signers"
+  printf 'homenv-release namespaces="git,file" %s\n' "$(cut -d' ' -f1,2 "$r/key.pub")" > "$src/release/allowed_signers"
   git -C "$src" add -A >/dev/null 2>&1; git -C "$src" commit -qm "test key" >/dev/null 2>&1
   cp -R "$src" "$tool"; git clone -q "$src" "$h" 2>/dev/null
   sign() { git -C "$src" commit -q --allow-empty -m "$1" && git -C "$src" -c gpg.format=ssh -c user.signingkey="$2" tag -s "$1" -m "$1"; }
@@ -515,6 +515,31 @@ t_release() {
   ( cd "$src" && printf '\n## 9.4.0 - test\n' >> CHANGELOG.md && git commit -qam cl2 ) 2>/dev/null
   refuses "release.sh refuses a key that is not listed" sh -c "cd '$src' && HOMENV_RELEASE_SKIP_TESTS=1 HOMENV_SIGNING_KEY='$r/other' scripts/release.sh 9.4.0"
   lacks "no tag is left by the refusal" "v9.4.0" "$(git -C "$src" tag --list)"
+  # a beta release, and a copy installed as a package (npm, JSR): no git history, a signed checksum list
+  ( cd "$src" && git checkout -q -- . && printf '\n## 9.5.0-beta.1 - test\n' >> CHANGELOG.md && git commit -qam cl3 ) 2>/dev/null
+  out="$(cd "$src" && HOMENV_RELEASE_SKIP_TESTS=1 HOMENV_SIGNING_KEY="$r/key" scripts/release.sh 9.5.0-beta.1 2>&1)" && pass "release.sh cuts a beta" || fail "release.sh cuts a beta" "$out"
+  check "the beta's tag is signed by the release key" git -C "$src" -c gpg.ssh.allowedSignersFile="$src/release/allowed_signers" verify-tag v9.5.0-beta.1
+  check "the checksum list is signed" test -s "$src/release/SHA256SUMS.sig"
+  has "package.json carries the version" '"version": "9.5.0-beta.1"' "$(cat "$src/package.json")"
+  has "jsr.json carries the version" '"version": "9.5.0-beta.1"' "$(cat "$src/jsr.json")"
+  has "the release lines mark a beta as a pre-release" "--prerelease" "$out"
+  refuses "release.sh refuses a version that is neither a release nor a beta" sh -c "cd '$src' && HOMENV_RELEASE_SKIP_TESTS=1 HOMENV_SIGNING_KEY='$r/key' scripts/release.sh 9.6.0-rc1"
+  local pk="$r/pkg/node_modules/homenv"; mkdir -p "$pk"; ( cd "$src" && git archive HEAD ) | tar xf - -C "$pk"
+  out="$("$pk/bin/homenv" verify 2>&1)" && pass "a package verifies" || fail "a package verifies" "$out"
+  has "by its signed checksum list" "checksum list signed by a release key" "$out"
+  has "and says where it came from" "(npm)" "$out"
+  has "a package is updated by npm" "npm install -g homenv@beta" "$("$pk/bin/homenv" update --check 2>&1)"
+  printf '# changed\n' >> "$pk/addons/services/postgres/service.yaml"
+  refuses "a package with a changed file fails verify" "$pk/bin/homenv" verify
+  ( cd "$src" && git archive HEAD addons/services/postgres/service.yaml ) | tar xf - -C "$pk"
+  check "restored, it verifies again" "$pk/bin/homenv" verify
+  printf 'x\n' >> "$pk/release/SHA256SUMS"
+  refuses "a package whose checksum list was changed fails verify" "$pk/bin/homenv" verify
+  rm -f "$pk/release/SHA256SUMS.sig"
+  refuses "a package with no signature fails verify" "$pk/bin/homenv" verify
+  out="$(HOME="$r/home" HOMENV_HOME="$r/ib" HOMENV_REPO="$src" HOMENV_NO_PROFILE=1 HOMENV_BETA=1 bash "$src/install.sh" 2>&1)" || true
+  is "install.sh with HOMENV_BETA=1 installs the beta" "homenv 9.5.0-beta.1" "$("$r/ib/bin/homenv" version 2>&1)"
+  has "a beta copy sees itself as the latest" "is the latest release" "$(HOMENV_DIR="$r/ib" "$r/ib/bin/homenv" update --check 2>&1)"
   # the installer checks what it downloads
   git -C "$src" tag -d v99-evil v9.0.2 v9.0.3 v9.0.4 >/dev/null 2>&1
   out="$(HOME="$r/home" HOMENV_HOME="$r/i1" HOMENV_REPO="$src" HOMENV_NO_PROFILE=1 bash "$src/install.sh" 2>&1)" && pass "install.sh installs a signed release" || fail "install.sh installs a signed release" "$out"

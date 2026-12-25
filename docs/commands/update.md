@@ -11,7 +11,7 @@ Move homenv to the latest release, to a chosen version, or to the development li
 ## Synopsis
 
 ```text
-homenv update [--check] [--to VERSION [--allow-unsigned] | --main]
+homenv update [--check] [--beta] [--to VERSION [--allow-unsigned] | --main]
 ```
 
 ## Description
@@ -23,10 +23,14 @@ project uses the new version at once, because the command is global.
 |---|---|
 | `homenv update` | Moves to the newest release tag |
 | `homenv update --check` | Only says whether a newer release is available |
+| `homenv update --beta` | Counts betas (`vX.Y.Z-beta.N`) as releases. A copy that is itself a beta does this without the option |
 | `homenv update --to VERSION` | Switches to one release and stays there, for a team that wants everyone on the same version, or to go back after a bad update |
 | `homenv update --main` | Follows the development line: the newest code, which is not a release |
 
 A plain `homenv update` after `--to` moves to the newest release again.
+
+A copy installed as a package (npm, npx, JSR) has no git history to move along. There `update`
+changes nothing and prints the command that updates it, such as `npm install -g homenv@beta`.
 
 A copy that is ahead of the newest release, such as a development checkout, is left alone:
 `update` says so and changes nothing.
@@ -37,7 +41,7 @@ After it has moved to another version, it refreshes the agent skill in every fol
 [`homenv skill install`](skill.md) copied it into, and prints
 `Updated the agent skill in <folder>/homenv.` for each.
 
-A release is a tag of the form `vX.Y.Z`, signed with a key listed in `release/allowed_signers`.
+A release is a tag of the form `vX.Y.Z`, or `vX.Y.Z-beta.N` for a beta, signed with a key listed in `release/allowed_signers`.
 `update` checks the signature against the list in the copy you are running, before it changes
 anything, and stops if the tag is unsigned or signed with another key. Releases up to 0.7.0 were
 made before signing and are accepted only at their exact commits. Switching to one of them with

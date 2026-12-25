@@ -3,6 +3,37 @@
 All notable changes to homenv. Versions follow [semantic versioning](https://semver.org);
 while homenv is below 1.0, a minor version may change behaviour.
 
+## 0.9.0-beta.1 - 2026-12-25
+
+The first beta. From here on every release is a beta until 1.0 is near.
+
+### Added
+- **Install from npm**: `npm install -g homenv@beta`, or run it once with `npx homenv@beta`.
+  It works with Node.js from nvm. The package is `homenv`; betas are published under the `beta`
+  tag, so a plain `npm install homenv` does not select one.
+- **Install with Deno from JSR**: `deno run -A jsr:@factman/homenv@VERSION`. The module fetches
+  that release's archive, checks it and runs it.
+- **GitHub Packages**: the same npm package as `@factman/homenv`, private while the repository
+  is.
+- **Beta versions.** A release may be `vX.Y.Z-beta.N`. `homenv update --beta` counts betas, and a
+  copy that is itself a beta follows them without the option. `install.sh` installs a beta with
+  `HOMENV_BETA=1`.
+- **`homenv verify` on a package.** A copy from npm or JSR has no git tag, so each release now
+  carries `release/SHA256SUMS.sig`, a signature over the checksum list by the release key.
+  `verify` checks that signature and every file in the package.
+- **`homenv update` on a package** prints the command that updates it and changes nothing.
+- `scripts/publish.sh` publishes a release to npm, GitHub Packages and JSR.
+
+### Changed
+- `release/allowed_signers` allows the release key to sign files as well as git tags.
+- The ignore file every new project gets is stored as `templates/_common/gitignore`, because npm
+  leaves files named `.gitignore` out of a package. A template's top-level `gitignore` is written
+  as `.gitignore`. Projects get the same `.gitignore` as before.
+- `scripts/release.sh` accepts beta versions, sets the version in `package.json` and `jsr.json`,
+  signs the checksum list, and refuses to start without a terminal when the key has a
+  passphrase.
+- `homenv doctor` reports the PATH correctly for a package install.
+
 ## 0.8.1 - 2026-12-25
 
 ### Documentation

@@ -10,6 +10,7 @@
 #   HOMENV_HOME        where to install            (default: ~/.homenv)
 #   HOMENV_REPO        git address to clone from
 #   HOMENV_REF         branch or tag to install    (default: the latest release)
+#   HOMENV_BETA        1 = install the latest release counting betas (vX.Y.Z-beta.N)
 #   HOMENV_NO_PROFILE  1 = do not touch the shell profile; just print the lines to add
 #   HOMENV_NO_COMPLETION  1 = add homenv to the PATH but leave Tab completion out
 set -euo pipefail
@@ -44,7 +45,9 @@ else
   else
     git clone -q "$REPO" "$DEST" || die "could not clone $REPO"
     # A release is what gets installed; the development line only when there is no release yet.
-    latest="$(git -C "$DEST" tag --list 'v*' --sort=version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | tail -1 || true)"
+    want='^v[0-9]+\.[0-9]+\.[0-9]+$'
+    [ "${HOMENV_BETA:-0}" != "1" ] || want='^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$'
+    latest="$(git -C "$DEST" -c versionsort.suffix=-beta tag --list 'v*' --sort=version:refname | grep -E "$want" | tail -1 || true)"
     if [ -n "$latest" ]; then git -C "$DEST" -c advice.detachedHead=false checkout -q "refs/tags/$latest" || die "could not switch to $latest"; fi
   fi
 fi

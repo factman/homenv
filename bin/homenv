@@ -2212,8 +2212,8 @@ cmd_setup() {
   if [ "$domain" != "localhost" ] && [ "$routing" != "ports" ]; then
     info "Names under '$domain' must resolve to 127.0.0.1. See 'Custom domains' in $HOMENV_DIR/README.md."
   fi
-  case ":$PATH:" in
-    *":$HOMENV_DIR/bin:"*) ;;
+  case ":$PATH:$(install_kind)" in
+    *":$HOMENV_DIR/bin:"*|*:package) ;;
     *) info ""; info "Add homenv to your PATH by adding this line to ~/.zshrc:"
        info "  export PATH=\"$HOMENV_DIR/bin:\$PATH\"" ;;
   esac
@@ -2239,6 +2239,10 @@ cmd_doctor() {
     release\ *) local rt; rt="$(release_state)"; rt="${rt#* }"
       if verify_release "$rt"; then ok "release: $rt ($VERIFY_HOW)"; else info "release: $rt NOT VERIFIED - $VERIFY_WHY (run 'homenv verify')"; fi ;;
     development\ *) info "release: development copy, not a signed release" ;;
+    *) if [ "$(install_kind)" = "package" ]; then
+         if verify_package >/dev/null 2>&1; then ok "release: $HOMENV_VERSION, a package ($(package_source)) with a signed checksum list"
+         else info "release: $HOMENV_VERSION, a package ($(package_source)), NOT VERIFIED (run 'homenv verify')"; fi
+       fi ;;
   esac
   local st
   if [ -f "$STATE_DIR/skill-targets" ]; then
@@ -2261,7 +2265,13 @@ cmd_doctor() {
   else info "https: off (enable with 'homenv setup --https')"; fi
   info "routing: $(global_routing)   domain: $(global_domain)   default memory: $(global_default_mem)   project budget: $(global_budget)"
   info "config: $GLOBAL_CONFIG$( [ -f "$GLOBAL_CONFIG" ] || printf ' (defaults, not created yet)')"
-  case ":$PATH:" in *":$HOMENV_DIR/bin:"*) ok "PATH: ok" ;; *) info "PATH: $HOMENV_DIR/bin is not on PATH" ;; esac
+  case ":$PATH:" in
+    *":$HOMENV_DIR/bin:"*) ok "PATH: ok" ;;
+    *) if [ "$(install_kind)" != "package" ]; then info "PATH: $HOMENV_DIR/bin is not on PATH"
+       elif [ "$(package_source)" = "npx" ]; then info "PATH: running through npx, so there is no 'homenv' command. To get one: npm install -g homenv@beta"
+       elif command -v homenv >/dev/null 2>&1; then ok "PATH: ok (installed as a package: $(package_source))"
+       else info "PATH: 'homenv' is not on PATH; the package's bin folder is missing from it"; fi ;;
+  esac
   return $rc
 }
 
@@ -2305,12 +2315,14 @@ path_has_link() { # path_has_link BASE REL -> 0 when a folder on the way from BA
   return 1
 }
 copy_tree() {
-  local src="$1" dest="$2" quiet="${3:-}" f rel
+  local src="$1" dest="$2" quiet="${3:-}" f rel from
   ( cd "$src" && find . -type f ! -name .DS_Store ! -name template.conf ) | while IFS= read -r f; do
-    rel="${f#./}"
+    rel="${f#./}"; from="$rel"
+    # A template keeps its ignore file as "gitignore": npm leaves files named .gitignore out of a package.
+    [ "$rel" != "gitignore" ] || rel=".gitignore"
     if [ -e "$dest/$rel" ] || [ -L "$dest/$rel" ] || path_has_link "$dest" "$rel"; then [ -n "$quiet" ] || info "  kept existing $rel"
       case "$rel" in .claude/settings.json) [ -n "$quiet" ] || info "  note: the existing .claude/settings.json decides which commands an agent may run without asking. Read it before you let an agent work here." ;; esac
-    else mkdir -p "$(dirname "$dest/$rel")"; cp -p "$src/$rel" "$dest/$rel"; fi
+    else mkdir -p "$(dirname "$dest/$rel")"; cp -p "$src/$from" "$dest/$rel"; fi
   done
 }
 
@@ -3490,13 +3502,43 @@ LEGACY_RELEASES="v0.1.0=00b69a05742a6d0cd63ff1487019fc694ac71fd3 v0.2.0=1dccc07d
  v0.3.0=c20f630a90f7a63fbc0424a5e2c9deee38bd153d v0.3.1=b8b98c11d8370a4431baa2e85c66a6a17985b6d2
  v0.4.0=a6afabc6d4e7335b46405ec94739f4eb7574de95 v0.5.0=611be6d4a523c83c8f54bbc8d9b5f1066347a79d
  v0.6.0=c3dbf7cc8acdb9b321599b9d7247172da7b493ac v0.7.0=eedc5bd158353655afe3f16dac1991d9d5d41375"
-release_tags() { git -C "$HOMENV_DIR" tag --list 'v*' --sort=version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; }
+VERSION_RE='^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$'
+# release_tags [beta] -> the releases, oldest first. Betas (vX.Y.Z-beta.N) only when asked for.
+release_tags() {
+  local re='^v[0-9]+\.[0-9]+\.[0-9]+$'
+  [ "${1:-}" != "beta" ] || re="$VERSION_RE"
+  git -C "$HOMENV_DIR" -c versionsort.suffix=-beta tag --list 'v*' --sort=version:refname | grep -E "$re" || true
+}
+# install_kind -> git | package | unknown. A package is a copy from npm or JSR: no git history,
+# but it carries release/SHA256SUMS and a signature over that list.
+install_kind() {
+  if git -C "$HOMENV_DIR" rev-parse --git-dir >/dev/null 2>&1 && [ "$(cd -P "$(git -C "$HOMENV_DIR" rev-parse --show-toplevel 2>/dev/null)" 2>/dev/null && pwd)" = "$(cd -P "$HOMENV_DIR" && pwd)" ]; then echo git
+  elif [ -f "$HOMENV_DIR/release/SHA256SUMS" ]; then echo package
+  else echo unknown; fi
+}
+# package_source -> npx | npm | jsr | package, from where the copy sits.
+package_source() {
+  case "$HOMENV_DIR/" in
+    */_npx/*) echo npx ;;
+    */node_modules/*) echo npm ;;
+    */homenv/jsr/*) echo jsr ;;
+    *) echo package ;;
+  esac
+}
+package_update_hint() {
+  case "$(package_source)" in
+    npx) echo "npx always runs the version you name: npx homenv@beta ..." ;;
+    npm) echo "npm install -g homenv@beta" ;;
+    jsr) echo "run the newer version: deno run -A jsr:@factman/homenv@VERSION ..." ;;
+    *) echo "install the newer package with the tool that installed this one" ;;
+  esac
+}
 # verify_release TAG -> 0 when TAG is genuine. On failure VERIFY_WHY says why.
 verify_release() {
   local tag="$1" pin
   VERIFY_WHY=""; VERIFY_HOW=""
-  case "$tag" in *[!v0-9.]*|'') VERIFY_WHY="'$tag' is not a version"; return 1 ;; esac
-  matches "$tag" '^v[0-9]+\.[0-9]+\.[0-9]+$' || { VERIFY_WHY="'$tag' is not a version"; return 1; }
+  case "$tag" in *[!v0-9.beta-]*|'') VERIFY_WHY="'$tag' is not a version"; return 1 ;; esac
+  matches "$tag" "$VERSION_RE" || { VERIFY_WHY="'$tag' is not a version"; return 1; }
   for pin in $LEGACY_RELEASES; do
     [ "${pin%%=*}" = "$tag" ] || continue
     if [ "$(git -C "$HOMENV_DIR" rev-parse --verify --quiet "refs/tags/$tag^{commit}" 2>/dev/null)" = "${pin#*=}" ]; then
@@ -3521,10 +3563,41 @@ release_state() {
   latest="$(git -C "$HOMENV_DIR" describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null || true)"
   echo "development ${latest:-none}"
 }
+# verify_package: a copy from npm or JSR has no git tag to check. Its checksum list is signed
+# instead (release/SHA256SUMS.sig), and every file it ships must match the list. The list also
+# names files a package leaves out (docs, tests), so files that are absent are not compared.
+verify_package() {
+  local sums="$HOMENV_DIR/release/SHA256SUMS" sig="$HOMENV_DIR/release/SHA256SUMS.sig" rc=0 who="" tmp bad n f h
+  info "homenv $HOMENV_VERSION, installed as a package ($(package_source)) at $HOMENV_DIR"
+  if [ ! -s "$sig" ]; then info "release: NOT VERIFIED - the package has no signature (release/SHA256SUMS.sig)"; rc=1
+  elif [ ! -s "$SIGNERS_FILE" ]; then info "release: NOT VERIFIED - the list of release keys ($SIGNERS_FILE) is missing"; rc=1
+  elif ! command -v ssh-keygen >/dev/null 2>&1; then info "release: NOT VERIFIED - ssh-keygen is needed to check release signatures"; rc=1
+  else
+    for who in $(grep -v '^[[:space:]]*#' "$SIGNERS_FILE" | awk 'NF { print $1 }'); do
+      if ssh-keygen -Y verify -f "$SIGNERS_FILE" -I "$who" -n file -s "$sig" < "$sums" >/dev/null 2>&1; then
+        ok "release: genuine (checksum list signed by a release key)"; who="ok"; break
+      fi
+    done
+    [ "$who" = "ok" ] || { info "release: NOT VERIFIED - the checksum list is not signed by a release key"; rc=1; }
+  fi
+  grep -q '  bin/homenv$' "$sums" || { info "checksums: the list does not cover bin/homenv"; return 1; }
+  tmp="$(mktemp)"; n=0
+  while IFS= read -r f; do
+    h="${f#*  }"
+    [ "$h" != "package.json" ] || continue   # each registry gets its own name in this file
+    if [ -f "$HOMENV_DIR/$h" ]; then printf '%s\n' "$f" >> "$tmp"; n=$((n + 1)); fi
+  done < "$sums"
+  bad="$(cd "$HOMENV_DIR" && sha_check "$tmp" 2>/dev/null | grep -v ': OK$' || true)"; rm -f "$tmp"
+  if [ -z "$bad" ]; then ok "checksums: all $n files in this package match release/SHA256SUMS"
+  else info "checksums: these files do not match the release:"; printf '%s\n' "$bad" | sed 's/^/    /' >&2; rc=1; fi
+  [ "$rc" -eq 0 ] || info "Install the package again to get a clean copy."
+  return "$rc"
+}
 # homenv verify: is this copy a genuine, unchanged release?
 cmd_verify() {
   [ $# -eq 0 ] || die "usage: homenv verify"
   local state kind tag rc=0 bad changed sums="$HOMENV_DIR/release/SHA256SUMS"
+  if [ "$(install_kind)" = "package" ]; then verify_package; return $?; fi
   state="$(release_state)"; kind="${state%% *}"; tag="${state#* }"
   case "$kind" in
     unknown) info "homenv at $HOMENV_DIR was not installed with git, so its origin cannot be checked."; return 1 ;;
@@ -3548,16 +3621,24 @@ cmd_verify() {
 }
 
 cmd_update() {
-  local check=0 to="" main=0 before branch latest cur behind allow_old=0
+  local check=0 to="" main=0 before branch latest cur behind allow_old=0 beta=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --check) check=1 ;;
       --main) main=1 ;;
       --to) shift; to="${1:-}"; [ -n "$to" ] || die "--to needs a version, for example: homenv update --to v0.6.0" ;;
       --allow-unsigned) allow_old=1 ;;
-      *) die "usage: homenv update [--check] [--to VERSION | --main]" ;;
+      --beta) beta="beta" ;;
+      *) die "usage: homenv update [--check] [--beta] [--to VERSION | --main]" ;;
     esac; shift
   done
+  if [ "$(install_kind)" = "package" ]; then
+    info "homenv $HOMENV_VERSION was installed as a package, so the tool that installed it updates it:"
+    info "  $(package_update_hint)"
+    return 0
+  fi
+  # A copy that is itself a beta keeps following betas.
+  case "$HOMENV_VERSION" in *-beta.*) beta="beta" ;; esac
   git -C "$HOMENV_DIR" rev-parse --git-dir >/dev/null 2>&1 \
     || die "homenv at $HOMENV_DIR was not installed with git, so it cannot update itself. Reinstall it with install.sh."
   git -C "$HOMENV_DIR" fetch -q --tags origin || die "could not reach the homenv repository"
@@ -3566,7 +3647,7 @@ cmd_update() {
   verify_tag() { verify_release "$1" || die "$VERIFY_WHY, so nothing was changed. If you trust it anyway, check it out with git yourself."; }
   if [ -n "$to" ]; then
     git -C "$HOMENV_DIR" rev-parse --verify --quiet "refs/tags/$to" >/dev/null \
-      || die "there is no version '$to'. Versions: $(release_tags | tr '\n' ' ')"
+      || die "there is no version '$to'. Versions: $(release_tags beta | tr '\n' ' ')"
     clean; verify_tag "$to"
     case " $LEGACY_RELEASES" in *" $to="*)
       [ "${allow_old:-0}" -eq 1 ] || die "$to was made before releases were signed, and it lacks later security fixes. To install it anyway: homenv update --to $to --allow-unsigned" ;;
@@ -3596,7 +3677,7 @@ cmd_update() {
     return 0
   fi
   # Default: the newest release.
-  latest="$(release_tags | tail -1)"
+  latest="$(release_tags $beta | tail -1)"
   [ -n "$latest" ] || die "this copy of homenv has no releases to update to. Use 'homenv update --main' to follow the development line."
   cur="$(git -C "$HOMENV_DIR" describe --tags --exact-match HEAD 2>/dev/null || true)"
   if [ "$cur" = "$latest" ]; then ok "homenv $before ($latest) is the latest release."; return 0; fi
@@ -3712,7 +3793,7 @@ _homenv() {
         proxy) words="up down status logs" ;;
         skill) words="install --target" ;;
         completion) words="bash zsh install uninstall" ;;
-        update) words="--check --to --main" ;;
+        update) words="--check --beta --to --main" ;;
         seed) words="$(homenv __complete envs)" ;;
         trust) words="--yes --revoke" ;;
         promote) words="$(homenv __complete envs) --no-up" ;;
@@ -3778,7 +3859,7 @@ Machine-wide:
   homenv stop|down --global                   stop or remove every environment on this machine
 * homenv prune [--cache] [--yes]              clear leftovers: old image layers, orphaned environments
   homenv proxy up|down|status|logs            the shared reverse proxy (domain names only)
-  homenv update [--check] [--to VERSION | --main]
+  homenv update [--check] [--beta] [--to VERSION | --main]
                                               move to the latest release, a chosen one, or the
                                               development line
   homenv completion install | uninstall       turn Tab completion on or off in your shell profile

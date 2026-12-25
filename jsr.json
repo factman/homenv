@@ -1,0 +1,9 @@
+{
+  "name": "@factman/homenv",
+  "version": "0.8.1",
+  "license": "SEE LICENSE IN LICENSE",
+  "exports": "./deno/cli.ts",
+  "publish": {
+    "include": ["deno/**", "LICENSE", "README.md", "jsr.json"]
+  }
+}

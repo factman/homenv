@@ -6,8 +6,11 @@ nav_order: 1
 
 # Install
 
-homenv is one shell script. Installing it means cloning the repository and putting its `bin`
-folder on your PATH. The installer installs the latest release.
+homenv is one shell script. There are three ways to get it: as a package from npm, as a package
+from JSR for Deno, or as a git checkout. All three give you the same `homenv` command.
+
+homenv is in beta. A beta version looks like `0.9.0-beta.1`, and every package is published
+under the `beta` tag, so you ask for it by name.
 
 ## Requirements
 
@@ -16,10 +19,76 @@ folder on your PATH. The installer installs the latest release.
 | Docker with the Compose plugin | Docker Desktop on macOS. Other Docker engines work on Linux |
 | git | Used for branches, the prod snapshot and worktrees |
 | bash and curl | Already on macOS and most Linux systems |
+| Node.js with npm, or Deno | Only for the package installs below |
 
 Nothing else. The certificate tool for HTTPS is downloaded by homenv if you turn HTTPS on.
 
-## Steps
+## With npm
+
+```bash
+npm install -g homenv@beta
+```
+
+This works the same whether Node.js comes from nvm, Homebrew or an installer. With nvm, a global
+package belongs to the Node version that was active when you installed it: after `nvm use` of
+another version, install it again there, or bring your global packages along with
+`nvm install NEW --reinstall-packages-from=OLD`.
+
+To run it once without installing, use npx:
+
+```bash
+npx homenv@beta doctor
+```
+
+npx downloads the package into npm's cache and runs it from there. That suits a first look.
+For daily use install it, so `homenv` is a command of its own and Tab completion can find it.
+
+Update with the same install command. [`homenv update`](../commands/update.md) on a package
+only tells you that command.
+
+## With Deno
+
+```bash
+deno install -g -A -n homenv jsr:@factman/homenv@VERSION
+```
+
+Or run it once:
+
+```bash
+deno run -A jsr:@factman/homenv@VERSION doctor
+```
+
+Replace `VERSION` with the version on the [Release](../release.md) page, for example
+`0.9.0-beta.1`. JSR has no `beta` tag: a beta is a pre-release version there, and you name it.
+
+The JSR package is a small Deno module. On the first run of a version it downloads that
+release's archive from JSR, checks it against the checksum published with the module, and
+unpacks it into `~/.cache/homenv/jsr/VERSION`. homenv itself still runs in bash.
+
+## From GitHub Packages
+
+The same npm package is also on GitHub Packages as `@factman/homenv`. It is private while the
+repository is private: you need access to the repository and a GitHub token with the
+`read:packages` scope.
+
+```bash
+npm login --scope=@factman --registry=https://npm.pkg.github.com
+```
+
+```bash
+npm install -g @factman/homenv@beta
+```
+
+## Check what you installed
+
+```bash
+homenv verify
+```
+
+On a package, [`homenv verify`](../commands/verify.md) checks that the release's checksum list
+is signed by the release key and that every file in the package matches the list.
+
+## With git
 
 ```bash
 git clone https://github.com/factman/homenv ~/.homenv

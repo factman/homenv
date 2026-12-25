@@ -41,6 +41,8 @@ ORDER=15
 
 - Start by copying the closest built-in template from the `templates/` folder of the install.
 - A template of yours with the same name as a built-in one wins.
+- A file named `gitignore` at the top of a template is written as `.gitignore`. A file named
+  `.gitignore` works too.
 - `AGENTS.md`, `CLAUDE.md`, `.gitignore` and `.dockerignore` are added for you unless your
   template includes its own.
 - A project made from one of your own templates does not start approved. `homenv new` tells you
