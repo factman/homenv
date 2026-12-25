@@ -1,6 +1,6 @@
 {
   "name": "@arcstack/homenv",
-  "version": "0.8.1",
+  "version": "0.9.0-beta.1",
   "description": "Self-contained local dev environments on Docker Compose: every project isolated, dev and prod side by side.",
   "keywords": ["docker", "docker-compose", "local-development", "dev-environment", "cli"],
   "homepage": "https://homenv.vercel.app",
