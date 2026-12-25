@@ -35,13 +35,21 @@ tag="latest"; case "$v" in *-beta.*) tag="beta" ;; esac
 
 if [ "$what" != "check" ]; then
   [ -z "$(git status --porcelain)" ] || die "the tree has changes; publish only what a release holds"
-  [ "$(git describe --tags --exact-match HEAD 2>/dev/null || true)" = "v$v" ] || die "HEAD is not the release v$v. Check it out first: git checkout v$v"
+  git rev-parse --verify --quiet "refs/tags/v$v" >/dev/null || die "there is no tag v$v. Cut the release with scripts/release.sh first."
+  # HEAD may be past the tag, but only in files no package ships.
+  git diff --quiet "v$v" -- . ':!scripts' ':!test' ':!docs' ':!.github' \
+    || die "files that go into the packages differ from the release v$v. Check it out first: git checkout v$v"
   git -c gpg.ssh.allowedSignersFile=release/allowed_signers verify-tag "v$v" >/dev/null 2>&1 || die "v$v is not signed by a release key"
-  bin/homenv verify >/dev/null 2>&1 || die "'homenv verify' fails on this checkout"
+  ( cd "$(git rev-parse --show-toplevel)" && { sha256sum -c release/SHA256SUMS 2>/dev/null || shasum -a 256 -c release/SHA256SUMS 2>/dev/null; } | grep -v ': OK$' | grep -v '^scripts/\|^test/\|^docs/\|^\.github/' | grep -q . ) \
+    && die "files do not match release/SHA256SUMS"
   [ -s release/SHA256SUMS.sig ] || die "release/SHA256SUMS.sig is missing"
 fi
 
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+# Signing in to GitHub Packages points the whole @arcstack scope at GitHub in your npm settings,
+# so each publish names its registry for the scope outright.
+NPMJS="--@arcstack:registry=https://registry.npmjs.org"
+GHPKG="--@arcstack:registry=https://npm.pkg.github.com"
 
 pack() { # pack DIR -> prints the tarball path; DIR is a copy of what npm would publish
   local tgz
@@ -53,14 +61,14 @@ pack() { # pack DIR -> prints the tarball path; DIR is a copy of what npm would 
 
 do_npm() {
   say "npm: @arcstack/homenv@$v (tag: $tag)"
-  if [ "$what" = "check" ]; then npm publish --dry-run --tag "$tag" 2>&1 | tail -6; return; fi
-  npm publish --tag "$tag" --access public
+  if [ "$what" = "check" ]; then npm publish --dry-run --tag "$tag" "$NPMJS" 2>&1 | tail -6; return; fi
+  npm publish --tag "$tag" --access public "$NPMJS"
 }
 
 do_github() {
   say "GitHub Packages: @arcstack/homenv@$v (tag: $tag)"
-  if [ "$what" = "check" ]; then npm publish --dry-run --tag "$tag" --registry https://npm.pkg.github.com 2>&1 | tail -6; return; fi
-  npm publish --tag "$tag" --registry https://npm.pkg.github.com
+  if [ "$what" = "check" ]; then npm publish --dry-run --tag "$tag" "$GHPKG" 2>&1 | tail -6; return; fi
+  npm publish --tag "$tag" "$GHPKG"
 }
 
 do_jsr() {
