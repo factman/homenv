@@ -3,7 +3,7 @@
 All notable changes to homenv. Versions follow [semantic versioning](https://semver.org);
 while homenv is below 1.0, a minor version may change behaviour.
 
-## Unreleased
+## 0.9.0-beta.2 - 2026-12-27
 
 Three changes to know first:
 
