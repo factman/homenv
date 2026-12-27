@@ -1,8 +1,8 @@
 # Written by scripts/release.sh. Do not edit by hand.
-version: "0.9.0-beta.1"
-tag: "v0.9.0-beta.1"
-date: "2026-12-25"
-files: 493
-sums_sha256: "4d0f05704324f0c4187fadd4618d4208a12cf25e48d2c3366bca83fdd81604f1"
-homenv_sha256: "34604076b385c89c1d69d4feefc6212a2646f268b999da6ba8d8a9f360418eaa"
+version: "0.9.0-beta.2"
+tag: "v0.9.0-beta.2"
+date: "2026-12-27"
+files: 520
+sums_sha256: "2b64897b240cc0b1f42e2a020e5ead0d7ae612d7f41b90335c4cb9e3b5ca735e"
+homenv_sha256: "cf17ac11a63ebef636ce4e23ff678fbc74efadaa887d5e9ada07fca567d89a9a"
 install_sha256: "5fd84d25fb296b56538eeccee65bb5a0d638a39f9c11c390b13a04cfa29bd6be"
