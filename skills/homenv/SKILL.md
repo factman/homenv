@@ -428,7 +428,7 @@ their own terminal, where homenv shows them each item and asks. If you edited a 
    wrote, tell the user about each finding: compose files and Dockerfiles are code that `up`
    builds and runs.
 7. **`.env` files stay out of images.** `.dockerignore` has the lines `.env`, `.env.*`,
-   `!.env.example`, `**/.env`, `**/.env.*` and `!**/.env.example`. homenv reads the ignore file
+   `!.env.example`, `**/.env` and `**/.env.*`. homenv reads the ignore file
    Docker really uses for each built service (`<Dockerfile name>.dockerignore` when there is
    one). `validate` warns when a `.env` file would be copied, and `homenv package` refuses to
    build (`this build would copy .env files`). The fix is to add those lines.

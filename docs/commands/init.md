@@ -82,7 +82,7 @@ homenv init ~/code/legacy-app --name legacy
    The temporary folder is removed even when the command is interrupted.
 4. It appends `.homenv/`, `.env`, `.env.*` and `!.env.example` to `.gitignore`. To
    `.dockerignore` it appends `.homenv`, and, when `**/.env.*` is not listed there yet, the
-   lines `.env`, `.env.*`, `!.env.example`, `**/.env`, `**/.env.*` and `!**/.env.example`, so
+   lines `.env`, `.env.*`, `!.env.example`, `**/.env` and `**/.env.*`, so
    a build never copies your variable files into an image. With them come lines for files that
    hold credentials: `.claude`, `**/.npmrc`, `**/.netrc`, `**/.pypirc`, `**/*.pem`, `**/*.key`,
    `**/id_rsa*`, `**/id_ed25519*`, `**/.aws` and `**/.ssh`.

@@ -72,7 +72,6 @@ templates' `.dockerignore` has these lines, and [`homenv init`](init.md) adds th
 !.env.example
 **/.env
 **/.env.*
-!**/.env.example
 ```
 
 The `**/` lines cover `.env` files in sub-folders, such as `apps/api/.env`.
@@ -89,7 +88,6 @@ error: this build would copy .env files from /path/to/myapp, secrets included, i
 !.env.example
 **/.env
 **/.env.*
-!**/.env.example
 ```
 
 So listing only `.env`, or bringing a file back with a line such as `!.env.local`, does not

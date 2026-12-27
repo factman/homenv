@@ -81,7 +81,7 @@ These do not stop anything:
 |---|---|
 | A service publishes a host port itself | Write it as a route instead, so homenv can avoid collisions |
 | A port published on every interface (`0.0.0.0`) | Other machines on your network can reach it |
-| `.dockerignore` does not leave out every `.env` file | A build would copy them, secrets included, into the image. `homenv package` refuses to build in that case. Add `.env`, `.env.*`, `!.env.example`, `**/.env`, `**/.env.*`, `!**/.env.example` |
+| `.dockerignore` does not leave out every `.env` file | A build would copy them, secrets included, into the image. `homenv package` refuses to build in that case. Add `.env`, `.env.*`, `!.env.example`, `**/.env`, `**/.env.*` |
 | A service with `restart: always` | It starts again with Docker even after `homenv stop`. Use `unless-stopped` |
 
 What is checked is what starts: homenv renders one resolved config, checks it and starts the

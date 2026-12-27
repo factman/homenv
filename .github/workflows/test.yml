@@ -23,6 +23,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 0   # the release tests read the old release tags
       - name: Run the full test suite
         run: test/run.sh --docker
   macos:
@@ -33,5 +34,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 0   # the release tests read the old release tags
       - name: Run the fast tests
         run: test/run.sh

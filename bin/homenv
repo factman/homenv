@@ -1883,7 +1883,7 @@ run_validate() {
   local _ctx _cdf
   while IFS="$(printf '\t')" read -r _ctx _cdf; do
     [ -n "$_ctx" ] || continue
-    ! dotenv_in_context "$_ctx" "$_cdf" || info "  warning: $_ctx/.dockerignore does not leave out every .env file there, so a build copies them, secrets included, into the image. Add: .env, .env.*, !.env.example, **/.env, **/.env.*, !**/.env.example"
+    ! dotenv_in_context "$_ctx" "$_cdf" || info "  warning: $_ctx/.dockerignore does not leave out every .env file there, so a build copies them, secrets included, into the image. Add: .env, .env.*, !.env.example, **/.env, **/.env.*"
   done <<EOF
 $(build_contexts)
 EOF
@@ -2006,6 +2006,7 @@ cmd_up() {
     docker network disconnect -f "${NAME}_default" homenv-proxy-traefik-1 >/dev/null 2>&1 || true
     compose -p "$NAME" down --remove-orphans >/dev/null 2>&1 || true
   fi
+  build_guard
   if [ "$ATTACH" -eq 1 ]; then
     print_urls
     if [ "$routed_env" -eq 1 ]; then
@@ -2199,6 +2200,7 @@ cmd_build() {
   prepare_compose
   run_validate >/dev/null 2>&1 || die "the compose files have errors: run 'homenv validate ${ENV_ARG:-dev}'"
   require_safe_compose
+  build_guard
   dc build ${REST[@]+"${REST[@]}"}
 }
 
@@ -2363,6 +2365,15 @@ snap_resume() {
 snap_helper() { # snap_helper ARGS... - a small container that can read files of any owner
   docker run --rm "$@"
 }
+# Data folders hold files that belong to the services' own users (a database's, say). On Linux
+# a normal user cannot delete those, so what a plain rm leaves is removed by the helper.
+rm_tree() { # rm_tree DIR
+  local d="$1"
+  rm -rf "${d:?}" 2>/dev/null || true
+  [ -e "$d" ] || [ -L "$d" ] || return 0
+  snap_helper -v "$(dirname "$d"):/p" "${HOMENV_HELPER_IMAGE:-$IMAGE_HELPER}" rm -rf "/p/$(basename "$d")" >/dev/null 2>&1 || true
+  [ ! -e "$d" ] || die "could not delete $d: some files there belong to another user. Delete it with: sudo rm -rf '$d'"
+}
 cmd_snapshot() {
   local sub="${1:-}"; [ $# -gt 0 ] && shift
   parse_env_args "$@"
@@ -2399,7 +2410,7 @@ cmd_snapshot() {
       # A database must be stopped while its files are copied, or the copy can be unusable.
       if [ "$running" -eq 1 ]; then info "Pausing $NAME while its data is copied..."; compose -p "$NAME" stop >/dev/null 2>&1 || true; fi
       snap_skip
-      snap_helper -v "$DATA:/data:ro" -v "$dir:/out" "$img" sh -c "umask 077; cd /data || exit 1; set --; for f in * .[!.]* ..?*; do [ -e \"\$f\" ] || [ -L \"\$f\" ] || continue; [ \"\$f\" = '$skip' ] || set -- \"\$@\" \"./\$f\"; done; if [ \$# -eq 0 ]; then mkdir /tmp/empty && tar -czf '/out/$name.tar.gz' -C /tmp/empty .; else tar -czf '/out/$name.tar.gz' \"\$@\"; fi" \
+      snap_helper -v "$DATA:/data:ro" -v "$dir:/out" "$img" sh -c "umask 077; cd /data || exit 1; set --; for f in * .[!.]* ..?*; do [ -e \"\$f\" ] || [ -L \"\$f\" ] || continue; [ \"\$f\" = '$skip' ] || set -- \"\$@\" \"./\$f\"; done; if [ \$# -eq 0 ]; then mkdir /tmp/empty && tar -czf '/out/$name.tar.gz' -C /tmp/empty .; else tar -czf '/out/$name.tar.gz' \"\$@\"; fi && chown '$(id -u):$(id -g)' '/out/$name.tar.gz'" \
         || { rm -f "${dir:?}/${name:?}.tar.gz"; [ "$running" -eq 0 ] || compose -p "$NAME" start >/dev/null 2>&1; die "could not save the snapshot"; }
       if [ "$running" -eq 1 ]; then snap_resume; fi
       ok "Saved the data of '$ENV_NAME' as snapshot '$name' ($(human_bytes "$(wc -c < "$dir/$name.tar.gz" | tr -d ' ')"))."
@@ -2635,7 +2646,7 @@ cmd_destroy() {
     forget_cert "$p"
   done
   rm -rf "${ROOT:?}/.homenv/build" "${ROOT:?}/.homenv/run" "${ROOT:?}/.homenv/package"
-  if [ "$WITH_DATA" -eq 1 ]; then rm -rf "${ROOT:?}/.homenv/data"; fi
+  if [ "$WITH_DATA" -eq 1 ]; then rm_tree "$ROOT/.homenv/data"; fi
   rm -f "$(trust_file "$ROOT")" "$(owned_file "$ROOT")" "$(agent_store "$ROOT")"   # a folder made here later starts unapproved
   group_sweep
   ok "Destroyed. The folder $ROOT can now be deleted."
@@ -3706,8 +3717,7 @@ DOCKERIGNORE_ENV='.env
 .env.*
 !.env.example
 **/.env
-**/.env.*
-!**/.env.example'
+**/.env.*'
 # Files that hold credentials whatever the project: left out of every image homenv builds itself.
 DOCKERIGNORE_SECRETS='.claude
 **/.npmrc
@@ -3741,6 +3751,28 @@ dotenv_in_context() { # dotenv_in_context DIR [DOCKERFILE]
 $(find "$1" \( -name node_modules -o -name .git -o -name .homenv \) -prune -o \( -type f -o -type l \) \( -name '.env' -o -name '.env.*' \) -print 2>/dev/null)
 EOF
   return "$hit"
+}
+
+# When an ignore file has a "!" line with a wildcard, Docker reads every folder of the build
+# context, ignored ones included. On Linux it then stops at the files of a database in
+# .homenv/data, which only that database's own user can read.
+context_readable() { # context_readable DIR [DOCKERFILE]
+  local ign="$1/.dockerignore" df="${2:-Dockerfile}" d line
+  case "$df" in /*) ;; *) df="$1/$df" ;; esac
+  [ ! -f "$df.dockerignore" ] || ign="$df.dockerignore"
+  line="$(grep -m1 -E '^[[:space:]]*!.*[*?[]' "$ign" 2>/dev/null)" || return 0
+  for d in "$1"/.homenv/data/*/*; do
+    [ -d "$d" ] && [ ! -r "$d" ] || continue
+    die "this build cannot read $d, which belongs to the service that keeps its data there. Docker reads every folder, ignored ones too, because $ign has the line '$line'. Remove that line (a '!' line with a * in it) and run it again."
+  done
+}
+build_guard() { # stops before a build that Docker could not read the files of
+  local ctx cdf
+  while IFS="$(printf '\t')" read -r ctx cdf; do
+    [ -z "$ctx" ] || context_readable "$ctx" "$cdf"
+  done <<EOF
+$(build_contexts)
+EOF
 }
 
 # --- package: turn an environment into images and a bundle that run anywhere ----------
@@ -3849,6 +3881,7 @@ EOF
       die "this build would copy .env files from $ctx, secrets included, into the image. Add these lines to $ctx/.dockerignore (and remove any line that brings them back) and run it again:
 $DOCKERIGNORE_ENV"
     fi
+    context_readable "$ctx" "$cdf"
   done <<EOF
 $(build_contexts)
 EOF
@@ -3869,7 +3902,7 @@ EOF
       # homenv's and git's folders, whatever the project's .dockerignore says.
       cfile="$ROOT/.homenv/run/$NAME.copy.Dockerfile"
       printf 'FROM %s\nCOPY . %s\n' "$img" "$m_tgt" > "$cfile"
-      { cat "$m_src/.dockerignore" 2>/dev/null || true; printf '\n.homenv\n.git\n%s\n%s\n' "$DOCKERIGNORE_ENV" "$DOCKERIGNORE_SECRETS"; } > "$cfile.dockerignore"
+      { grep -vE '^[[:space:]]*!.*[*?[]' "$m_src/.dockerignore" 2>/dev/null || true; printf '\n.homenv\n.git\n%s\n%s\n' "$DOCKERIGNORE_ENV" "$DOCKERIGNORE_SECRETS"; } > "$cfile.dockerignore"
       docker build -q ${platform:+--platform "$platform"} -t "$img" -f "$cfile" "$m_src" >/dev/null \
         || die "could not copy the source into $img"
       rm -f "${cfile:?}" "${cfile:?}.dockerignore"

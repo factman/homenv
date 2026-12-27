@@ -216,7 +216,6 @@ warns.
 !.env.example
 **/.env
 **/.env.*
-!**/.env.example
 ```
 
 The template `.dockerignore` also leaves out `.claude`, `**/.npmrc`, `**/.netrc`, `**/*.pem`,

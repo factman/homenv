@@ -253,7 +253,6 @@ Listing only `.env`, or bringing a file back with `!.env.local`, does not pass.
 !.env.example
 **/.env
 **/.env.*
-!**/.env.example
 ```
 
 The `.dockerignore` of a new project also leaves out `.claude`, `**/.npmrc`, `**/.netrc`,

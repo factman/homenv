@@ -155,6 +155,18 @@ Three changes to know first:
   update them in the project.
 
 ### Fixed
+- **Linux, as a normal user:** three commands failed on files that belong to a service's own
+  user, such as a database's. On macOS, and on Linux as root, they worked.
+  - `homenv snapshot save` wrote an archive that only root could read. The archive now belongs
+    to you.
+  - `homenv destroy --data` could not delete `.homenv/data`. It now does.
+  - `homenv build`, `homenv check` and `homenv package dev` stopped with `permission denied` on
+    a database's folder in `.homenv/data`. The cause was the line `!**/.env.example` in
+    `.dockerignore`: a `!` line with a `*` makes Docker read every folder, ignored ones
+    included. New projects no longer get that line. **In a project made before this version,
+    remove the line `!**/.env.example` from `.dockerignore`.** Until then homenv stops before
+    the build and names the line. A `.env.example` file in a sub-folder is no longer copied
+    into an image; the one at the top still is.
 - **A stopped project could find a withdrawn path again.** When a project was stopped, the
   other side took it out of `allow:` or dropped the link, and the stopped one came back with
   `homenv restart`, its containers were still on the network between the two. `homenv up` now

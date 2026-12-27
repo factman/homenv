@@ -467,6 +467,18 @@ t_security() {
   refuses "a full ignore list covers sub-folders too" fn dotenv_in_context "$d"
   rm -rf "$d/sub"; grep -v 'env' "$d/.dockerignore" > "$d/di.tmp" && mv "$d/di.tmp" "$d/.dockerignore"
   check "an unguarded folder is recognised" fn dotenv_in_context "$d"
+  # A "!" line with a wildcard makes Docker read ignored folders too; on Linux it cannot read a
+  # database's files. (root reads everything, so there is nothing to check as root.)
+  if [ "$(id -u)" -ne 0 ]; then
+    mkdir -p "$d/.homenv/data/dev/db" && chmod 000 "$d/.homenv/data/dev/db"
+    printf '.homenv\n.env.*\n!.env.example\n' > "$d/.dockerignore"
+    check "a build may have data it cannot read when no '!' line has a wildcard" fn context_readable "$d"
+    printf '!**/.env.example\n' >> "$d/.dockerignore"
+    out="$(fn context_readable "$d" 2>&1)" && fail "a wildcard '!' line stops a build that could not read the data" "$out" \
+      || has "a wildcard '!' line stops a build that could not read the data" "!**/.env.example" "$out"
+    chmod 700 "$d/.homenv/data/dev/db"; rm -rf "$d/.homenv/data"
+  fi
+  lacks "new projects get no wildcard '!' line" '!**' "$(cat "$REPO/templates/_common/.dockerignore"; fn eval 'printf "%s" "$DOCKERIGNORE_ENV"')"
   # 7. images are pinned
   lacks "no add-on uses a moving 'latest' image" ":latest" "$(cat "$REPO"/addons/services/*/service.yaml "$REPO"/proxy/*.yaml)"
   lacks "the proxy does not mount the Docker socket" "docker.sock" "$(awk '/^  traefik:/ { on = 1 } on' "$REPO/proxy/compose.yaml")"
@@ -1192,6 +1204,10 @@ for g in $run; do
   if declare -F "t_$g" >/dev/null; then "t_$g"; else fail "no test group named '$g' (have: $GROUPS_FAST $GROUPS_DOCKER)"; fi
 done
 
-rm -rf "${WORK:?}"
+rm -rf "${WORK:?}" 2>/dev/null
+# What is left belongs to a container's user (a failed test can leave such data on Linux).
+if [ -e "$WORK" ] && docker info >/dev/null 2>&1; then
+  docker run --rm -v "$(dirname "$WORK"):/p" alpine:3.25.1 rm -rf "/p/$(basename "$WORK")" >/dev/null 2>&1
+fi
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 if [ "$FAIL" -gt 0 ]; then printf 'Failed:%b\n' "$FAILED"; exit 1; fi

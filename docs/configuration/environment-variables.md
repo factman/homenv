@@ -97,7 +97,7 @@ happens to be exported in your terminal. To let one shell variable through, name
 [`homenv trust`](../commands/trust.md).
 
 The `.env` files stay out of images too. The `.dockerignore` of a new project has the lines
-`.env`, `.env.*`, `!.env.example`, `**/.env`, `**/.env.*` and `!**/.env.example`. homenv checks
+`.env`, `.env.*`, `!.env.example`, `**/.env` and `**/.env.*`. homenv checks
 every `.env` file in each build folder, sub-folders included, against the whole `.dockerignore`:
 [`homenv validate`](../commands/validate.md) warns when one would be copied into an image, and
 [`homenv package`](../commands/package.md) refuses to build.

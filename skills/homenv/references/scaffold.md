@@ -36,7 +36,7 @@ through a symbolic link (`... is a symbolic link. homenv does not write through 
 `homenv new` and `homenv init` are on the ask-first list: run them when the user asked for
 that project. Lines added or changed afterwards need the user's `homenv trust`.
 `init` also adds `.homenv`, the `.env` lines (`.env`, `.env.*`, `!.env.example`, `**/.env`,
-`**/.env.*`, `!**/.env.example`) and lines for key files to `.dockerignore`. When the folder
+`**/.env.*`) and lines for key files to `.dockerignore`. When the folder
 already has a `.claude/settings.json`, `init` keeps it and says so: tell the user to read it,
 because it decides which commands an agent may run without asking.
 

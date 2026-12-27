@@ -86,7 +86,6 @@ Facts to rely on:
   !.env.example
   **/.env
   **/.env.*
-  !**/.env.example
   ```
 
   Never remove those lines to get a variable into an image. Variables are given at run time

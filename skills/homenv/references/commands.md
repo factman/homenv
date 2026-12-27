@@ -568,7 +568,7 @@ front of a command or otherwise: they move where approvals are kept and which co
 | `.homenv/run/` | Generated compose override, ports and settings per environment. Never edit | no |
 | `.homenv/package/<env>/` | Bundle from `homenv package`: `compose.yaml`, `.env`, `app.env`, `README.txt`, optionally `images.tar.gz` | no |
 | `.homenv/homenv.schema.json` | Editor schema for `homenv.yaml` | no |
-| `.dockerignore` | Keeps `.homenv`, `.git`, the `.env` files (`.env`, `.env.*`, `!.env.example`, `**/.env`, `**/.env.*`, `!**/.env.example`), `.claude` and key files (`**/.npmrc`, `**/.netrc`, `**/*.pem`, `**/*.key`, `**/id_rsa*`, `**/id_ed25519*`) out of image builds. Never remove those lines | yes |
+| `.dockerignore` | Keeps `.homenv`, `.git`, the `.env` files (`.env`, `.env.*`, `!.env.example`, `**/.env`, `**/.env.*`), `.claude` and key files (`**/.npmrc`, `**/.netrc`, `**/*.pem`, `**/*.key`, `**/id_rsa*`, `**/id_ed25519*`) out of image builds. Never remove those lines | yes |
 | `.gitignore` | Lists `.homenv/`, the `.env` files and `.claude/settings.local.json` | yes |
 
 The whole `.homenv/` folder is git-ignored. homenv does not follow symbolic links among its own

@@ -169,7 +169,6 @@ whole `.dockerignore`, `!` lines included. The lines to have:
 !.env.example
 **/.env
 **/.env.*
-!**/.env.example
 ```
 
 A project made before the `**/` lines existed needs them added. See
