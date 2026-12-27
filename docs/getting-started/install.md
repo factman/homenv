@@ -66,6 +66,10 @@ Replace `VERSION` with the version on the [Release](../release.md) page, for exa
 deno run -A jsr:@arcstack/homenv@VERSION doctor
 ```
 
+Deno does not use a version published less than 24 hours ago, and says so (`blocked by the
+minimum dependency age policy`). For a release that new, add `--minimum-dependency-age=0`
+after `-A`, or wait a day.
+
 On the first run of a version, the Deno module downloads that release from JSR, checks it
 against the published checksum and unpacks it into `~/.cache/homenv/jsr/VERSION`. homenv itself
 still runs in bash.
