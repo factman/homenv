@@ -42,8 +42,9 @@ since you approved them. See [`homenv trust`](trust.md).
 
 ### The record
 
-homenv keeps one record per git repository. It lives outside the project, in homenv's own
-folder (`~/.config/homenv/checks/`), and all git worktrees of the repository share it. The
+homenv keeps one record per project: per git repository, and per project folder when a
+repository holds several. It lives outside the project, in homenv's own folder
+(`~/.config/homenv/checks/`), and all git worktrees of the repository share it. The
 newest 200 runs are kept.
 
 | Recorded | Example |

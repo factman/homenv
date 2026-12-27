@@ -79,7 +79,7 @@ do_jsr() {
   local dir="$work/jsr" tgz sum
   tgz="$(pack "$work/jsr-unpacked")"
   mkdir -p "$dir/deno"
-  cp jsr.json LICENSE README.md "$dir/" && cp deno/cli.ts "$dir/deno/" && cp "$tgz" "$dir/deno/homenv.tgz"
+  cp jsr.json LICENSE NOTICE README.md "$dir/" && cp deno/cli.ts "$dir/deno/" && cp "$tgz" "$dir/deno/homenv.tgz"
   if command -v sha256sum >/dev/null 2>&1; then sum="$(sha256sum "$tgz" | cut -d' ' -f1)"; else sum="$(shasum -a 256 "$tgz" | cut -d' ' -f1)"; fi
   {
     echo "// Written by scripts/publish.sh for homenv $v."

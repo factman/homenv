@@ -49,6 +49,11 @@ Name one or more groups to run only those: `basics`, `yaml`, `templates`, `addon
 | Push `main` and the tag, create the GitHub release | What the script tells you |
 | Publish the packages | `scripts/publish.sh all` |
 
+## Take part
+
+homenv is open source under the Apache License 2.0. `CONTRIBUTING.md` in the repository says
+how to send a change, and `SECURITY.md` how to report a security problem.
+
 ## Good to know
 
 - The tests use a throwaway folder and their own settings. Your projects are not touched.

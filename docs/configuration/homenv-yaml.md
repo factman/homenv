@@ -166,7 +166,7 @@ environment. So do these settings of this file:
 | `no_new_privileges: false` | `homenv.yaml sets no_new_privileges: false, so a process in a container can gain more rights than it started with` |
 | `named_volumes: true` | `homenv.yaml sets named_volumes: true, so data can live outside the project folder` |
 | Each name under `pass_env:` | `homenv.yaml passes your shell's variable NAME into this project (pass_env)` |
-| `group:`, with `allow:`, `links:` and `private:` | One line: `homenv.yaml joins the group 'shop'. Who may call this project's services from their containers: only api. Projects it links to, and calls when they are in that group and let it in: none. Services offered to the group only, with no address for browsers: app:3000` |
+| `group:`, with `allow:`, `links:` and `private:` | One line: `homenv.yaml joins the group 'shop' as the project 'upload'. Who may call this project's services from their containers: only api. Projects it links to, and calls when they are in that group and let it in: none. Services offered to the group only, with no address for browsers: app:3000` |
 
 A change to `group`, `allow` or `private`, or to `links` in a project that has a group, changes
 that line and needs a new `homenv trust` for each environment. `links:` in a project without a
@@ -280,7 +280,7 @@ form one system.
 | Network | None from `group:` alone. A network exists between two projects of the group when one names the other under [`links:`](#links) and the other lets it in ([`allow:`](#allow)). Each such pair has its own network per environment, `homenv-group-<group>.<a>.<b>.<env>`, closed to the outside |
 | On that network | The services the called project offers (its own routed services and those under [`private:`](#private)), and the caller's own services. Never a service added with `homenv add`, such as a database, a cache, a queue, a mail catcher or a database browser |
 | Names on that network | An offered service answers as `<service>.<project>.<group>`, the main service also as `<project>.<group>`, on its container port over plain HTTP: `http://api.shop:4000` |
-| Approval | Listed by [`homenv trust`](../commands/trust.md) as `homenv.yaml joins the group 'shop'. Who may call this project's services from their containers: ...`. `homenv up` stops until you approved, for each environment |
+| Approval | Listed by [`homenv trust`](../commands/trust.md) as `homenv.yaml joins the group 'shop' as the project 'upload'. Who may call this project's services from their containers: ...`. `homenv up` stops until you approved, for each environment |
 | A git worktree | Only calls: it joins where the project itself is let in, and offers nothing. It needs its own approval |
 | Overlap | A group cannot have the name of a project on the machine: `shop.localhost` and `web.shop.localhost` overlap, and the second to start is refused |
 

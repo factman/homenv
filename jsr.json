@@ -1,9 +1,9 @@
 {
   "name": "@arcstack/homenv",
   "version": "0.9.0-beta.1",
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "Apache-2.0",
   "exports": "./deno/cli.ts",
   "publish": {
-    "include": ["deno/**", "LICENSE", "README.md", "jsr.json"]
+    "include": ["deno/**", "LICENSE", "NOTICE", "README.md", "jsr.json"]
   }
 }

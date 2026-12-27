@@ -197,10 +197,13 @@ makes a new certificate. See [HTTPS](../guides/https.md).
 ## Names must not overlap
 
 homenv refuses to start an environment whose address equals, contains or lies inside the
-address of another running environment. Two cases come from the naming rule:
+address of another environment on the machine, running or stopped. A stopped one counts
+because your browser still holds its cookies for that name. Three cases come from the naming
+rule:
 
 | Case | Why they overlap |
 |---|---|
+| A project named `web-dev` in prod, and the `dev` of a project named `web` | Both are `web-dev.localhost` |
 | A project named `shop`, and a group named `shop` | `web.shop.localhost` lies inside `shop.localhost`, the project's prod address |
 | A project named `api` with `domain: shop.localhost`, and a project `api` in the group `shop` | Both are `api.shop.localhost` |
 
@@ -210,7 +213,9 @@ The second one to start is refused:
 error: the address shop.localhost overlaps web.shop.localhost, which belongs to the running environment 'web-prod'. Change 'project:' or 'domain:' in /home/you/code/shop/homenv.yaml.
 ```
 
-Pick a group name that no project on the machine uses.
+Pick a group name that no project on the machine uses. When the other environment is stopped,
+the message says `the environment 'web-dev' (stopped or running)`: rename one project, or
+remove the other environment with `homenv down` in its project.
 
 ## What changes when you rename
 

@@ -90,6 +90,10 @@ A pass belongs to the files, not to the branch name. What that means in practice
 add it by itself: it is part of the command line that you approve with
 [`homenv approve`](approve.md).
 
+The gate applies when `homenv.yaml` has a `check:` list, on disk or in the branch that is
+promoted. Deleting the list from the files on disk does not open it. When neither holds a list
+and the project ran checks before, `homenv promote` prints a warning and goes on.
+
 ### A chain
 
 `homenv promote dev staging prod` is one command with two steps. Each step is gated, merged

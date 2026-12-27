@@ -131,3 +131,7 @@ Pick the recipe for your project: [Quick starts](quick-start/index.md).
 ### [Release](release.md)
 
 The current version, its signature and its checksums.
+
+### Licence
+
+homenv is open source under the Apache License 2.0. The source, the issues and how to contribute are on [GitHub](https://github.com/factman/homenv).

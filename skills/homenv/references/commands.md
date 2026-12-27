@@ -197,7 +197,7 @@ it is read-only), so changing a value asks again. `homenv validate` prints each 
 | `no_new_privileges: false` in `homenv.yaml` | `needs approval:` | `homenv.yaml sets no_new_privileges: false` |
 | `named_volumes: true` in `homenv.yaml` | `needs approval:` | `homenv.yaml sets named_volumes: true` |
 | Each name under `pass_env:` in `homenv.yaml` | `needs approval:` | `homenv.yaml passes your shell's variable NAME into this project (pass_env)` |
-| `group:` in `homenv.yaml`, with its `allow:`, `links:` and `private:` | `needs approval:` | `homenv.yaml joins the group 'NAME'. Who may call this project's services from their containers: only A, B (or: every project of that group that links to it). Projects it links to, and calls when they are in that group and let it in: C (or: none). Services offered to the group only, with no address for browsers: app:3000 (only with private:)`. A change to any of the four needs a new approval |
+| `group:` in `homenv.yaml`, with its `allow:`, `links:` and `private:` | `needs approval:` | `homenv.yaml joins the group 'NAME' as the project 'PROJECT'. Who may call this project's services from their containers: only A, B (or: every project of that group that links to it). Projects it links to, and calls when they are in that group and let it in: C (or: none). Services offered to the group only, with no address for browsers: app:3000 (only with private:)`. A change to any of the four needs a new approval |
 | A mount of `/`, the home folder, `~/.ssh`, `~/.claude`, `~/.config/homenv` (or homenv's settings folder), `~/.aws`, `~/.gnupg`, `~/.docker`, directly or through a link | **`error:`** | `which holds your keys, your settings or your whole home folder` |
 | A mount of the mkcert CA folder (when HTTPS is on) or of `rootCA-key.pem` (always). Mounting only `rootCA.pem` is fine | **`error:`** | `holds the private key of your local certificate authority (mount only rootCA.pem)` |
 | A service with `provider:` | **`error:`** | `uses a provider, which runs a program on this machine` |
@@ -589,7 +589,7 @@ Never create such a link.
 Outside the project, in `~/.config/homenv/` (never read or write anything there): `config`
 (machine settings, `AGENT_CONFIRM` included), `trust/` (the user's approvals of projects, of
 `seed:` and `check:` commands and of compose settings), `checks/` (the record of
-`homenv check` runs, one file per repository), `agentfiles/` (the approved state of
+`homenv check` runs, one file per project), `agentfiles/` (the approved state of
 each project's agent files), `owned/` (the environments homenv started from each folder),
 `pending/` (commands that wait for a person), `run/` (the resolved config each environment was
 started from), `audit.log` (the record of commands),

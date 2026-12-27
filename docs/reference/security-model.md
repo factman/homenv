@@ -80,6 +80,12 @@ Read this part before you rely on the table above.
   [group and a link](groups-and-links.md). A service under `private:` has no published
   address, so this route does not reach it. Not checked on a Linux Docker engine, where ports bound
   to `127.0.0.1` are normally out of a container's reach.
+- **On Linux, a container with raw network access can pose as the machine on its own network.**
+  The proxy answers the machine's requests, which reach it from the gateway address of one of
+  its networks. Docker gives containers the right to send raw packets by default, and with it a
+  container can claim that gateway address on its own project's network. It then reaches the
+  same addresses a browser on the machine does: the published address of any project, never a
+  `private:` service or a database. `cap_drop: [NET_RAW]` on a service takes that right away.
 - **A link is a network path, not a login.** Any process in the calling project's own
   containers can open any port the offered containers listen on, not only the listed one. The
   path also works backwards: a Docker network has no direction. Without an `allow:` list, any
@@ -211,7 +217,7 @@ their values, so changing a capability, a device or a mount target asks again.
 | `homenv.yaml sets no_new_privileges: false` | A process in a container can gain more rights than it started with |
 | `homenv.yaml sets named_volumes: true` | Data can live outside the project folder |
 | `homenv.yaml passes your shell's variable NAME into this project (pass_env)` | Compose files can read that variable from your shell |
-| `homenv.yaml joins the group 'NAME'. Who may call this project's services from their containers: ... Projects it links to, and calls when they are in that group and let it in: ...`, and with `private:` also `Services offered to the group only, with no address for browsers: ...` | The line names who may call the project (`allow:`, or every project of the group that links to it), whom it calls (`links:`) and what it offers with no public address (`private:`). A change to any of the four settings asks again. See [Groups and links](groups-and-links.md#approval) |
+| `homenv.yaml joins the group 'NAME' as the project 'PROJECT'. Who may call this project's services from their containers: ... Projects it links to, and calls when they are in that group and let it in: ...`, and with `private:` also `Services offered to the group only, with no address for browsers: ...` | The line names who may call the project (`allow:`, or every project of the group that links to it), whom it calls (`links:`) and what it offers with no public address (`private:`). A change to any of the four settings asks again. See [Groups and links](groups-and-links.md#approval) |
 
 **Never started.** Printed as `error:`. No approval lifts these.
 

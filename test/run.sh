@@ -192,6 +192,7 @@ t_env() {
   is "in a group, prod is project.group" "envp.shop.localhost" "$(H prod)"
   is "in a group, dev is project-dev.group" "envp-dev.shop.localhost" "$(H dev)"
   has "joining a group needs approval" "joins the group 'shop'" "$(cd "$d" && fn eval 'load_project dev; GROUP=shop; SCANCFG=x; BASECFG=x; compose_scan' 2>&1)"
+  has "the approval names the project, so a new name asks again" "as the project 'envp'" "$(cd "$d" && fn eval 'load_project dev; SCANCFG=x; BASECFG=x; compose_scan' 2>&1)"
   # links: a project that was started is read from its record, another follows the naming rule
   local st; st="$(dirname "$HOMENV_CONFIG")"; mkdir -p "$st/links"
   printf 'group shop\nallow *\nsvc app 4000 http://api-dev.shop.localhost main\nsvc admin 4001 http://admin.api-dev.shop.localhost -\nsvc files 5000 - -\n' > "$st/links/api-dev"
@@ -235,9 +236,13 @@ t_env() {
   refuses "a service cannot be routed and private" sh -c "cd '$d' && '$HOMENV' url"
   sed '/^group:/d; /^allow:/,$d' "$WORK/keep.yaml" > "$d/homenv.yaml"; printf 'private:\n  - files:5000\n' >> "$d/homenv.yaml"
   refuses "private services need a group" sh -c "cd '$d' && '$HOMENV' url"
+  cp "$WORK/keep.yaml" "$d/homenv.yaml"; printf 'allow:\n  - "*"\n' >> "$d/homenv.yaml"; mkdir -p "$d/sub"; touch "$d/sub/api" "$d/sub/web"
+  refuses "a pattern is not a project name, whatever the folder holds" sh -c "cd '$d/sub' && '$HOMENV' url"
+  rm -rf "$d/sub"; sed '/^links:/,$d' "$WORK/keep.yaml" > "$d/homenv.yaml"; printf 'links:\n  - api\n  - api\n' >> "$d/homenv.yaml"
+  refuses "a project is linked once" sh -c "cd '$d' && '$HOMENV' url"
   sed '/^group:/d; /^links:/,$d' "$WORK/keep.yaml" > "$d/homenv.yaml"
   # what a person needs to connect to a service: the settings and their defaults, never a value they set
-  mkdir -p "$d/compose.d"; printf 'services:\n  postgres:\n    image: postgres:17\n    environment:\n      POSTGRES_USER: ${POSTGRES_USER:-app}\n      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-localdev}\n      API_KEY: ${API_KEY:?set it}\n' > "$d/compose.d/postgres.yaml"
+  mkdir -p "$d/compose.d"; printf 'services:\n  postgres:\n    image: postgres:17\n    environment:\n      POSTGRES_USER: ${POSTGRES_USER:-app}\n      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-localdev}\n      API_KEY: ${API_KEY:?set it}\n      DB_PASS: ${DB_PASS:?set-me}\n' > "$d/compose.d/postgres.yaml"
   sed -i.bak '/^env_files:/d' "$d/homenv.yaml"
   printf 'POSTGRES_PASSWORD=s3cr3t-value\n' > "$d/.env.local"
   out="$(cd "$d" && "$HOMENV" env dev 2>&1)"
@@ -246,6 +251,9 @@ t_env() {
   has "a value the person set is named by its file" "POSTGRES_PASSWORD        set in .env.local" "$out"
   lacks "and never shown" "s3cr3t-value" "$out"
   has "a variable with no default is named" "API_KEY                  not set, and it has no default" "$out"
+  has "a required variable whose message holds a dash has no default either" "DB_PASS                  not set, and it has no default" "$out"
+  printf 'services:\n  flag:\n    image: alpine\n    environment:\n      FLAG: ${DEBUG:+yes}\n' > "$d/compose.d/postgres.yaml"
+  check "env does not stop on a setting it cannot explain" sh -c "cd '$d' && '$HOMENV' env dev"
   rm -rf "$d/compose.d" "$d/.env.local"
 }
 
@@ -1040,6 +1048,9 @@ t_docker() {
   refuses "staging waits for its branch to have the files" "$HOMENV" up staging --timeout 60
   git add -A >/dev/null 2>&1; git commit -qm staging >/dev/null 2>&1
   refuses "promote waits for a pass of the checks" "$HOMENV" promote dev staging --no-up
+  cp homenv.yaml "$WORK/hy.keep"; awk '/^check:/ { skip = 1; next } skip && /^  - / { next } { skip = 0; print }' "$WORK/hy.keep" > homenv.yaml
+  refuses "taking the check list out of the files on disk does not open the gate" "$HOMENV" promote dev staging --no-up
+  cp "$WORK/hy.keep" homenv.yaml
   out="$("$HOMENV" check 2>&1)" && pass "homenv check passes on the committed files" || fail "homenv check passes on the committed files" "$(printf '%s' "$out" | tail -8)"
   has "the pass is on record" "passed 'homenv check'" "$("$HOMENV" check --last 2>&1)"
   check "promote dev staging brings the files over" "$HOMENV" promote dev staging --no-up
@@ -1123,6 +1134,18 @@ t_docker() {
     sed -i.bak '/^  - gweb$/d' "$g2/homenv.yaml"; approve "$g2" >/dev/null 2>&1; ( cd "$g2" && "$HOMENV" up dev --timeout 300 >/dev/null 2>&1 )
     has "a project still reaches the one it links to" '"service":"gapi"' "$(docker exec gweb-dev-app-1 sh -c 'wget -q -T 5 -O- http://gapi.shop:3000/ 2>&1' || true)"
     lacks "but the other no longer reaches back by name" '"service":"gweb"' "$(docker exec gapi-dev-app-1 sh -c 'wget -q -T 4 -O- http://gweb.shop:3000/ 2>&1' || true)"
+    # a container is on a group network under exactly the names it has now
+    has "the main service carries the project's name" " gapi.shop" "$(docker inspect -f '{{range (index .NetworkSettings.Networks "homenv-group-shop.gapi.gweb.dev").Aliases}} {{.}}{{end}}' gapi-dev-app-1 2>&1)"
+    ( cd "$g2" && fn eval 'GROUP=shop; net_put homenv-group-shop.gapi.gweb.dev gapi-dev-app-1 app.gapi.shop' )
+    lacks "a name it no longer has does not stay behind" " gapi.shop" "$(docker inspect -f '{{range (index .NetworkSettings.Networks "homenv-group-shop.gapi.gweb.dev").Aliases}} {{.}}{{end}}' gapi-dev-app-1 2>&1)"
+    has "and the name it keeps is there" " app.gapi.shop" "$(docker inspect -f '{{range (index .NetworkSettings.Networks "homenv-group-shop.gapi.gweb.dev").Aliases}} {{.}}{{end}}' gapi-dev-app-1 2>&1)"
+    # a stopped project does not find a path again that was withdrawn while it was stopped
+    ( cd "$g2" && "$HOMENV" stop dev >/dev/null 2>&1 )
+    sed -i.bak 's/^  - gapi$/  - nobody/' "$g3/homenv.yaml"; approve "$g3" >/dev/null 2>&1; ( cd "$g3" && "$HOMENV" up dev --timeout 300 >/dev/null 2>&1 )
+    ( cd "$g2" && "$HOMENV" restart dev >/dev/null 2>&1 )
+    has "the stopped project is running again" "running" "$(docker inspect -f '{{.State.Status}}' gapi-dev-app-1 2>&1)"
+    lacks "it is not on the network of the project that no longer lets it in" "gup" "$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' gapi-dev-app-1 2>&1)"
+    lacks "and that network is gone" "gup" "$(docker network ls --format '{{.Name}}' | grep '^homenv-group-' || true)"
     ( cd "$g1" && "$HOMENV" destroy --yes --data >/dev/null 2>&1 ); ( cd "$g2" && "$HOMENV" destroy --yes --data >/dev/null 2>&1 ); ( cd "$g3" && "$HOMENV" destroy --yes --data >/dev/null 2>&1 )
     is "the group's network goes with its last project" "0" "$(docker network ls --format '{{.Name}}' | grep -c '^homenv-group-')"
     is "no link record is left" "0" "$(ls "$(dirname "$HOMENV_CONFIG")/links" 2>/dev/null | grep -c '^g')"

@@ -112,13 +112,14 @@ project `upload`, which only `api` may call:
 
 ```text
 The compose files of 'dev' ask for more than a normal container gets:
-    homenv.yaml joins the group 'shop'. Who may call this project's services from their containers: only api. Projects it links to, and calls when they are in that group and let it in: none. Services offered to the group only, with no address for browsers: app:3000
+    homenv.yaml joins the group 'shop' as the project 'upload'. Who may call this project's services from their containers: only api. Projects it links to, and calls when they are in that group and let it in: none. Services offered to the group only, with no address for browsers: app:3000
 Allow these for 'dev'? [y/N]:
 ```
 
 | Part of the line | From | Reads |
 |---|---|---|
 | `joins the group 'shop'` | `group:` | The group's name |
+| `as the project 'upload'` | `project:` | The name the project has in the group. Others name it under `links:` and `allow:`, so a new name asks again |
 | `Who may call this project's services from their containers:` | `allow:` | `only api`, or `every project of that group that links to it` when there is no `allow:` list |
 | `Projects it links to, and calls when they are in that group and let it in:` | `links:` | The names, or `none` |
 | `Services offered to the group only, with no address for browsers:` | `private:` | The `service:port` entries. Left out when there are none |

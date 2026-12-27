@@ -159,7 +159,7 @@ If `web` adds `links: - upload`, `homenv up` tells it:
 allowed when the user asked for it. `homenv trust` shows one line:
 
 ```text
-homenv.yaml joins the group 'shop'. Who may call this project's services from their containers: only api. Projects it links to, and calls when they are in that group and let it in: upload. Services offered to the group only, with no address for browsers: app:3000
+homenv.yaml joins the group 'shop' as the project 'api'. Who may call this project's services from their containers: only api. Projects it links to, and calls when they are in that group and let it in: upload. Services offered to the group only, with no address for browsers: app:3000
 ```
 
 Any change to it needs the user's `homenv trust` in that project, per environment, and in a

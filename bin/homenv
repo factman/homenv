@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # homenv - self-contained local dev environments on Docker Compose.
 # Written for bash 3.2+ (the macOS default); needs only docker and git (mkcert for HTTPS).
+# Copyright 2026 Odunayo Mohammed. SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 
 HOMENV_VERSION="0.9.0-beta.1"
@@ -746,6 +747,11 @@ EOF
   NO_NEW_PRIVS=0; if y_true "$cfg" no_new_privileges true; then NO_NEW_PRIVS=1; fi
   PROTECT_REPO=0; if y_true "$cfg" protect_repo true; then PROTECT_REPO=1; fi
   PASS_ENV="$(y_list "$cfg" pass_env | tr '\n' ' ')"
+  # These lists are walked word by word below: an entry with a pattern character would be
+  # replaced by the names of the files in the current folder before it is checked.
+  for _rt in pass_env links private allow; do
+    case "$(y_list "$cfg" "$_rt" | tr '\n' ' ')" in *[\*\?\[]*) die "an entry under '$_rt' in $cfg holds one of the characters * ? [, which no name has" ;; esac
+  done
   for _rt in $PASS_ENV; do
     matches "$_rt" '^[A-Za-z_][A-Za-z0-9_]*$' || die "an entry under 'pass_env' in $cfg must be a variable name"
     case "$_rt" in HOMENV_*|PATH|HOME) die "'pass_env' in $cfg cannot name $_rt" ;; esac
@@ -766,6 +772,8 @@ EOF
     valid_name "$_rt" || die "an entry under 'links' in $cfg must be a project name (got '$(printf '%s' "$_rt" | tr -d '\000-\037\177' | cut -c1-40)')"
     [ "$_rt" != "$PROJECT" ] || die "'links' in $cfg names this project itself"
   done
+  [ -z "$(for _rt in $LINKS; do upper "$_rt"; echo; done | sort | uniq -d)" ] \
+    || die "a project is listed twice under 'links' in $cfg"
   # The address: prod is the project's plain name; every other environment carries its name
   # (web.localhost, web-dev.localhost, web-staging.localhost). In a group the group's name
   # follows (web.shop.localhost, web-dev.shop.localhost). A git worktree keeps the full name.
@@ -1135,10 +1143,14 @@ own_ids() { # own_ids COMPOSE_NAME "SERVICE ..." -> "id service" lines of the ru
 }
 # net_put NETWORK CONTAINER [ALIAS...]: on the network with exactly these names (none: a caller).
 net_put() {
-  local net="$1" id="$2" cur a al=(); shift 2
-  cur="$(docker inspect -f "{{with index .NetworkSettings.Networks \"$net\"}}on {{range .Aliases}}{{.}} {{end}}{{end}}" "$id" 2>/dev/null || true)"
+  local net="$1" id="$2" cur a have want="" al=(); shift 2
+  [ $# -eq 0 ] || want="$(printf '%s\n' "$@" | LC_ALL=C sort | tr '\n' ' ')"
+  cur="$(docker inspect -f "{{with index .NetworkSettings.Networks \"$net\"}}on{{range .Aliases}} {{.}}{{end}}{{end}}" "$id" 2>/dev/null || true)"
   if [ -n "$cur" ]; then
-    case "$cur" in *".$GROUP "*) [ $# -eq 0 ] || return 0 ;; *) [ $# -gt 0 ] || return 0 ;; esac
+    # Already on it under exactly these names: leave it. Otherwise join again, so a name it no
+    # longer has (the main service changed, a service is no longer offered) does not stay behind.
+    have="$(printf '%s\n' ${cur#on} | grep "\.$GROUP\$" | LC_ALL=C sort | tr '\n' ' ' || true)"
+    [ "$have" != "$want" ] || return 0
     docker network disconnect -f "$net" "$id" >/dev/null 2>&1 || true
   fi
   for a in "$@"; do al+=(--alias "$a"); done
@@ -1147,36 +1159,38 @@ net_put() {
 net_drop() { # remove a group network, whoever is on it
   local id
   docker network inspect "$1" >/dev/null 2>&1 || return 0
-  for id in $(docker network inspect -f '{{range $k, $v := .Containers}}{{$k}} {{end}}' "$1" 2>/dev/null); do
+  # Stopped containers too: one that still names a network that is gone does not start again.
+  for id in $(docker network inspect -f '{{range $k, $v := .Containers}}{{$k}} {{end}}' "$1" 2>/dev/null) $(docker ps -aq --no-trunc --filter "network=$1" 2>/dev/null); do
     docker network disconnect -f "$1" "$id" >/dev/null 2>&1 || true
   done
   docker network rm "$1" >/dev/null 2>&1 || true
 }
 group_attach() {
-  local mine id svc n c f net in out o m want keep csvc cmain cp wtp
+  local mine id svc n c f net in out o m want keep=" " csvc cmain cp
   mine="$(own_ids "$NAME" "$(own_services)")"
-  # Networks of a group this project has left.
-  while read -r id svc; do
-    [ -n "$id" ] || continue
-    for n in $(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$id" 2>/dev/null); do
-      case "$n" in homenv-group-*) case "$n" in "homenv-group-$GROUP."*".$ENV_NAME") [ -n "$GROUP" ] ;; *) false ;; esac || docker network disconnect -f "$n" "$id" >/dev/null 2>&1 || true ;; esac
-    done
-  done <<EOF
-$mine
-EOF
-  [ -n "$GROUP" ] || return 0
   if [ -n "$WT" ]; then
-    # A git worktree only calls: its containers join where the project itself is let in.
+    # A git worktree only calls: its containers join where the project itself is let in, and
+    # leave every other group network (a link it no longer lists, a group it has left).
     for c in $LINKS; do
       f="$(link_file "$c" "$ENV_NAME")"
       [ -f "$f" ] && [ ! -L "$f" ] && may_call "$f" || continue
       net="$(pair_net "$c")"; docker network inspect "$net" >/dev/null 2>&1 || continue
+      keep="$keep$net "
       while read -r id svc; do [ -z "$id" ] || net_put "$net" "$id" || true; done <<EOF
 $mine
 EOF
     done
+    while read -r id svc; do
+      [ -n "$id" ] || continue
+      for n in $(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$id" 2>/dev/null); do
+        case "$n" in homenv-group-*) case "$keep" in *" $n "*) ;; *) docker network disconnect -f "$n" "$id" >/dev/null 2>&1 || true ;; esac ;; esac
+      done
+    done <<EOF
+$mine
+EOF
     return 0
   fi
+  if [ -z "$GROUP" ]; then group_leave_rest "$keep"; return 0; fi
   o="$(offers)"; m="$(offer_main)"
   for f in "$STATE_DIR"/links/*-"$ENV_NAME"; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
@@ -1190,6 +1204,7 @@ EOF
       case " $LINKS " in *" $c "*) ! may_call "$f" || out=1 ;; esac
     fi
     if [ $in -eq 0 ] && [ $out -eq 0 ]; then net_drop "$net"; continue; fi
+    keep="$keep$net "
     docker network inspect "$net" >/dev/null 2>&1 \
       || docker network create --internal --label "homenv.group=$GROUP" --label "homenv.a=$PROJECT" --label "homenv.b=$c" --label "homenv.env=$ENV_NAME" "$net" >/dev/null 2>&1 \
       || { warn "could not create the network between this project and '$c' (Docker may be out of network addresses: 'docker network prune' frees unused ones). Calls between them will not work."; continue; }
@@ -1225,6 +1240,23 @@ EOF
       case "$cp" in "$PROJECT-$ENV_NAME-"*) [ $out -eq 0 ] || continue ;; "$c-$ENV_NAME-"*) [ $in -eq 0 ] || continue ;; esac
       docker network disconnect -f "$net" "$id" >/dev/null 2>&1 || true
     done
+  done
+  group_leave_rest "$keep"
+}
+# group_leave_rest " NET NET ": remove every group network of this project and environment that
+# this start did not confirm. That covers a group it has left, a link either side dropped, and a
+# project that is stopped: its containers must not find the old path again when they come back
+# by another way than 'homenv up' (which decides it anew).
+group_leave_rest() {
+  local n a b e
+  for n in $(docker network ls --filter label=homenv.group --format '{{.Name}}' 2>/dev/null); do
+    case "$1" in *" $n "*) continue ;; esac
+    e="$(docker network inspect -f '{{index .Labels "homenv.env"}}' "$n" 2>/dev/null || true)"
+    [ "$e" = "$ENV_NAME" ] || continue
+    a="$(docker network inspect -f '{{index .Labels "homenv.a"}}' "$n" 2>/dev/null || true)"
+    b="$(docker network inspect -f '{{index .Labels "homenv.b"}}' "$n" 2>/dev/null || true)"
+    [ "$a" = "$PROJECT" ] || [ "$b" = "$PROJECT" ] || continue
+    net_drop "$n"
   done
 }
 # Remove the group networks of which one project is gone.
@@ -1354,6 +1386,8 @@ prepare_compose() {
   done
   export HOMENV_GROUP="$GROUP"
   LINKVARS="$(link_vars)"; link_vars >/dev/null   # the second call keeps LINK_NOTES in this shell
+  r="$(printf '%s\n' "$LINKVARS" | sed 's/=.*//' | sort | uniq -d | head -1)"
+  [ -z "$r" ] || die "two of the projects under 'links' in $PCONF give the variable $r (a project or service name of one equals a part of another's, or a service is named 'internal'). One would hide the other: rename the project or the service."
   while IFS= read -r r; do [ -z "$r" ] || export "$r"; done <<EOF
 $LINKVARS
 EOF
@@ -1488,8 +1522,10 @@ proxy_dc() {
 PROXY_CONTAINER="homenv-proxy-traefik-1"
 # Projects do not share a network. The proxy joins each environment's own network, and it routes
 # only from files homenv writes in its own folder: nothing a project puts on its containers can
-# add or take over an address. It answers requests from this machine only, so a container cannot
-# use it to reach another project.
+# add or take over an address. It answers only requests that come in through this machine's
+# 127.0.0.1 port, so a container that calls the proxy directly is refused. (A container that can
+# reach this machine's own ports, as host.docker.internal allows on Docker Desktop, reaches the
+# same public addresses a browser does; 'egress: none' closes that.)
 proxy_attach() { # proxy_attach COMPOSE_PROJECT_NAME
   docker network connect "${1}_default" "$PROXY_CONTAINER" >/dev/null 2>&1 || true
   write_local_guard || true
@@ -1523,6 +1559,17 @@ host_clash() {
     case ".$HOST" in *".$other") ;; *) case ".$other" in *".$HOST") ;; *) continue ;; esac ;; esac
     die "the address $HOST overlaps $other, which belongs to the running environment '$n'. Change 'project:' or 'domain:' in $ROOT/$PCONF."
   done
+  # A stopped environment keeps its address too: a browser still holds its cookies and stored
+  # data for that name, and they must not go to another project.
+  while IFS='|' read -r n other; do
+    [ -n "$n" ] && [ "$n" != "$NAME" ] || continue
+    other="${other#*://}"; other="${other%%[:/]*}"
+    matches "$other" '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' && [ "$other" != "localhost" ] || continue
+    case ".$HOST" in *".$other") ;; *) case ".$other" in *".$HOST") ;; *) continue ;; esac ;; esac
+    die "the address $HOST overlaps $other, which belongs to the environment '$n' (stopped or running). Change 'project:' or 'domain:' in $ROOT/$PCONF, or remove that environment with 'homenv down' in its project."
+  done <<EOF
+$(docker ps -a --filter label=homenv.url --format '{{.Label "com.docker.compose.project"}}|{{.Label "homenv.url"}}' 2>/dev/null | LC_ALL=C tr -d '\000-\011\013-\037\177' | sort -u || true)
+EOF
 }
 write_routes() {
   local f r svc cport rule ids id ip ips netid
@@ -1750,7 +1797,7 @@ EOF
   [ "${NAMED_VOLUMES:-0}" -eq 0 ] || echo "risk homenv.yaml sets named_volumes: true, so data can live outside the project folder"
   for p in ${PASS_ENV:-}; do echo "risk homenv.yaml passes your shell's variable $p into this project (pass_env)"; done
   if [ -n "${GROUP:-}" ]; then
-    echo "risk homenv.yaml joins the group '$GROUP'. Who may call this project's services from their containers: $(if [ -n "${ALLOW:-}" ]; then printf 'only %s' "$(printf '%s' "$ALLOW" | sed 's/ *$//; s/ /, /g')"; else printf 'every project of that group that links to it'; fi). Projects it links to, and calls when they are in that group and let it in: $(if [ -n "${LINKS:-}" ]; then printf '%s' "$(printf '%s' "$LINKS" | sed 's/ *$//; s/ /, /g')"; else printf 'none'; fi)$( [ -z "${PRIVATE:-}" ] || printf '. Services offered to the group only, with no address for browsers: %s' "$(printf '%s' "$PRIVATE" | sed 's/ *$//; s/ /, /g')")"
+    echo "risk homenv.yaml joins the group '$GROUP' as the project '$PROJECT'. Who may call this project's services from their containers: $(if [ -n "${ALLOW:-}" ]; then printf 'only %s' "$(printf '%s' "$ALLOW" | sed 's/ *$//; s/ /, /g')"; else printf 'every project of that group that links to it'; fi). Projects it links to, and calls when they are in that group and let it in: $(if [ -n "${LINKS:-}" ]; then printf '%s' "$(printf '%s' "$LINKS" | sed 's/ *$//; s/ /, /g')"; else printf 'none'; fi)$( [ -z "${PRIVATE:-}" ] || printf '. Services offered to the group only, with no address for browsers: %s' "$(printf '%s' "$PRIVATE" | sed 's/ *$//; s/ /, /g')")"
   fi
 }
 risky_compose() { compose_scan | sed -n 's/^risk //p' | LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C sort -u; }
@@ -2324,7 +2371,8 @@ cmd_snapshot() {
   # module and build caches there). It can be made again, so snapshots leave it out, unless the
   # project has a service of that name, whose data it then is.
   snap_skip() {
-    if [ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$NAME" --filter "label=com.docker.compose.service=cache" 2>/dev/null)" ]; then skip="/"; fi
+    if [ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$NAME" --filter "label=com.docker.compose.service=cache" 2>/dev/null)" ] \
+      || grep -qsE '^  cache:[[:space:]]*$' "$ROOT/compose.yaml" "$ROOT/compose.$ENV_NAME.yaml" "$ROOT"/compose.d/*.yaml; then skip="/"; fi
   }
   case "$sub" in
     list|ls)
@@ -2395,9 +2443,12 @@ cmd_snapshot() {
 # of the files that were checked, the commit, the branch, and the steps or the failing line.
 # 'homenv promote' reads it: a branch is promoted when its files passed.
 checks_file() {
-  local c h
+  local c h pre
   c="$(cd "$ROOT" && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 1
-  h="$(printf '%s' "$c" | hash_text)" || return 1
+  # A project in a subfolder of the repository keeps a record of its own: a pass of one
+  # project's checks says nothing about its neighbour's.
+  pre="$(cd "$ROOT" && git rev-parse --show-prefix 2>/dev/null || true)"
+  h="$(printf '%s' "$c${pre:+|$pre}" | hash_text)" || return 1
   printf '%s/checks/%s' "$STATE_DIR" "$h"
 }
 # The git trees that describe the working files as they are now: every tracked and new file that
@@ -2469,7 +2520,18 @@ promote_step() {
   [ "$src" != "$dst" ] || die "'$from' and '$to' both use the '$src' branch, so they already run the same code. Run: homenv up $to"
   git -C "$top" rev-parse --verify --quiet "refs/heads/$src" >/dev/null || die "the branch '$src' does not exist"
   # The gate: a project with a 'check' list promotes only files that passed it.
-  if [ -n "$(y_list "$ROOT/$PCONF" check)" ]; then
+  local gate=0 bconf
+  [ -z "$(y_list "$ROOT/$PCONF" check)" ] || gate=1
+  if [ "$gate" -eq 0 ]; then
+    # The list may be gone from the files on disk and still be in the branch that is promoted.
+    bconf="$(mktemp "${TMPDIR:-/tmp}/homenv-conf.XXXXXX")"; cleanup_later "$bconf"
+    if git -C "$top" show "refs/heads/$src:$(cd "$ROOT" && git rev-parse --show-prefix 2>/dev/null || true)$PCONF" > "$bconf" 2>/dev/null && [ -n "$(y_list "$bconf" check)" ]; then gate=1; fi
+    rm -f "$bconf"
+  fi
+  if [ "$gate" -eq 0 ] && [ -s "$(checks_file 2>/dev/null || echo /nonexistent)" ]; then
+    warn "$PCONF has no 'check:' list any more, so '$src' is promoted without checks. This project ran 'homenv check' before: see 'homenv check --last'."
+  fi
+  if [ "$gate" -eq 1 ]; then
     if [ "$unchecked" -eq 1 ]; then warn "promoting '$src' without asking whether it passed 'homenv check' (--unchecked)"
     elif when="$(check_passed "$(git -C "$top" rev-parse "refs/heads/$src^{tree}")")"; then ok "'$src' at $(git -C "$top" rev-parse --short "refs/heads/$src") passed 'homenv check' ($when)."
     else die "the '$src' branch at $(git -C "$top" rev-parse --short "refs/heads/$src") has not passed 'homenv check', so it is not promoted. Check out '$src', run 'homenv check', then promote again. To promote without the checks: homenv promote $from $to --unchecked"
@@ -2635,12 +2697,12 @@ show_service_settings() {
   done <<EOF
 $rows
 EOF
-  vars="$(printf '%s\n' "$rows" | grep -Eo '\$\{[A-Za-z_][A-Za-z0-9_]*(:?[-?][^}]*)?\}' | sed 's/^\${//; s/}$//' | awk '{ n = $0; sub(/:?[-?].*/, "", n); if (!(n in d)) { order[++c] = n; d[n] = $0 } } END { for (i = 1; i <= c; i++) print d[order[i]] }')"
+  vars="$(printf '%s\n' "$rows" | grep -Eo '\$\{[A-Za-z_][A-Za-z0-9_]*(:?[-?][^}]*)?\}' | sed 's/^\${//; s/}$//' | awk '{ n = $0; sub(/:?[-?].*/, "", n); if (!(n in d)) { order[++c] = n; d[n] = $0 } } END { for (i = 1; i <= c; i++) print d[order[i]] }' || true)"
   [ -n "$vars" ] || return 0
   info "The variables behind them:"
   printf '%s\n' "$vars" | while IFS= read -r v; do
     var="${v%%[:?-]*}"; def=""; src=""
-    case "$v" in *:-*) def="${v#*:-}" ;; *-*) def="${v#*-}" ;; esac
+    case "${v#"$var"}" in :-*) def="${v#"$var":-}" ;; -*) def="${v#"$var"-}" ;; esac
     case "$var" in HOMENV_*) continue ;; esac
     i=0
     while [ $i -lt ${#ENVFILES[@]} ]; do

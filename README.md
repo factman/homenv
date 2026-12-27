@@ -19,7 +19,7 @@ choose to.
 - **One settings file.** `homenv.yaml` at the project root, safe to commit.
 - **Agent-ready.** Ships a skill so coding agents can scaffold and operate environments.
 
-Status: early, built for personal use.
+Status: beta. Open source under the [Apache License 2.0](LICENSE).
 
 **Documentation:** [homenv.vercel.app](https://homenv.vercel.app) | [docs folder](docs/index.md).
 Both have a page for every command, the settings files and the guides.
@@ -582,5 +582,10 @@ rm -rf ~/code/myapp
 ## Development
 
 `test/run.sh` runs the fast tests; `test/run.sh --docker` also builds and runs a real project.
-Changes are listed in [CHANGELOG.md](CHANGELOG.md). homenv is not open source at this time:
-see [LICENSE](LICENSE).
+Changes are listed in [CHANGELOG.md](CHANGELOG.md). To take part, read
+[CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, read [SECURITY.md](SECURITY.md).
+
+## Licence
+
+homenv is open source under the [Apache License 2.0](LICENSE). Copyright 2026 Odunayo Mohammed
+(see [NOTICE](NOTICE)).

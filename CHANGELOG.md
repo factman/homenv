@@ -93,6 +93,12 @@ Three changes to know first:
   waiting command ran on a `homenv approve`.
 
 ### Changed
+- **homenv is open source, under the Apache License 2.0.** The repository holds `LICENSE`,
+  `NOTICE`, `CONTRIBUTING.md` and `SECURITY.md`, and the packages name the licence.
+- **The approval for a group names the project.** The line now reads
+  `homenv.yaml joins the group 'shop' as the project 'api'. ...`. Other projects name this one
+  under `links:` and `allow:`, so a changed `project:` asks again. Projects in a group need one
+  new `homenv trust` after the update.
 - **Prod answers at the project's plain name.** The address of `prod` is `<project>.<domain>`,
   and `<service>.<project>.<domain>` for another routed service. Every other environment is
   `<project>-<env>.<domain>` as before. A git worktree keeps the full form, prod included:
@@ -141,6 +147,33 @@ Three changes to know first:
 - Snapshot and memory sizes under one megabyte are shown in kilobytes (`512k`), not as `0m`.
 
 ### Fixed
+- **A stopped project could find a withdrawn path again.** When a project was stopped, the
+  other side took it out of `allow:` or dropped the link, and the stopped one came back with
+  `homenv restart`, its containers were still on the network between the two. `homenv up` now
+  removes every group network of the project that the start did not confirm.
+- **A stopped project starts again after a group network it was on is removed.** Its stopped
+  containers still named the network, and Docker refused to start them.
+- **A group name that no longer applies does not stay on a container.** After `main:` moved to
+  another service, the old one kept answering at `<project>.<group>` until it was recreated.
+- **A git worktree that drops a link leaves that project's network** at its next `homenv up`.
+- **Removing the `check:` list from the files on disk no longer opens the promote gate.**
+  `homenv promote` also reads the list from the branch it promotes. When neither has one and
+  the project ran checks before, it says so.
+- **In a monorepo, each project has its own record of checks.** A pass of one project's
+  `homenv check` no longer lets another project of the same repository through
+  `homenv promote`. Such projects run `homenv check` once more after the update.
+- **An address is refused when a stopped environment of another project holds it.** With prod
+  at the plain name, a project `web-dev` in prod and the `dev` of a project `web` are both
+  `web-dev.localhost`. The check looked at running environments only, so the second project
+  could have received the first one's browser cookies.
+- **`homenv snapshot` keeps the data of a service named `cache`** when the environment has no
+  containers (after `homenv down`). It was taken for the build cache and left out.
+- **`homenv env` no longer stops** on a compose value such as `${DEBUG:+yes}`, and no longer
+  reports the message of `${NAME:?set-me}` as a default.
+- **`*`, `?` and `[` are refused in `links:`, `allow:`, `private:` and `pass_env:`.** An entry
+  such as `allow: "*"` was checked against the file names of the current folder.
+- **A project listed twice under `links:`, or two links that give the same variable name, stop
+  with a message** instead of one silently hiding the other.
 - **On Linux, a project whose name sorts before `homenv-proxy` could get `403 Forbidden` at its
   own address.** Docker handed the machine's requests to the proxy through that project's
   network. The local-only rule now accepts the machine on each of the proxy's networks.

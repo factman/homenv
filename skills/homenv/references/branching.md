@@ -200,7 +200,7 @@ Approval in a worktree:
 
 So do not edit the agent files in a worktree: that ends the inherited approval.
 
-The record of `homenv check` runs is kept per repository and shared by its worktrees. A pass in
+The record of `homenv check` runs is kept per project (per repository, and per project folder in a monorepo with several) and shared by its worktrees. A pass in
 a worktree counts for a promotion from the main checkout when the files are the same.
 
 A `git checkout`, merge or rebase can delete a folder and create it again. A running dev
@@ -220,7 +220,7 @@ It then waits for the user's `homenv approve`; run it once more after they appro
 lint, tests (`homenv run SERVICE ...`) and `homenv build prod --working-tree`. This replaces a
 cloud pipeline as the gate; a cloud pipeline can still exist as a second opinion.
 
-Every run is recorded per repository: when, pass or fail, commit, branch, and the number of
+Every run is recorded per project: when, pass or fail, commit, branch, and the number of
 steps or the failing line. A pass counts for the exact files checked: all tracked and new,
 not ignored files as they were when the run started, and also the checked-out commit when no
 tracked file is modified. `homenv check --last` prints the last 10 runs and whether the files

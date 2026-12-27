@@ -1,0 +1,8 @@
+homenv
+Copyright 2026 Odunayo Mohammed
+
+Licensed under the Apache License, Version 2.0 (see the LICENSE file).
+
+Third-party software that homenv downloads or runs (Docker images, Traefik,
+mkcert, cloudflared, ngrok and the services offered by 'homenv add') is covered
+by its own licence, not by this one.

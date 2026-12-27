@@ -228,13 +228,13 @@ compose setting that reaches outside the project. [`homenv trust`](../commands/t
 [`homenv validate`](../commands/validate.md) list it in one line. For `upload`:
 
 ```text
-homenv.yaml joins the group 'shop'. Who may call this project's services from their containers: only api. Projects it links to, and calls when they are in that group and let it in: none. Services offered to the group only, with no address for browsers: app:3000
+homenv.yaml joins the group 'shop' as the project 'upload'. Who may call this project's services from their containers: only api. Projects it links to, and calls when they are in that group and let it in: none. Services offered to the group only, with no address for browsers: app:3000
 ```
 
 For `api`:
 
 ```text
-homenv.yaml joins the group 'shop'. Who may call this project's services from their containers: every project of that group that links to it. Projects it links to, and calls when they are in that group and let it in: upload
+homenv.yaml joins the group 'shop' as the project 'api'. Who may call this project's services from their containers: every project of that group that links to it. Projects it links to, and calls when they are in that group and let it in: upload
 ```
 
 | | |

@@ -100,7 +100,7 @@ In `upload`:
 
 ```text
 The compose files of 'dev' ask for more than a normal container gets:
-    homenv.yaml joins the group 'shop'. Who may call this project's services from their containers: only api. Projects it links to, and calls when they are in that group and let it in: none. Services offered to the group only, with no address for browsers: app:3000
+    homenv.yaml joins the group 'shop' as the project 'upload'. Who may call this project's services from their containers: only api. Projects it links to, and calls when they are in that group and let it in: none. Services offered to the group only, with no address for browsers: app:3000
 Allow these for 'dev'? [y/N]:
 ```
 
