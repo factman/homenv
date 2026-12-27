@@ -30,14 +30,14 @@ terminal if you pass the flags shown under "Without a terminal". Some wait for t
 | `homenv list [--json]` | Every homenv environment on the machine with state and memory use against its limit. Works from any folder |
 | `homenv stop --global` / `homenv down --global` | Stops or removes every environment on the machine, removes the proxy and closes any running publish. Also `-g`. Without a terminal it waits for the user's `homenv approve`, and needs `--yes` as well (`--global acts on every project on this machine: add --yes to confirm`). Other projects are affected: ask first |
 | `homenv prune [--cache] --yes` | Removes only homenv's own leftovers: environments whose project folder is gone (and their public links), certificates of environments whose project folder is gone, and dangling images that carry the `homenv.project` label. Images homenv built before it added that label, tagged images and other Docker projects' images are left alone. Certificates of merely stopped environments are kept. An environment counts as orphaned only when its recorded folder (the `homenv.root` label) is an absolute path that no longer holds a `homenv.yaml`. `--cache` also clears Docker's whole build cache, for every project on the machine. Ask first. Without a terminal it waits for the user's `homenv approve` |
-| `homenv proxy up\|down\|status\|logs` | The shared Traefik proxy that serves domain names. `homenv up` starts it by itself when needed. `proxy up` also joins the network of every running routed environment again: the fix when names answer `404` after the proxy was recreated. The proxy is one container (`traefik`) with no access to Docker: nothing mounts the Docker socket. It routes only from files homenv writes in `~/.config/homenv/dynamic/`, answers only the machine's own `127.0.0.1` port (a request from inside a container gets `403 Forbidden`), and stops by itself when the last routed environment is stopped. See `routing.md` |
+| `homenv proxy up\|down\|status\|logs` | The shared Traefik proxy that serves domain names. `homenv up` starts it by itself when needed. `proxy up` also joins the network of every running routed environment again: the fix when names answer `404` after the proxy was recreated. The proxy is one container (`traefik`) with no access to Docker: nothing mounts the Docker socket. It routes only from files homenv writes in `~/.config/homenv/dynamic/`, answers only the machine's own `127.0.0.1` port (a request from a container that reaches the proxy directly over a project network gets `403 Forbidden`; a name the proxy does not serve gets `404`), and stops by itself when the last routed environment is stopped. `proxy status` prints the ports the container really publishes: `proxy: running on port 80`, with `, but the settings say port X: 'homenv proxy up' applies them` when they differ from the settings, or `, started by another homenv (settings in ...). It does not serve the addresses of this one`. A machine has one proxy, owned by the homenv that started it: a homenv with another settings folder cannot replace or stop it (`proxy up` and `proxy down` refuse there). See `routing.md` |
 | `homenv update [--check] [--beta] [--global \| --local] [--to VERSION [--allow-unsigned] \| --main]` | On a copy installed as a package it asks the registry for the newest version and installs it with the tool that installed the copy: `npm install -g` for a global install, the project's own package manager for a copy inside a project's `node_modules`; through npx or Deno it only prints the command. `--global` and `--local` say which install to change (`--local` from a global copy must run in the folder with the project's `package.json`). `--check` only reports. On a git checkout: moves homenv to the newest release tag (`v*`); `--beta` counts betas (`vX.Y.Z-beta.N`), and a copy that is a beta follows them anyway. `--check` only reports: `Release vX is available`, or `... is the latest release`. `--to v0.6.0` switches to that release and stays there; a plain `homenv update` moves to the newest release again. `--main` follows the development line (newest code, not a release) by fast-forward. A copy ahead of the latest release (a development checkout) is left alone with a message. A release tag must be signed with a listed key; releases up to 0.7.0 are accepted only at their known commits, and `--to` one of them (v0.1.0 to v0.7.0) is refused without `--allow-unsigned` (`was made before releases were signed, and it lacks later security fixes`). **Never pass `--allow-unsigned`.** Without a terminal every form except `--check` waits for the user's `homenv approve`. After a change of version it refreshes the installed copies of this skill. Refuses when the install folder has local changes. The user's decision: ask first. (`install.sh` installs the latest release when it downloads homenv; `HOMENV_REF` picks a branch or tag) |
 | `homenv completion install \| uninstall` | Adds or removes one line in the user's shell profile that loads Tab completion. It edits the user's profile, so run it only when asked |
 | `homenv completion bash\|zsh` | Prints the shell completion script |
 | `homenv skill install [--target DIR]` | Copies this skill into `~/.claude/skills` (or `DIR`). It is a copy, not a link: `homenv update` refreshes it, and `homenv doctor` says if it differs from the release |
-| `homenv doctor` | Checks Docker, Compose, git, the settings, the proxy and the installed skill (`agent skill: matches this release (...)`, or that the copy differs or is still a link). Run it first when anything is odd. A stopped proxy is normal when no routed environment runs. `daemon: NOT reachable - start Docker Desktop` means Docker is off. `daemon: NOT reachable - this process may not use the Docker socket (permission denied)` means your shell is sandboxed: Docker may be running, so run `homenv` outside the sandbox and do not ask the user to start Docker |
+| `homenv doctor` | Checks Docker, Compose, git, the settings, the proxy and the installed skill (`agent skill: matches this release (...)`, or that the copy differs or is still a link). Run it first when anything is odd. A stopped proxy is normal when no routed environment runs. The proxy line shows the ports the proxy really publishes, with the same extra words as `homenv proxy status`. `daemon: NOT reachable - start Docker Desktop` means Docker is off. `daemon: NOT reachable - this process may not use the Docker socket (permission denied)` means your shell is sandboxed: Docker may be running, so run `homenv` outside the sandbox and do not ask the user to start Docker |
 | `homenv verify` | Checks that this copy of homenv is a signed release with no changed files. On a package it checks the signature on the checksum list and every file in the package. Read-only. If it fails, tell the user; do not try to repair it |
-| `homenv approve` | For the user, at a terminal: lists the commands that wait for a person and asks `Let it run once?` for each. **Never run it.** Denied in the project's `.claude/settings.json`. Without a terminal it refuses (`'homenv approve' is for a person at a terminal`). `homenv approve --clear` drops every waiting command. See "Commands that wait for a person" |
+| `homenv approve` | For the user, at a terminal: lists the commands that wait for a person and asks `Let it run once?` for each. One run, in any folder, covers every project on the machine. A command approved earlier and not used yet stays approved and is listed as `already approved and not used yet: N min left`. **Never run it.** Denied in the project's `.claude/settings.json`. Without a terminal it refuses (`'homenv approve' is for a person at a terminal`). `homenv approve --clear` drops every waiting command and every approval not used yet. See "Commands that wait for a person" |
 | `homenv audit [--agents] [--tail N] [--path]` | Shows what homenv recorded: the last 40 commands (or `N`), each with the time, `terminal` or `no-terminal`, the agent when homenv could tell (`claude-code`, `cursor`, `codex`, `gemini`) or else the parent process, the command, the folder, and how it ended: `-> ok`, `-> failed (exit N)`, `-> waited for a person (exit 4)`, `-> interrupted`, with `, used a person's approval` added when a waiting command ran on the user's `homenv approve`, or `-> no end recorded (still running, or stopped from outside)`. `--agents` (also `--no-terminal`) shows only commands run without a terminal. `--path` prints the file's path. Read-only and safe. The record is `~/.config/homenv/audit.log`: read it through this command, never directly, and never edit it |
 | `homenv version`, `homenv help` | Version; the command list |
 
@@ -50,7 +50,7 @@ terminal if you pass the flags shown under "Without a terminal". Some wait for t
 | `homenv down [ENV] [--all]` | Stops and removes the containers. Data in `.homenv/data/` is kept. Closes the environment's public links. `--all`: ask first |
 | `homenv restart [ENV] [SERVICE]` | Restarts running services (after `--`, service names only) and writes the proxy's route file again. It does not apply changes to compose files, `.env` files or `homenv.yaml`: run `homenv up` again for those |
 | `homenv status [ENV] [--json] [--all]` | State and addresses of the project's environments |
-| `homenv url [ENV] [--json]` | Only the addresses of the routed services, one per line, tab-separated: service, domain address, localhost address. Does not need Docker |
+| `homenv url [ENV] [--json]` | Only the addresses of the routed services, one per line, tab-separated: service, domain address, localhost address. Does not need Docker. A localhost port is chosen at the environment's first `homenv up`. Before that the localhost column is `-` (`"local_url": null` with `--json`) and stderr says `'<name>' has not been started yet, so it has no localhost port: one is chosen at its first start ...`. The domain address is known before the first start and never shifts |
 | `homenv open [ENV] [SERVICE] [--domain]` | Opens the app in the user's browser. Only when asked |
 | `homenv logs [ENV] [SERVICE] [--tail N] [--follow \| --no-follow]` | Prints the last lines (100 by default). On a terminal it keeps following; without one (an agent) it prints and returns. `--follow` and `--no-follow` force either |
 
@@ -227,7 +227,9 @@ or steer tools on the machine are read-only, so a write there fails with
 every `compose.<env>.yaml`, `compose.d` and `.dockerignore`. It holds under any mount that
 contains them and for a direct mount of one of them (`./.git:/g` is read-only too).
 `.homenv/data` and `.homenv/build` stay writable. A missing `.claude`, `.mcp.json`,
-`CLAUDE.md`, `CLAUDE.local.md` or `AGENTS.md` is masked, so a container cannot create it. So a
+`CLAUDE.md`, `CLAUDE.local.md` or `AGENTS.md` is masked, so a container cannot create it. An
+empty file of one of those four names that appears while an environment runs is that mask:
+leave it alone (see `compose.md`). So a
 tool in a container cannot write those files, for example a formatter that rewrites `.github/`
 or `.vscode/`: run it on the host, and run git on the host. Do not set `protect_repo: false`
 yourself; if a tool in the container must write there, tell the user.
@@ -321,8 +323,8 @@ An environment tied to a branch is built from that branch's committed files. So 
 | `homenv db restore [ENV] FILE [--service NAME] --yes` | Loads a dump, replacing the database's contents. Ask first. Without a terminal it waits for the user's `homenv approve` |
 | `homenv db copy FROM_ENV TO_ENV [--service NAME] --yes` | Dumps one environment's database and restores it into another. Both must be running. Ask first. Without a terminal it waits for the user's `homenv approve` |
 | `homenv seed [ENV]` | Runs the `seed:` commands from `homenv.yaml` on demand, for that environment, and prints `Seeding 'ENV'...`. It must be running. The commands run on the host and must be approved (`homenv trust`); otherwise `error: the seed commands are not approved`. It is not pre-approved in `.claude/settings.json`. They run by themselves once, after an environment's first successful `homenv up`, in every environment, `prod` included (marker: `.homenv/data/<env>/.seeded`). An environment that first started before the project had a `seed:` list is not seeded by itself: run `homenv seed ENV` for it. Stops at the first failing line. Fails if there is no `seed:` list |
-| `homenv snapshot save [ENV] [NAME]` | Saves the environment's whole data folder (`.homenv/data/<env>`: every database, uploads, search indexes, queues) as `.homenv/snapshots/<env>/<name>.tar.gz`. `NAME` defaults to a timestamp; letters, digits, dots, dashes, underscores (checked on `save`, `restore` and `delete`). `snapshot save NAME` with one word that is not an environment saves `dev`. The environment is stopped for the copy and started again. Never overwrites. The file is readable by its owner only. Safe |
-| `homenv snapshot restore ENV NAME --yes` | Replaces ALL current data of that environment with the snapshot. Stops and restarts the environment if it was running. Always ask first. Without a terminal it waits for the user's `homenv approve` |
+| `homenv snapshot save [ENV] [NAME]` | Saves the environment's whole data folder (`.homenv/data/<env>`: every database, uploads, search indexes, queues) as `.homenv/snapshots/<env>/<name>.tar.gz`. `NAME` defaults to a timestamp; letters, digits, dots, dashes, underscores (checked on `save`, `restore` and `delete`). `snapshot save NAME` with one word that is not an environment saves `dev`. Leaves out the folder `cache` directly under the data (`.homenv/data/<env>/cache`, where the templates keep module and build caches) and prints `Left out: the build cache in .homenv/data/<env>/cache (it is made again when needed).` The environment is stopped for the copy and started again; the command then waits until the routed services answer (`Starting <name> again...`, `<service> is answering`, `Ready.`), so the app is up when it returns. `--no-wait` skips the wait. Never overwrites. The file is readable by its owner only. Safe |
+| `homenv snapshot restore ENV NAME --yes` | Replaces ALL current data of that environment with the snapshot, except the `cache` folder. Stops and restarts the environment if it was running, and returns when its routed services answer (`--no-wait` skips the wait). Always ask first. Without a terminal it waits for the user's `homenv approve` |
 | `homenv snapshot list` | Table of the project's snapshots: `ENVIRONMENT`, `NAME`, `SIZE`, `SAVED`. Safe; needs no Docker |
 | `homenv snapshot delete ENV NAME` | Deletes one snapshot file. Also `snapshot rm`. Ask first. Without a terminal it waits for the user's `homenv approve` |
 
@@ -403,7 +405,8 @@ running.
 ```
 
 `url` is the domain address, `null` in `ports` routing mode. `local_url` is the localhost
-address, `null` in `domains` routing mode. It works whether or not the environment is running.
+address, `null` in `domains` routing mode and `null` before the environment's first start, when
+no port is chosen yet. It works whether or not the environment is running.
 
 `homenv publish list` and `homenv snapshot list` print tables, not JSON.
 
@@ -418,6 +421,7 @@ This command waits for a person:  homenv snapshot restore dev before-migration -
 It deletes data, reaches other projects, publishes, or changes what an environment runs, and it was started without a terminal.
 If you are an agent: do not try another way. Tell the user what you want to do and why, and ask them to run this in their own terminal:
     homenv approve
+One run of it, in any folder, shows every waiting command of every project on this machine.
 Then run the same command again (the approval lasts 15 minutes and is used once).
 ```
 
@@ -435,10 +439,11 @@ Then run the same command again (the approval lasts 15 minutes and is used once)
 | Fact | Detail |
 |---|---|
 | Who approves | The user, by running `homenv approve` in their own terminal. It lists each waiting command with its folder and asks `Let it run once?` |
-| How long | 15 minutes from the user's yes |
+| Where | Anywhere. The list is machine-wide: one run shows every waiting command of every project. When nothing waits: `No commands are waiting for approval, in any project on this machine.` |
+| How long | 15 minutes from the user's yes. A later run of `homenv approve` keeps an approval that was not used yet and lists it as `already approved and not used yet: N min left` |
 | How often | Once. The next run of the command waits again |
 | Bound to | The exact command line and the folder it was run in. Another flag, another order of words or another folder is another command |
-| `homenv approve --clear` | Drops every waiting command. For the user |
+| `homenv approve --clear` | Drops every waiting command and every approval not used yet. For the user |
 | Waiting commands nobody answered | Dropped after a day |
 | Switch | `homenv setup --agent-confirm on\|off`, stored as `AGENT_CONFIRM` in `~/.config/homenv/config`. Default `on`. Only a person at a terminal can switch it off, as they would for CI and scripts. With `off`, `--yes` works as before |
 
@@ -447,7 +452,8 @@ What you do as an agent:
 1. Ask the user first, as for every command under "What needs the user's word", and wait.
 2. Run the command with the flags it needs without a terminal (`--yes` where it asks).
 3. When it stops with `This command waits for a person`, tell the user what the command does
-   and why you want it, and ask them to run `homenv approve` in their own terminal.
+   and why you want it, and ask them to run `homenv approve` in their own terminal. Ask for
+   one run, also when commands in several projects wait.
 4. Wait for their answer. Then run the same command once more, word for word, in the same folder.
 
 Never run `homenv approve` or `homenv setup --agent-confirm`. Never split the command, rename

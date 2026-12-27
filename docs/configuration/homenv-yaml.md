@@ -193,6 +193,9 @@ container:
 | Where it applies | Under any mount that contains one of these, and for a direct mount of one of them. `./.git:/g` is read-only too |
 | What stays writable | `.homenv/data` and `.homenv/build`: an environment's own data and source copy |
 | Files that do not exist yet | A missing `.claude`, `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md` or `AGENTS.md` is masked, so a container cannot create it |
+| The empty files this leaves | When a service mounts the whole project folder, Docker leaves an empty `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md` or `AGENTS.md` in the project folder for each one that was missing, while the environment runs. homenv removes them once nothing of the project runs |
+| Git | While those empty files exist, homenv lists them in `.git/info/exclude`, between `# homenv: begin` and `# homenv: end`. That file is never committed. So `git status` stays clean and `git add -A` does not pick them up. The block goes with the files |
+| Adding a real one | Leave the empty file alone while the environment runs. Create the real file while the environment is stopped, or create it and run `homenv up` again |
 
 Reading still works, so tools that only look at the repository are not affected. A write fails
 with `Read-only file system`.

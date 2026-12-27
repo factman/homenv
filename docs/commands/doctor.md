@@ -38,7 +38,7 @@ any folder.
 | Docker | `docker --version` |
 | Compose | `docker compose version` |
 | Daemon | `docker info`, which also gives the CPU count and memory |
-| Proxy | Is a container named `homenv-proxy-traefik` running? |
+| Proxy | Is a container named `homenv-proxy-traefik` running? If so, it prints the ports the container really publishes, such as `proxy: running on port 80`. It adds `but the settings say port X: 'homenv proxy up' applies them` when they differ from the settings, and `started by another homenv (settings in ...). It does not serve the addresses of this one` when another homenv on the machine owns the proxy. See [`homenv proxy`](proxy.md) |
 | git | `git --version` |
 | Agent skill | For each folder that [`homenv skill install`](skill.md) copied into: `diff -rq` between the install's `skills/homenv` and the copy. Prints `agent skill: matches this release (...)`, or says that the copy differs, or that it is still a link |
 | HTTPS | When on: is `mkcert` on `PATH` or in `~/.config/homenv/bin`, and does its authority folder hold `rootCA.pem`? |

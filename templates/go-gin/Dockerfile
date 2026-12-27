@@ -7,7 +7,7 @@ ENV GOFLAGS=-buildvcs=false
 FROM base AS dev
 RUN go install github.com/air-verse/air@latest
 ENV GOCACHE=/cache/go-build GOMODCACHE=/cache/go-mod
-CMD ["air", "--build.cmd", "go build -o /tmp/app .", "--build.bin", "/tmp/app"]
+CMD ["air", "--build.cmd", "go build -o /tmp/app .", "--build.bin", "/tmp/app", "--build.include_ext", "go,tpl,tmpl,html,mod,sum"]
 
 FROM base AS build
 COPY go.* ./

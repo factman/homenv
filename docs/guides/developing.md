@@ -43,7 +43,9 @@ Name one or more groups to run only those: `basics`, `yaml`, `templates`, `addon
 `completion`, `compose`, `docker`.
 
 The tests use a throwaway folder and their own homenv settings, so your projects and your
-machine-wide settings are not touched. The Docker tests do start and stop the shared proxy.
+machine-wide settings are not touched. The Docker tests do start and stop the shared proxy. A
+machine has one proxy, so they refuse to start while it is in use: stop your environments first
+with `homenv stop --global`, or run them when nothing else uses homenv.
 
 The same suite runs on GitHub for every push: the full run on Linux, the fast one on macOS.
 

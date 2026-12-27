@@ -11,8 +11,8 @@ Save all data of an environment, and go back to it later.
 ## Synopsis
 
 ```text
-homenv snapshot save [ENV] [NAME]
-homenv snapshot restore ENV NAME [--yes]
+homenv snapshot save [ENV] [NAME] [--no-wait]
+homenv snapshot restore ENV NAME [--yes] [--no-wait]
 homenv snapshot list
 homenv snapshot delete ENV NAME
 ```
@@ -23,13 +23,21 @@ A snapshot is a compressed copy of an environment's whole data folder, `.homenv/
 every database, uploaded files, search indexes and queues, as they are on disk. It is stored as
 `.homenv/snapshots/<env>/<name>.tar.gz`.
 
+One folder is left out: `.homenv/data/<env>/cache`. The Go, Rust and Deno templates keep module
+and build caches there (`${HOMENV_DATA}/cache`), and a cache is made again when needed. `save`
+prints `Left out: the build cache in .homenv/data/<env>/cache (it is made again when needed).`
+A project that has a service named `cache` is the exception: that folder is then the
+service's data, and it is saved and restored like the rest.
+So put only things that can be rebuilt under `${HOMENV_DATA}/cache`. Everything else under the
+data folder is saved.
+
 Take one before a risky change, such as a migration or a bulk delete. If it goes wrong, restore
 the snapshot and the environment is back where it was.
 
 | Form | What it does |
 |---|---|
-| `homenv snapshot save [ENV] [NAME]` | Saves the data of `ENV`. The environment is stopped while its files are copied, then started again |
-| `homenv snapshot restore ENV NAME` | **Replaces all current data of `ENV`** with the snapshot. Asks first |
+| `homenv snapshot save [ENV] [NAME]` | Saves the data of `ENV`. The environment is stopped while its files are copied, then started again. The command returns when its routed services answer |
+| `homenv snapshot restore ENV NAME` | **Replaces all current data of `ENV`** with the snapshot, except the `cache` folder. Asks first. A running environment is started again, and the command returns when its routed services answer |
 | `homenv snapshot list` | Lists the project's snapshots: environment, name, size and when it was saved |
 | `homenv snapshot delete ENV NAME` | Deletes one snapshot file |
 
@@ -57,6 +65,7 @@ you ran [`homenv approve`](approve.md) in your own terminal. Then the same comma
 | `ENV` | Environment name. For `save` it defaults to `dev`; `restore` and `delete` need it |
 | `NAME` | The snapshot's name: letters, digits, dots, dashes and underscores, starting with a letter or digit. Checked by `save`, `restore` and `delete`. For `save` it defaults to a timestamp such as `20270102-101500` |
 | `--yes` | `restore` only: do not ask before replacing the data. Required when there is no terminal |
+| `--no-wait` | `save` and `restore`: after starting a running environment again, do not wait until its routed services answer |
 
 `homenv snapshot save NAME` with one argument that is not an environment saves `dev` under that
 name.
@@ -67,6 +76,15 @@ Save dev before a migration:
 
 ```bash
 homenv snapshot save before-migration
+```
+
+```text
+Pausing myapp-dev while its data is copied...
+Starting myapp-dev again...
+  app is answering
+Ready.
+Saved the data of 'dev' as snapshot 'before-migration' (42m).
+Go back to it with: homenv snapshot restore dev before-migration
 ```
 
 Save staging with a timestamp as the name:
@@ -114,19 +132,24 @@ homenv snapshot delete dev before-migration
    must be stopped while its files are copied, or the copy can be unusable.
 3. It runs a small helper container (`alpine:3.25.1`) with the data folder mounted read-only and the
    snapshot folder mounted for writing, and runs `tar -czf` in it with `umask 077`, so the
-   snapshot file is readable by its owner only. A container is used because database files
+   snapshot file is readable by its owner only. Everything directly under the data folder goes
+   in, except a folder named `cache`. A container is used because database files
    belong to other users, which your own user often cannot read.
-4. It runs `docker compose start` again if the environment was running. If the copy fails, the
-   partial file is deleted and the environment is started again.
+4. If the environment was running, it runs `docker compose start`, writes the proxy's route
+   file again, because the containers have new addresses, and waits until each routed service
+   answers. It prints `Starting <name> again...`, `<service> is answering` and `Ready.`
+   `--no-wait` skips the wait. If the copy fails, the partial file is deleted and the
+   environment is started again.
 
 `restore`:
 
 1. It checks the name and that the snapshot file exists, says what will be lost, and asks. Without a terminal
    it refuses unless `--yes` is given.
 2. It stops the environment if it is running.
-3. The helper container deletes everything in `.homenv/data/<env>` and unpacks the snapshot
-   there with `tar -xzf`.
-4. It starts the environment again if it was running.
+3. The helper container deletes everything in `.homenv/data/<env>` except the `cache` folder,
+   and unpacks the snapshot there with `tar -xzf`.
+4. It starts the environment again if it was running, in the same way as `save`: it writes the
+   route file again and waits until the routed services answer, unless `--no-wait` is given.
 
 `list` reads `.homenv/snapshots/*/*.tar.gz`. `delete` checks the name and removes one file.
 Neither needs Docker.
@@ -140,6 +163,8 @@ Every form first checks that `.homenv`, `.homenv/data`, `.homenv/data/<env>`,
 
 - **Same versions only.** A snapshot holds a database's own files. PostgreSQL 17 files do not
   open in PostgreSQL 16 or 18. To move data across versions, use [`homenv db dump`](db.md).
+- **The build cache is not covered.** `.homenv/data/<env>/cache` is left out by `save` and left
+  in place by `restore`. Do not keep data you need in a folder of that name.
 - **Named volumes are not covered.** A snapshot copies `.homenv/data/<env>` and nothing else.
   In a project with `named_volumes: true`, data kept in Docker volumes is not in the snapshot.
 - **Kept on `destroy`.** [`homenv destroy`](destroy.md) keeps `.homenv/snapshots`, with or

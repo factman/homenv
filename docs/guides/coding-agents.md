@@ -148,8 +148,10 @@ The agent tells you what it wants to do and why. You run this in your own termin
 homenv approve
 ```
 
-It lists the waiting commands and asks about each. Then the agent runs the same command again.
-An approval lasts 15 minutes, is used once, and is bound to the exact command and folder. See
+It lists the waiting commands and asks about each. One run, in any folder, shows every waiting
+command of every project on the machine. Then the agent runs the same command again.
+An approval lasts 15 minutes, is used once, and is bound to the exact command and folder. Running
+`homenv approve` a second time does not take it away. See
 [`homenv approve`](../commands/approve.md).
 
 `homenv promote` has a second gate. In a project with a `check:` list it promotes only files

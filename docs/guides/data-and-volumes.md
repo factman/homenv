@@ -21,6 +21,10 @@ services:
 `HOMENV_DATA` is `.homenv/data/<env>/`, so dev and prod never share data. You can see the
 files, back them up by copying, and remove them by deleting the folder.
 
+One name is special: `${HOMENV_DATA}/cache`. The Go, Rust and Deno templates keep module and
+build caches there, and [snapshots](#snapshots) leave that folder out. Put only things that can
+be rebuilt under `${HOMENV_DATA}/cache`. Anything else under the data folder is saved.
+
 ## Named volumes
 
 Refused by default. To allow them:
@@ -92,7 +96,7 @@ have run [`homenv trust`](../commands/trust.md).
 ## Snapshots
 
 A snapshot is a compressed copy of an environment's whole data folder: every database, uploaded
-files, search indexes and queues.
+files, search indexes and queues. The build cache in `.homenv/data/<env>/cache` is left out.
 
 ```bash
 homenv snapshot save before-migration
@@ -105,8 +109,9 @@ homenv snapshot restore dev before-migration
 | | |
 |---|---|
 | Stored in | `.homenv/snapshots/<env>/<name>.tar.gz` |
-| While saving | The environment is stopped for the copy, then started again, so database files are consistent |
-| Restore | Replaces all current data of the environment. It asks first |
+| While saving | The environment is stopped for the copy, then started again, so database files are consistent. The command returns when the routed services answer again; `--no-wait` skips that wait |
+| Restore | Replaces all current data of the environment, except the `cache` folder. It asks first. A running environment is started again in the same way |
+| Left out | `.homenv/data/<env>/cache`, the build cache. It is made again when needed |
 | List and delete | `homenv snapshot list`, `homenv snapshot delete ENV NAME` |
 | `homenv destroy` | Keeps snapshots, with or without `--data` |
 | Named volumes | Not covered. A snapshot copies `.homenv/data/<env>` only |

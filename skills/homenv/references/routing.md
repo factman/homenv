@@ -41,6 +41,10 @@ https://myapp-dev.localhost                 when HTTPS is on (domain names only)
   across restarts. `dev` and `prod` of one project therefore get different ports.
 - **Never assume a port.** Read `homenv url`, `homenv status --json` (`local_url`), or
   `HOMENV_PORT_<SERVICE>`.
+- A port is chosen at the environment's first `homenv up`. Before that, `homenv url ENV` prints
+  `-` for the localhost address (`"local_url": null` with `--json`). The domain name is known
+  before the first start and never shifts. So to link two projects, prefer the domain name. If
+  a port is needed, read it after the other environment's first start, never before.
 
 ## Domain names
 
@@ -62,10 +66,17 @@ Network facts to rely on:
   aliases to get an address: the proxy does not read them.
 - Containers of different projects cannot reach each other, directly or through the proxy.
 - The proxy answers only requests that come in through the machine's own `127.0.0.1` port. A
-  request from inside a container gets `403 Forbidden`. Inside a project, call a service by its
+  request from a container that reaches the proxy directly over a project network gets
+  `403 Forbidden`. A request for a name the proxy does not serve gets `404`. Inside a project, call a service by its
   service name (`http://api:4000`).
 - The proxy stops and is removed by itself when the last routed environment is stopped.
   `homenv up` starts it again. `homenv stop --global` and `homenv down --global` remove it too.
+- A machine has one proxy, and it belongs to the homenv that started it. A homenv that keeps
+  its settings in another folder (another user folder, a test copy with its own
+  `HOMENV_CONFIG`) cannot replace or stop it: `homenv up` with domain names and
+  `homenv proxy up` stop with `the shared proxy on this machine was started by another homenv`,
+  and `homenv proxy down` is refused. Do not try to replace the proxy: tell the user (see
+  `troubleshooting.md`).
 - A recreated proxy container has no connections. `homenv up ENV` and `homenv proxy up` connect
   it to every running routed environment again. A name that answers `404` right after the proxy
   was restarted is fixed by either command.
@@ -134,7 +145,7 @@ name resolution the user sets up (see "Custom domains" in the homenv README). Do
 |---|---|
 | Browser, curl on the host | `HOMENV_URL_<SERVICE>` or the localhost port |
 | Another service in the same project | `http://<service>:<port>` |
-| A service in another project | No path from a container: the proxy answers `403 Forbidden` there (see `layouts.md`) |
+| A service in another project | No path from a container: the proxy answers `403 Forbidden` to a container that reaches it directly (see `layouts.md`) |
 
 Server-side code in a frontend framework runs inside the container, so it uses the internal
 address; code that runs in the browser uses the public one.

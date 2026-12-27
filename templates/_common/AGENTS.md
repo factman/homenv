@@ -40,13 +40,16 @@ it in commands, scripts or `homenv.yaml`, because another program may answer to 
 - Ports can shift when another environment holds them. Never hardcode addresses: run `homenv url`,
   or read `HOMENV_URL_<SERVICE>` / `HOMENV_ORIGINS_<SERVICE>` inside compose files.
 - Inside the project network, services reach each other by service name (`http://api:4000`).
-- Projects share no network, and the shared proxy answers the machine's own browser only: from
-  inside a container it returns 403.
+- Projects share no network, and the shared proxy answers the machine's own browser only: a
+  request from a container that reaches the proxy directly over a project network gets 403.
 - All runtime data (databases, uploads) is in `.homenv/data/<env>/` and is not in git.
 - Inside a container that has the project mounted, the files that run or steer tools on the
   machine are read-only: `.git`, `.claude`, `.homenv`, `AGENTS.md`, `CLAUDE.md`, `.mcp.json`,
   editor and hook settings, `homenv.yaml` and the compose files. Edit those on the host, and run
   git on the host.
+- An empty `.mcp.json`, `CLAUDE.md` or `CLAUDE.local.md` that appears while an environment runs
+  is put there by homenv and Docker, and git does not see it. Leave it alone: do not delete, fill
+  or commit it. homenv removes it once nothing of the project runs.
 - Compose does not see the user's shell variables. A variable a compose file needs from the shell
   must be named under `pass_env:` in `homenv.yaml`, which the user approves.
 - With `egress: none` in `homenv.yaml` the containers have no internet access. Do not change it.
@@ -101,8 +104,10 @@ reach the internet. So inside `homenv run` and `homenv exec`:
 Some commands delete data, reach other projects, publish, or change what an environment runs.
 Run by an agent they stop with "This command waits for a person". Then tell the user what you
 want to do and why, ask them to run `homenv approve` in their own terminal, wait for their
-answer, and run the same command once more. Never run `homenv approve` yourself, never look for
-another way, and never touch homenv's settings folder (`~/.config/homenv`).
+answer, and run the same command once more. One run of `homenv approve`, in any folder, shows
+every waiting command of every project on the machine, so ask for it once. Never run
+`homenv approve` yourself, never look for another way, and never touch homenv's settings folder
+(`~/.config/homenv`).
 
 ## Ask the user first, and wait for the answer
 

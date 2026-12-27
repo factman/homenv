@@ -26,12 +26,17 @@ This command waits for a person:  homenv destroy --yes
 It deletes data, reaches other projects, publishes, or changes what an environment runs, and it was started without a terminal.
 If you are an agent: do not try another way. Tell the user what you want to do and why, and ask them to run this in their own terminal:
     homenv approve
+One run of it, in any folder, shows every waiting command of every project on this machine.
 Then run the same command again (the approval lasts 15 minutes and is used once).
 ```
 
 It exits with status 4 and has done nothing. You run `homenv approve` in your own terminal. It
 lists each waiting command with its folder and asks about it. The script or agent then runs the
 same command again.
+
+The list is for the whole machine, not for one folder. One run of `homenv approve`, in any
+folder, shows every waiting command of every project. When nothing waits it prints
+`No commands are waiting for approval, in any project on this machine.`
 
 | Command | Waits for a person |
 |---|---|
@@ -52,7 +57,7 @@ A command you type in a terminal yourself never waits. It asks its own question,
 
 | An approval | |
 |---|---|
-| Lasts | 15 minutes from your yes |
+| Lasts | 15 minutes from your yes. Running `homenv approve` again in that time keeps it: it is listed as `already approved and not used yet: N min left` and you are not asked again |
 | Is used | Once. The next run of the same command waits again |
 | Is bound to | The exact command line and the folder it was run in. Another flag or another folder is another command |
 | Is given | Only at a terminal. Without one, `homenv approve` refuses |
@@ -91,6 +96,13 @@ Let it run once? [y/N]: y
 Approved for 15 minutes.
 ```
 
+Run it again before the agent used the approval, and the approval is still there:
+
+```text
+homenv snapshot restore dev before-migration --yes
+    in /home/you/code/myapp, already approved and not used yet: 14 min left
+```
+
 Drop everything that waits:
 
 ```bash
@@ -106,9 +118,11 @@ homenv approve --clear
    it deletes the file and runs the command.
 3. Otherwise it writes the file with the time, the folder and the command line, prints the
    message above and exits with status 4. Values after `-e` are not stored.
-4. `homenv approve` reads those files. For each it prints the command and the folder and asks.
-   A yes marks the file approved with the current time. A no deletes it. A file that has waited
-   for more than a day is deleted.
+4. `homenv approve` reads every file in that folder, whatever project it came from. For each
+   waiting one it prints the command and the folder and asks. A yes marks the file approved with
+   the current time. A no deletes it. A file that has waited for more than a day is deleted.
+   A file that is approved and not used yet is listed with the minutes it has left and is kept.
+   An approval older than 15 minutes is deleted.
 
 ## Notes
 

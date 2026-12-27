@@ -168,8 +168,8 @@ the same project never collide. The choice is remembered per environment, and `h
 **Domain names.** One small shared proxy (Traefik) forwards by hostname. Projects do not share a
 network: the proxy joins each environment's own network while that environment runs. It has no
 access to Docker: it routes from files that homenv writes in its own folder, and it answers only
-requests that come in through your machine's own `127.0.0.1` port. A request from inside a
-container gets `403 Forbidden`. It stops by itself when the last routed environment is stopped.
+requests that come in through your machine's own `127.0.0.1` port. A request from a container
+that reaches the proxy directly gets `403 Forbidden`. It stops by itself when the last routed environment is stopped.
 
 - `<service>.<project>-<env>.<domain>` for every routed service, and
 - `<project>-<env>.<domain>` for the `main` service. A project with a single route needs no
@@ -295,7 +295,7 @@ seed:
 ```
 
 **Snapshots.** `homenv snapshot save [ENV] [NAME]` stores a compressed copy of the environment's
-whole data folder in `.homenv/snapshots/`, and `homenv snapshot restore ENV NAME` puts it back,
+whole data folder in `.homenv/snapshots/` (the build cache in its `cache` folder is left out), and `homenv snapshot restore ENV NAME` puts it back,
 replacing the current data. `homenv db dump` is one database as portable SQL; a snapshot is
 everything, fast, for the same service versions. Snapshots do not cover named volumes.
 

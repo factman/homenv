@@ -62,6 +62,18 @@ Two changes to know first:
   no PostgreSQL, MySQL, MariaDB or MongoDB service, it points to `homenv snapshot save` for a
   database kept as a file, such as SQLite.
 - The shared proxy logs errors only. Traefik's start-up advice lines are gone.
+- **Snapshots leave build caches out.** `homenv snapshot save` skips the folder `cache` directly
+  under the environment's data (`.homenv/data/<env>/cache`), where the Go, Rust and Deno
+  templates keep module and build caches, and says so. `snapshot restore` replaces everything
+  except that folder. Put only things that can be rebuilt under `${HOMENV_DATA}/cache`. In a project with a
+  service named `cache`, the folder is that service's data and is saved as before.
+- **The empty files Docker leaves are hidden from git.** When a service mounts the whole project
+  folder and `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md` or `AGENTS.md` does not exist, Docker
+  leaves an empty file of that name while the environment runs. homenv now lists those files in
+  `.git/info/exclude`, between `# homenv: begin` and `# homenv: end`, so `git status` stays clean
+  and `git add -A` does not pick them up. The block is removed with the files.
+- **Go templates (`go-gin`, `go-web`)**: the dev server (`air`) also rebuilds when `go.mod` or
+  `go.sum` change, so the running app picks up `homenv run --no-deps app go mod tidy`.
 - Snapshot and memory sizes under one megabyte are shown in kilobytes (`512k`), not as `0m`.
 
 ### Fixed
@@ -71,11 +83,44 @@ Two changes to know first:
 - **An internal error is no longer silent.** When homenv's own script stops on a failed step,
   it prints `error: homenv stopped at line N of its own script, at: ...` and asks for a report.
 - Paths in `homenv validate` messages no longer show a doubled slash (`//private/tmp`).
+- **`homenv approve` keeps what is approved.** A second run of `homenv approve` deleted
+  approvals that were granted but not used yet and printed `No commands are waiting for
+  approval`, so the agent's command was refused again. An approved, unused command now stays
+  approved for its 15 minutes and is listed as `already approved and not used yet: N min left`.
+  An approval older than 15 minutes is dropped. The waiting message now also says that one run
+  of `homenv approve`, in any folder, shows every waiting command of every project on the
+  machine.
+- **No one-time recreation of the other services.** The first `homenv run` or `homenv up` after
+  an environment's very first start recreated services such as postgres once, because the empty
+  files Docker leaves for masked agent files changed a checksum homenv keeps on protected files.
+- **A second homenv no longer replaces or stops the proxy.** A homenv that keeps its settings in
+  another folder (another user folder, a test copy with its own `HOMENV_CONFIG`) replaced the
+  shared proxy on `homenv up` and stopped it on `homenv stop --global`, which cut the addresses
+  of the first one. The proxy container now carries the settings folder of the homenv that
+  started it (label `homenv.state`). There, `homenv up` with domain names and `homenv proxy up`
+  stop with `the shared proxy on this machine was started by another homenv`,
+  `homenv proxy down` is refused, and `homenv stop --global` and the automatic stop of an idle
+  proxy leave it alone.
+- **`homenv proxy status` and `homenv doctor` report the ports the proxy really publishes**,
+  read from the container. They say when those differ from the settings, and when the proxy
+  belongs to another homenv.
+- **`homenv url` shows no localhost port before an environment's first start.** It printed the
+  preferred port from `homenv.yaml`, which the first `homenv up` could still move. It now
+  prints `-` (`"local_url": null` with `--json`) and a note on stderr. The domain name is known
+  before the start.
+- **`homenv snapshot save` and `restore` return when the environment answers.** After a running
+  environment was saved or restored, the command returned at once and the app could be down for
+  some seconds. It now starts the environment again, refreshes its proxy addresses and waits
+  until the routed services answer. `--no-wait` skips the wait.
 
 ### Documentation
 - New in the guides and the agent skill: check, then promote; seeding and prod; approval and
   names in git worktrees; an agent's shell in a sandbox; a mounted folder that is empty in a
   running container after a `git checkout`, merge or rebase (`homenv restart dev SERVICE`).
+- New in the guides and the agent skill: one `homenv approve` for the whole machine; a browser
+  front end in one project that calls an API in another; reading a port only after the first
+  start; the empty agent files that appear while an environment runs. The `403 Forbidden` a
+  container gets from the proxy is described exactly.
 
 ## 0.9.0-beta.1 - 2026-12-25
 

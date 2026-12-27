@@ -22,7 +22,7 @@ services:
   cache:
     image: valkey/valkey:8-alpine
     volumes:
-      - ${HOMENV_DATA}/cache:/data
+      - ${HOMENV_DATA}/valkey:/data
     mem_limit: 128m
 ```
 
@@ -38,7 +38,7 @@ homenv validate
 |---|---|---|---|
 | Postgres | `postgres:17-alpine` | `${HOMENV_DATA}/postgres:/var/lib/postgresql/data` | none |
 | MySQL | `mysql:8.4` | `${HOMENV_DATA}/mysql:/var/lib/mysql` | none |
-| Redis-compatible cache | `valkey/valkey:8-alpine` | `${HOMENV_DATA}/cache:/data` | none |
+| Redis-compatible cache | `valkey/valkey:8-alpine` | `${HOMENV_DATA}/valkey:/data` | none |
 | Email catcher | `axllent/mailpit` | none | `mail:8025` |
 | S3-compatible storage | `minio/minio` | `${HOMENV_DATA}/storage:/data` | `storage:9000` |
 

@@ -173,7 +173,13 @@ t_env() {
   is "dotenv files are git-ignored" "" "$(git -C "$d" status --porcelain)"
   printf 'env_files: false\n' >> "$d/homenv.yaml"
   lacks "env_files: false ignores .env" "PUBLIC_NAME" "$(cd "$d" && "$HOMENV" env dev 2>&1)"
-  has "url prints the address" "http://localhost:3000" "$(cd "$d" && "$HOMENV" url 2>&1)"
+  out="$(cd "$d" && "$HOMENV" url 2>&1)"
+  lacks "url shows no port before the first start" "localhost:3000" "$out"
+  has "url says the port is chosen at the first start" "has not been started yet" "$out"
+  is "url --json has no port then" "null" "$(cd "$d" && "$HOMENV" url --json 2>/dev/null | sed 's/.*"local_url":\([^}]*\)}.*/\1/')"
+  mkdir -p "$d/.homenv/run"; echo "app 3007" > "$d/.homenv/run/$(cd "$d" && fn eval 'load_project dev; printf %s "$NAME"').ports"
+  has "url prints the port the environment was given" "http://localhost:3007" "$(cd "$d" && "$HOMENV" url 2>&1)"
+  rm -f "$d"/.homenv/run/*.ports
 }
 
 t_envs() {
@@ -447,6 +453,21 @@ t_security() {
   lacks "an approved command gets past the wait" "waits for a person" "$out"
   out="$(cd "$d" && "$HOMENV" env remove nosuch --yes 2>&1)"; is "an approval is used once" "4" "$?"
   refuses "a script cannot clear what is waiting either" "$HOMENV" approve --clear
+  rm -f "$cfgd"/pending/*
+  # a person runs 'homenv approve' twice: what was approved the first time stays approved
+  person() { ( cd "$d" && fn eval 'interactive() { return 0; }; confirm() { return 0; }; cmd_approve' 2>&1 ); }
+  ( cd "$d" && "$HOMENV" env remove nosuch --yes >/dev/null 2>&1 )
+  has "approve shows the waiting command" "Approved for 15 minutes" "$(person)"
+  out="$(person)"
+  has "a second approve shows it as approved" "already approved and not used yet" "$out"
+  lacks "and does not say nothing is waiting" "No commands are waiting" "$out"
+  out="$(cd "$d" && "$HOMENV" env remove nosuch --yes 2>&1)"
+  lacks "the approval survived the second approve" "waits for a person" "$out"
+  has "with nothing left, approve says it looked at every project" "in any project on this machine" "$(person)"
+  ( cd "$d" && "$HOMENV" env remove nosuch --yes >/dev/null 2>&1 ); person >/dev/null
+  for f in "$cfgd"/pending/*; do { printf 'approved %s\n' "$(( $(date +%s) - 1000 ))"; sed 1d "$f"; } > "$f.n" && mv "$f.n" "$f"; done
+  person >/dev/null
+  is "an approval past its 15 minutes is dropped" "0" "$(ls "$cfgd"/pending 2>/dev/null | wc -l | tr -d ' ')"
   rm -f "$cfgd"/pending/*
   sed -i.bak 's/^AGENT_CONFIRM=.*/AGENT_CONFIRM=off/' "$HOMENV_CONFIG"; rm -f "$HOMENV_CONFIG.bak"
   # every command is recorded, without the values passed with -e
@@ -723,6 +744,18 @@ t_docker() {
   check "a missing agent file is masked while the project is mounted" sh -c "[ -f .mcp.json ] && [ ! -s .mcp.json ]"
   is "the empty file the mask leaves is not an agent file" "" "$(fn agent_files_list "$d" | grep mcp || true)"
   is "so it does not ask for a new approval" "" "$(fn agent_changes "$d")"
+  is "git does not see the empty files the mask leaves" "" "$(git status --porcelain -- .mcp.json CLAUDE.local.md 2>&1)"
+  has "they are named in git's private exclude file" "/.mcp.json" "$(cat .git/info/exclude 2>&1)"
+  local pgid; pgid="$(docker inspect -f '{{.Id}}' live-dev-postgres-1 2>&1)"
+  "$HOMENV" run app true >/dev/null 2>&1
+  is "a run after the first start recreates nothing" "$pgid" "$(docker inspect -f '{{.Id}}' live-dev-postgres-1 2>&1)"
+  is "proxy status shows the ports the proxy publishes" "proxy: running on port $(docker port homenv-proxy-traefik-1 | sed 's/.*://' | sort -un | tr '\n' ' ' | sed 's/ $//; s/ / and /g')" "$("$HOMENV" proxy status 2>&1)"
+  # a second homenv with its own settings folder leaves this proxy alone
+  local other="$WORK/other-config/config"; mkdir -p "$WORK/other-config"; cp "$HOMENV_CONFIG" "$other"
+  has "another homenv's status says whose proxy it is" "started by another homenv" "$(HOMENV_CONFIG="$other" "$HOMENV" proxy status 2>&1)"
+  refuses "another homenv does not replace the proxy" env HOMENV_CONFIG="$other" "$HOMENV" proxy up
+  refuses "nor stop it" env HOMENV_CONFIG="$other" "$HOMENV" proxy down
+  has "the address still answers" '"service":"live"' "$(curl -s -m 5 -H 'Host: live-dev.localhost' "http://127.0.0.1:$(docker port homenv-proxy-traefik-1 80 | head -1 | sed 's/.*://')/")"
   "$HOMENV" run app true >/dev/null 2>&1
   check "a one-off run leaves the mask alone while dev is up" test -f .mcp.json
   is "services cannot gain privileges" "[no-new-privileges:true]" "$(docker inspect -f '{{.HostConfig.SecurityOpt}}' live-dev-app-1 2>&1)"
@@ -755,11 +788,17 @@ t_docker() {
   has "list --json" '"environment":"live-dev"' "$("$HOMENV" list --json 2>&1)"
   # snapshots: all data of an environment, saved and brought back
   "$HOMENV" exec postgres psql -U app -d app -c "create table t (v text); insert into t values ('before')" >/dev/null 2>&1
-  check "snapshot save" "$HOMENV" snapshot save dev s1
+  mkdir -p .homenv/data/dev/cache; echo big > .homenv/data/dev/cache/blob
+  out="$("$HOMENV" snapshot save dev s1 2>&1)" && pass "snapshot save" || fail "snapshot save" "$out"
+  has "snapshot save returns when the app answers again" "Ready." "$out"
+  is "the app answers right after the snapshot" "200" "$(curl -s -o /dev/null -m 5 -w '%{http_code}' "$("$HOMENV" url dev | awk -F'\t' '{ print $NF }' | head -1)/")"
+  lacks "a snapshot leaves the build cache out" "cache/blob" "$(tar -tzf .homenv/snapshots/dev/s1.tar.gz 2>&1)"
+  has "and holds the database" "postgres" "$(tar -tzf .homenv/snapshots/dev/s1.tar.gz 2>&1 | head -40)"
   has "snapshot list" "s1" "$("$HOMENV" snapshot list 2>&1)"
   "$HOMENV" exec postgres psql -U app -d app -c "update t set v = 'after'" >/dev/null 2>&1
   refuses "snapshot restore needs --yes" "$HOMENV" snapshot restore dev s1
   check "snapshot restore" "$HOMENV" snapshot restore dev s1 --yes
+  check "a restore keeps the build cache" test -f .homenv/data/dev/cache/blob
   sleep 4
   is "the data is back as it was" "before" "$("$HOMENV" exec postgres psql -U app -d app -Atc 'select v from t' 2>&1)"
   check "snapshot delete" "$HOMENV" snapshot delete dev s1

@@ -21,6 +21,9 @@ services:
     volumes:
       - ${HOMENV_STATE}/dynamic:/dynamic:ro
     networks: [homenv-proxy]
+    labels:
+      # Whose proxy this is: the settings folder of the homenv that started it.
+      homenv.state: "${HOMENV_STATE}"
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]

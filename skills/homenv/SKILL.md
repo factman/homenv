@@ -192,8 +192,9 @@ This command waits for a person:  homenv destroy --yes
 What you do:
 
 1. Tell the user what you want to do and why.
-2. Ask them to run `homenv approve` in their own terminal. It lists the waiting commands and
-   asks about each.
+2. Ask them to run `homenv approve` once in their own terminal. One run, in any folder, lists
+   every waiting command of every project on the machine and asks about each. So ask for one
+   run even when commands in several projects wait, and do not ask for it per folder.
 3. Wait for their answer.
 4. Run the same command once more, word for word, from the same folder. The approval lasts 15
    minutes, is used once, and covers only that exact command in that folder.
@@ -249,7 +250,7 @@ Nothing else may be nested. Only `project` is required.
 | `default_memory` | size | machine setting (`1g`) | Limit for a service with no `mem_limit` |
 | `named_volumes` | true/false | `false` | Allow Docker named volumes. `true` needs the user's approval (`homenv trust`). Never set it on your own |
 | `no_new_privileges` | true/false | `true` | Every service starts with Docker's `no-new-privileges`: a process cannot gain more rights than it started with. `false` only for an image that needs setuid programs such as `sudo`. `false` needs the user's approval (`homenv trust`). Never set it on your own |
-| `protect_repo` | true/false | `true` | Inside a container that has the project mounted, the files that run or steer tools on the machine are read-only: `.git`, `.claude`, `.homenv`, `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, editor and hook settings, `homenv.yaml` and the compose files (full list in `references/compose.md`). Edit those on the host, and run git on the host. `false` needs the user's approval (`homenv trust`). Never set it on your own |
+| `protect_repo` | true/false | `true` | Inside a container that has the project mounted, the files that run or steer tools on the machine are read-only: `.git`, `.claude`, `.homenv`, `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, editor and hook settings, `homenv.yaml` and the compose files (full list in `references/compose.md`). Edit those on the host, and run git on the host. An empty `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md` or `AGENTS.md` that appears while an environment runs is part of this: leave it alone (see `references/compose.md`). `false` needs the user's approval (`homenv trust`). Never set it on your own |
 | `pass_env` | list of variable names | none | Compose does not see the user's shell variables. A variable a compose file needs from the shell must be named here, and each name needs the user's approval (`homenv trust`). Never add a name on your own |
 | `egress` | `open`, `none` | `open` | `none` closes the project's network: its containers cannot reach the internet or the host, and a command run in them cannot send anything out. Apps are then reached by domain name through the proxy only (needs `routing: domains` or `both`; localhost ports are not published). Images are still pulled and built. Do not change it |
 | `inject_env` | true/false | `true` | Pass the `.env` variables into the containers of the project's services. A service labelled `homenv.inject_env: "false"` (every add-on) never receives them |

@@ -10,7 +10,7 @@ yourself.
 
 | Variable | Example | Use |
 |---|---|---|
-| `HOMENV_DATA` | `/…/myapp/.homenv/data/dev` | Root for every bind-mounted data folder |
+| `HOMENV_DATA` | `/…/myapp/.homenv/data/dev` | Root for every bind-mounted data folder. Its `cache` folder is for build caches only: snapshots leave it out |
 | `HOMENV_ENV` | `dev` | Environment name |
 | `HOMENV_PROJECT` | `myapp` | Project name |
 | `HOMENV_NAME` | `myapp-dev` | Compose project name (has a suffix in a git worktree) |
@@ -92,7 +92,7 @@ services:
   cache:
     image: valkey/valkey:8-alpine
     volumes:
-      - ${HOMENV_DATA}/cache:/data
+      - ${HOMENV_DATA}/valkey:/data
     mem_limit: 128m
     cpus: 0.5
 ```
@@ -136,7 +136,15 @@ every container that has them mounted (`protect_repo`, `true` by default):
 It holds under any mount that contains one of them, and for a direct mount of one
 (`./.git:/g` is read-only too). `.homenv/data` and `.homenv/build` stay writable. A missing
 `.claude`, `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md` or `AGENTS.md` is masked, so a container
-cannot create it. Code in a container cannot plant git hooks, change agent permissions or
+cannot create it. An empty `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md` or `AGENTS.md` that appears in the project
+folder while an environment runs is that mask: Docker leaves it when a service mounts the whole
+project folder. homenv lists it in `.git/info/exclude` (between `# homenv: begin` and
+`# homenv: end`; that file is never committed), so `git status` stays clean and `git add -A`
+does not pick it up, and removes the file and the block once nothing of the project runs. Leave
+it alone: do not delete, fill or commit it. A real file of that name is the user's to add: they
+create it while the environment is stopped, or create it and run `homenv up` again.
+
+Code in a container cannot plant git hooks, change agent permissions or
 change what homenv starts; a write there fails with `Read-only file system`. So run git on the
 host, and also any tool that rewrites those files, such as a formatter that touches `.github/`
 or `.vscode/`. `protect_repo: false` needs the user's approval: never set it yourself. If a
@@ -214,6 +222,8 @@ The template `.dockerignore` also leaves out `.claude`, `**/.npmrc`, `**/.netrc`
 - `compose.dev.yaml`: `build.target: dev`, bind-mount the source (`./apps/web:/app`), watchers.
 - `compose.prod.yaml`: `build.target: prod`, no source mounts, production env values.
 - Language caches go under `${HOMENV_DATA}/cache:/cache` (Go, Rust and Deno templates do this).
+  `homenv snapshot` leaves the folder `cache` directly under `${HOMENV_DATA}` out, so put only
+  things that can be rebuilt there. Anything else under `${HOMENV_DATA}` is saved.
 - Dependencies in dev are installed inside the container into the bind-mounted folder. Do not run
   `npm install` on the host for the same folder: native modules differ between macOS and Linux.
   Use `homenv run web npm install <pkg>`.

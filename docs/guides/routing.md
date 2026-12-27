@@ -37,6 +37,9 @@ homenv publishes each routed service on `127.0.0.1`, so nothing is exposed to yo
 - If another environment holds that port, even a stopped one, or another program is listening,
   it takes the next free port and tells you.
 - The choice is remembered, so an environment keeps its port across restarts.
+- The port is chosen at the environment's first `homenv up`. Before that,
+  [`homenv url`](../commands/url.md) shows `-` in place of a localhost address. The domain name
+  is known before the first start and never shifts.
 
 This is why dev and prod of the same project run side by side: dev gets 3000, prod gets 3001.
 Never write `ports:` in a compose file; read the address from [`homenv url`](../commands/url.md).
@@ -75,17 +78,24 @@ The proxy joins an environment's network when that environment starts
 destroyed. So the proxy reaches every routed service, and the containers of one project cannot
 reach the containers of another.
 
-Three things to know:
+Four things to know:
 
 - The proxy answers only requests that come in through your machine's own `127.0.0.1` port. A
-  request from inside a container gets `403 Forbidden`. So a container cannot use the proxy to
-  reach another project, or its own project's domain names. Inside a project, call a service by
-  its service name.
+  request from a container that reaches the proxy directly, over a project network, gets
+  `403 Forbidden`. A request for a name the proxy does not serve gets `404`. So a container
+  cannot use the proxy to reach another project, or its own project's domain names. Inside a
+  project, call a service by its service name.
 - The proxy stops and is removed by itself when the last routed environment is stopped.
   `homenv up` starts it again.
 - A recreated proxy container starts with no connections. `homenv up` and `homenv proxy up`
   connect it to every running routed environment again. If a name answers `404` after the
   proxy was restarted by hand, run one of the two.
+- A machine has one proxy, and it belongs to the homenv that started it. A second homenv that
+  keeps its settings in another folder (another user folder, or a test copy with its own
+  `HOMENV_CONFIG`) does not replace or stop it. There, `homenv up` with domain names stops with
+  `the shared proxy on this machine was started by another homenv`. Stop the environments of
+  that homenv from that homenv (`homenv stop --global`), or use localhost ports here:
+  `homenv setup --routing ports`. Two installs that share `~/.config/homenv` are one homenv.
 
 The proxy has no access to Docker. Nothing mounts the Docker socket. See
 [`homenv proxy`](../commands/proxy.md) and [Security](security.md).
@@ -96,7 +106,7 @@ The proxy has no access to Docker. Nothing mounts the Docker socket. See
 |---|---|
 | Your browser, or a tool on your machine | `HOMENV_URL_<SERVICE>` or the localhost port |
 | Another service in the same project | `http://<service>:<port>`, for example `http://api:4000` |
-| A service in another project | No shared network, and the proxy answers `403 Forbidden` to containers (on Docker Desktop, `host.docker.internal` still reaches published ports). Only your browser and tools on your machine reach that project's addresses. See [Project layouts](layouts.md) |
+| A service in another project | No shared network, and the proxy answers `403 Forbidden` to a container that reaches it directly (on Docker Desktop, `host.docker.internal` still reaches published ports, the proxy's included). Only your browser and tools on your machine reach that project's addresses. See [Project layouts](layouts.md) |
 
 For CORS, allow every address a front end answers on with `HOMENV_ORIGINS_<SERVICE>`.
 

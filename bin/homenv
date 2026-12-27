@@ -594,6 +594,7 @@ person_gate() { # person_gate CMD ARGS... - returns when a person approved exact
   info "It deletes data, reaches other projects, publishes, or changes what an environment runs, and it was started without a terminal."
   info "If you are an agent: do not try another way. Tell the user what you want to do and why, and ask them to run this in their own terminal:"
   info "    homenv approve"
+  info "One run of it, in any folder, shows every waiting command of every project on this machine."
   info "Then run the same command again (the approval lasts 15 minutes and is used once)."
   exit 4
 }
@@ -608,16 +609,25 @@ cmd_approve() {
   interactive || die "'homenv approve' is for a person at a terminal"
   for f in "$STATE_DIR"/pending/*; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
+    cwd="$(sed -n 2p "$f" | LC_ALL=C tr -d '\000-\037\177')"; cmdline="$(sed -n 3p "$f" | LC_ALL=C tr -d '\000-\037\177')"
+    # Approved earlier and not used yet: it stays approved until its 15 minutes are over.
+    st="$(sed -n '1s/^approved //p' "$f" 2>/dev/null || true)"
+    if matches "$st" '^[0-9]{1,12}$'; then
+      if [ $((now - st)) -ge 900 ]; then rm -f "$f"; continue; fi
+      any=1
+      info "${C_B}$cmdline${C_0}"
+      info "    in $cwd, already approved and not used yet: $(( (900 - (now - st) + 59) / 60 )) min left"
+      continue
+    fi
     st="$(sed -n '1s/^waiting //p' "$f" 2>/dev/null || true)"
     if ! matches "$st" '^[0-9]{1,12}$' || [ $((now - st)) -gt 86400 ]; then rm -f "$f"; continue; fi
-    cwd="$(sed -n 2p "$f" | LC_ALL=C tr -d '\000-\037\177')"; cmdline="$(sed -n 3p "$f" | LC_ALL=C tr -d '\000-\037\177')"
     any=1
     info "${C_B}$cmdline${C_0}"
     info "    in $cwd, asked $(( (now - st + 59) / 60 )) min ago by a script or an agent"
     if confirm "Let it run once?" n; then printf 'approved %s\n%s\n%s\n' "$now" "$cwd" "$cmdline" > "$f"; ok "Approved for 15 minutes.";
     else rm -f "$f"; info "Dropped."; fi
   done
-  [ "$any" -eq 1 ] || info "No commands are waiting for approval."
+  [ "$any" -eq 1 ] || info "No commands are waiting for approval, in any project on this machine."
 }
 
 # --- a record of what was run ---------------------------------------------------------------
@@ -829,6 +839,8 @@ domain_url() { # the name a service answers on: the root name for the main servi
   else printf '%s://%s.%s%s' "$SCHEME" "$1" "$HOST" "$PORT_SUFFIX"; fi
 }
 local_url() { printf 'http://localhost:%s' "$(port_of "$1")"; }
+# A localhost port is chosen at an environment's first start: before that there is none to show.
+port_known() { printf '%s\n' "$PORTMAP" | awk -v s="$1" '$1 == s { f = 1 } END { exit f ? 0 : 1 }'; }
 svc_url()   { if [ "$USE_DOMAINS" -eq 1 ]; then domain_url "$1"; else local_url "$1"; fi; }
 
 # Environments a project defines: one per compose.<env>.yaml.
@@ -1000,7 +1012,7 @@ protect_mounts() { # protect_mounts SERVICE BINDS -> the 'volumes:' lines of the
         "$pp/"*) emit "$src" "$tgt"; continue ;;                       # the protected path itself, or something in it
       esac
       case "$pp/" in "$rsrc/"*)                                       # the mount holds the protected path
-        if [ -e "$pp" ]; then emit "$pp" "${tgt%/}${pp#"$rsrc"}"
+        if [ -e "$pp" ] && ! mask_leftover "$p"; then emit "$pp" "${tgt%/}${pp#"$rsrc"}"
         elif [ "$rsrc" = "$ROOT" ]; then
           case " $MASKED_PATHS " in *" $p "*) if [ "$p" = ".claude" ]; then emit tmpfs "${tgt%/}/$p"; else emit /dev/null "${tgt%/}/$p"; printf '%s\n' "$p" >> "$ROOT/.homenv/run/masks"; fi ;; esac
         fi ;;
@@ -1013,6 +1025,36 @@ EOF
 
 # Docker creates an empty file in the project wherever homenv masks an agent file that does not
 # exist. Once nothing of the project runs, those empty files are removed again.
+# mask_leftover FILE: that empty file. It still counts as missing, so the next start is set up
+# exactly like the first one and recreates nothing.
+mask_leftover() {
+  case "$1" in .mcp.json|CLAUDE.md|CLAUDE.local.md|AGENTS.md) ;; *) return 1 ;; esac
+  [ -f "$ROOT/$1" ] && [ ! -L "$ROOT/$1" ] && [ ! -s "$ROOT/$1" ] && grep -qxF "$1" "$ROOT/.homenv/run/masks" 2>/dev/null
+}
+# While those empty files exist, git is told to look past them (in .git/info/exclude, which is
+# never committed), so 'git status' stays clean and 'git add -A' does not pick them up.
+mask_exclude() {
+  local ex pre f want="" have
+  ex="$(git -C "$ROOT" rev-parse --git-path info/exclude 2>/dev/null)" || return 0
+  case "$ex" in /*) ;; *) ex="$ROOT/$ex" ;; esac
+  [ ! -L "$ex" ] || return 0
+  pre="$(git -C "$ROOT" rev-parse --show-prefix 2>/dev/null || true)"
+  if [ -f "$ROOT/.homenv/run/masks" ]; then
+    want="$(LC_ALL=C sort -u "$ROOT/.homenv/run/masks" | while IFS= read -r f; do
+      # (the patterns start with a parenthesis: Bash 3.2 cannot read the other form inside $( ))
+      case "$f" in (.mcp.json|CLAUDE.md|CLAUDE.local.md|AGENTS.md) ;; (*) continue ;; esac
+      if [ ! -e "$ROOT/$f" ] || mask_leftover "$f"; then printf '/%s%s\n' "$pre" "$f"; fi
+    done)"
+  fi
+  have="$(sed -n '/^# homenv: begin/,/^# homenv: end/p' "$ex" 2>/dev/null | grep -v '^#' || true)"
+  [ "$want" != "$have" ] || return 0
+  if [ -f "$ex" ]; then sed '/^# homenv: begin/,/^# homenv: end/d' "$ex" > "$ex.homenv" 2>/dev/null && mv -f "$ex.homenv" "$ex"; fi
+  [ -n "$want" ] || return 0
+  mkdir -p "$(dirname "$ex")" 2>/dev/null || return 0
+  { echo "# homenv: begin - empty files Docker leaves while an environment runs; this block goes when it stops"
+    printf '%s\n' "$want"
+    echo "# homenv: end"; } >> "$ex" 2>/dev/null || true
+}
 mask_tidy() {
   local list="$ROOT/.homenv/run/masks" f ids
   [ -f "$list" ] || return 0
@@ -1028,6 +1070,7 @@ mask_tidy() {
     if [ -f "$ROOT/$f" ] && [ ! -L "$ROOT/$f" ] && [ ! -s "$ROOT/$f" ]; then rm -f "$ROOT/$f"; fi
   done
   rm -f "$list"
+  mask_exclude
 }
 
 # Build the compose argument list (FILES) and export the variables compose files may use.
@@ -1088,7 +1131,7 @@ prepare_compose() {
     on && k4 == "volumes" && /^ +target: / { v = $0; sub(/^ *target: */, "", v); if (typ == "bind") printf "%s\t%s\t%s\n", svc, src, unq(v); src = ""; typ = "" }')"
   local guard=""
   if [ "$PROTECT_REPO" -eq 1 ]; then
-    guard="$( ( cd "$ROOT" && for f in $PROTECTED_PATHS compose.*.yaml; do if [ -f "$f" ]; then ls -i "$f"; fi; done ) 2>/dev/null | hash_text | cut -c1-16)"
+    guard="$( ( cd "$ROOT" && for f in $PROTECTED_PATHS compose.*.yaml; do if [ -f "$f" ] && ! mask_leftover "$f"; then ls -i "$f"; fi; done ) 2>/dev/null | hash_text | cut -c1-16)"
   fi
   {
     echo "# Generated by homenv on every run. Do not edit."
@@ -1147,6 +1190,7 @@ prepare_compose() {
     done
     if [ "$EGRESS" = "none" ]; then printf 'networks:\n  default:\n    internal: true\n'; fi
   } > "$OVERRIDE"
+  mask_exclude
   FILES+=(-f "$OVERRIDE")
   own_record "$ROOT" "$NAME"
   # One resolved config, kept outside the project. The checks read it and the containers start
@@ -1201,6 +1245,7 @@ proxy_idle_stop() {
   [ "${PROXY_KEEP:-0}" -eq 0 ] || return 0
   ls "$STATE_DIR"/dynamic/routes-*.yaml >/dev/null 2>&1 && return 0
   proxy_running || return 0
+  ! proxy_foreign || return 0
   proxy_dc down >/dev/null 2>&1 || true
 }
 # write_routes: the addresses of the current environment, pointing at its containers by their
@@ -1285,8 +1330,30 @@ write_local_guard() {
 }
 proxy_running() { [ -n "$(docker ps -q --filter name='^homenv-proxy-traefik' --filter status=running)" ]; }
 proxy_ports() { if global_https; then printf '%s and %s' "$(global_port)" "$(global_https_port)"; else global_port; fi; }
+# The ports the running proxy really publishes, read from the container ("80 and 443").
+proxy_published() {
+  docker port "$PROXY_CONTAINER" 2>/dev/null | sed -n 's/.*:\([0-9][0-9]*\)$/\1/p' | sort -un | tr '\n' ' ' | sed 's/ $//; s/ / and /g' || true
+}
+# One machine has one proxy. It carries the settings folder of the homenv that started it, so a
+# second homenv with other settings (another user folder, a test copy) does not replace or stop it.
+proxy_owner() { docker inspect -f '{{index .Config.Labels "homenv.state"}}' "$PROXY_CONTAINER" 2>/dev/null || true; }
+proxy_foreign() {
+  local o; proxy_running || return 1
+  o="$(proxy_owner)"; [ -n "$o" ] && [ "$o" != "$STATE_DIR" ]
+}
+proxy_status_line() {
+  local pub; pub="$(proxy_published)"
+  if proxy_foreign; then
+    printf 'running on port %s, started by another homenv (settings in %s). It does not serve the addresses of this one' "${pub:-(none)}" "$(proxy_owner | LC_ALL=C tr -d '\000-\037\177')"
+  elif [ "$pub" != "$(proxy_ports)" ]; then
+    printf "running on port %s, but the settings say port %s: 'homenv proxy up' applies them" "${pub:-(none)}" "$(proxy_ports)"
+  else printf 'running on port %s' "$pub"; fi
+}
 ensure_proxy() {
   local out
+  if proxy_foreign; then
+    die "the shared proxy on this machine was started by another homenv, with its settings in $(proxy_owner | LC_ALL=C tr -d '\000-\037\177') (this one keeps its settings in $STATE_DIR). One machine has one proxy, and starting it from here would cut the addresses of that homenv's environments. Stop its environments from that homenv ('homenv stop --global'), or use localhost ports here: homenv setup --routing ports"
+  fi
   proxy_running || info "Starting the shared proxy on port $(proxy_ports)..."
   # Always reconcile, so a changed port or HTTPS setting is picked up.
   out="$(proxy_dc up -d --remove-orphans 2>&1)" || { printf '%s\n' "$out" >&2; die "could not start the proxy. If the port is taken, run 'homenv setup --http-port 8080', or use ports only with 'homenv setup --routing ports'."; }
@@ -1298,9 +1365,10 @@ cmd_proxy() {
   case "${1:-status}" in
     up) ensure_proxy; ok "Proxy is up on port $(proxy_ports)." ;;
     down)
+      ! proxy_foreign || die "the proxy that is running was started by another homenv (settings in $(proxy_owner | LC_ALL=C tr -d '\000-\037\177')). Stop it from that homenv."
       proxy_dc down
       ok "Proxy stopped. Domain names stop answering until 'homenv proxy up'; localhost ports keep working." ;;
-    status) if proxy_running; then info "proxy: running on port $(proxy_ports)"; else info "proxy: stopped"; fi ;;
+    status) if proxy_running; then info "proxy: $(proxy_status_line)"; else info "proxy: stopped"; fi ;;
     logs) proxy_dc logs --tail 100 ;;
     *) die "usage: homenv proxy up|down|status|logs" ;;
   esac
@@ -1763,7 +1831,7 @@ cmd_simple() { # stop | down | restart
       info "  $p"; n=$((n+1))
     done
     rm -f "$STATE_DIR"/dynamic/routes-*.yaml
-    if proxy_running; then proxy_dc down >/dev/null 2>&1 || true; info "  shared proxy"; fi
+    if proxy_running && ! proxy_foreign; then proxy_dc down >/dev/null 2>&1 || true; info "  shared proxy"; fi
     if [ "$action" = "stop" ]; then ok "Stopped $n environment(s) on this machine. Their memory is released; data and containers are kept."
     else ok "Removed the containers of $n environment(s) on this machine. Data in each project's .homenv/data is kept."; fi
     return
@@ -1952,13 +2020,28 @@ cmd_seed() {
 }
 
 # --- snapshots: the whole data folder of an environment, saved and restored -----------
+# After a snapshot stopped the environment: start it, give the proxy the containers' new
+# addresses, and return only when it answers again.
+snap_resume() {
+  compose -p "$NAME" start >/dev/null 2>&1 || { warn "could not start $NAME again: run 'homenv up $ENV_NAME'"; return 0; }
+  if [ -f "$(route_file "$NAME")" ]; then write_routes; fi
+  [ -n "$ROUTES" ] && [ "$WAIT" -eq 1 ] || return 0
+  info "Starting $NAME again..."
+  wait_ready || true
+}
 snap_helper() { # snap_helper ARGS... - a small container that can read files of any owner
   docker run --rm "$@"
 }
 cmd_snapshot() {
   local sub="${1:-}"; [ $# -gt 0 ] && shift
   parse_env_args "$@"
-  local name dir file running=0 img="${HOMENV_HELPER_IMAGE:-$IMAGE_HELPER}"
+  local name dir file running=0 img="${HOMENV_HELPER_IMAGE:-$IMAGE_HELPER}" skip="cache"
+  # A folder named 'cache' right under an environment's data is a build cache (the templates keep
+  # module and build caches there). It can be made again, so snapshots leave it out, unless the
+  # project has a service of that name, whose data it then is.
+  snap_skip() {
+    if [ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$NAME" --filter "label=com.docker.compose.service=cache" 2>/dev/null)" ]; then skip="/"; fi
+  }
   case "$sub" in
     list|ls)
       load_project "${ENV_ARG:-dev}"
@@ -1983,10 +2066,12 @@ cmd_snapshot() {
       if docker ps -q --filter "label=com.docker.compose.project=$NAME" | grep -q .; then running=1; fi
       # A database must be stopped while its files are copied, or the copy can be unusable.
       if [ "$running" -eq 1 ]; then info "Pausing $NAME while its data is copied..."; compose -p "$NAME" stop >/dev/null 2>&1 || true; fi
-      snap_helper -v "$DATA:/data:ro" -v "$dir:/out" "$img" sh -c "umask 077; tar -czf '/out/$name.tar.gz' -C /data ." \
+      snap_skip
+      snap_helper -v "$DATA:/data:ro" -v "$dir:/out" "$img" sh -c "umask 077; cd /data || exit 1; set --; for f in * .[!.]* ..?*; do [ -e \"\$f\" ] || [ -L \"\$f\" ] || continue; [ \"\$f\" = '$skip' ] || set -- \"\$@\" \"./\$f\"; done; if [ \$# -eq 0 ]; then mkdir /tmp/empty && tar -czf '/out/$name.tar.gz' -C /tmp/empty .; else tar -czf '/out/$name.tar.gz' \"\$@\"; fi" \
         || { rm -f "${dir:?}/${name:?}.tar.gz"; [ "$running" -eq 0 ] || compose -p "$NAME" start >/dev/null 2>&1; die "could not save the snapshot"; }
-      if [ "$running" -eq 1 ]; then compose -p "$NAME" start >/dev/null 2>&1 || warn "could not start $NAME again: run 'homenv up $ENV_NAME'"; fi
+      if [ "$running" -eq 1 ]; then snap_resume; fi
       ok "Saved the data of '$ENV_NAME' as snapshot '$name' ($(human_bytes "$(wc -c < "$dir/$name.tar.gz" | tr -d ' ')"))."
+      [ "$skip" != "cache" ] || [ ! -d "$DATA/cache" ] || info "Left out: the build cache in .homenv/data/$ENV_NAME/cache (it is made again when needed)."
       info "Go back to it with: homenv snapshot restore $ENV_NAME $name" ;;
     restore)
       need_docker; load_project "${ENV_ARG:-dev}"
@@ -2002,10 +2087,10 @@ cmd_snapshot() {
       fi
       if docker ps -q --filter "label=com.docker.compose.project=$NAME" | grep -q .; then running=1; fi
       if [ "$running" -eq 1 ]; then compose -p "$NAME" stop >/dev/null 2>&1 || true; fi
-      mkdir -p "$DATA"
-      snap_helper -v "$DATA:/data" -v "$(dirname "$file"):/in:ro" "$img" sh -c "find /data -mindepth 1 -delete && tar -xzf '/in/$name.tar.gz' -C /data" \
+      mkdir -p "$DATA"; snap_skip
+      snap_helper -v "$DATA:/data" -v "$(dirname "$file"):/in:ro" "$img" sh -c "find /data -mindepth 1 -maxdepth 1 ! -name '$skip' -exec rm -rf {} + && tar -xzf '/in/$name.tar.gz' -C /data" \
         || die "the restore failed; the data of '$ENV_NAME' may be incomplete. Run the restore again."
-      if [ "$running" -eq 1 ]; then compose -p "$NAME" start >/dev/null 2>&1 || warn "could not start $NAME again: run 'homenv up $ENV_NAME'"; fi
+      if [ "$running" -eq 1 ]; then snap_resume; fi
       ok "Restored the data of '$ENV_NAME' from snapshot '$name'." ;;
     delete|rm)
       load_project "${ENV_ARG:-dev}"
@@ -2212,23 +2297,21 @@ cmd_destroy() {
 cmd_url() {
   parse_env_args "$@"
   load_project "${ENV_ARG:-dev}"
-  local r svc first=1
-  if [ "$JSON" -eq 1 ]; then
-    printf '['
-    for r in $ROUTES; do
-      svc="$(route_svc "$r")"
-      [ $first -eq 1 ] || printf ','; first=0
-      printf '{"service":"%s","url":%s,"local_url":%s}' "$(json_esc "$svc")" \
-        "$(if [ "$USE_DOMAINS" -eq 1 ]; then json_str "$(domain_url "$svc")"; else printf 'null'; fi)" \
-        "$(if [ "$USE_PORTS" -eq 1 ]; then json_str "$(local_url "$svc")"; else printf 'null'; fi)"
-    done
-    printf ']\n'; return 0
-  fi
+  local r svc first=1 lu unknown=0
   for r in $ROUTES; do
     svc="$(route_svc "$r")"
-    if [ "$USE_DOMAINS" -eq 1 ] && [ "$USE_PORTS" -eq 1 ]; then printf '%s\t%s\t%s\n' "$svc" "$(domain_url "$svc")" "$(local_url "$svc")"
-    else printf '%s\t%s\n' "$svc" "$(svc_url "$svc")"; fi
+    lu="-"; if port_known "$svc"; then lu="$(local_url "$svc")"; elif [ "$USE_PORTS" -eq 1 ]; then unknown=1; fi
+    if [ "$JSON" -eq 1 ]; then
+      [ $first -eq 1 ] && printf '['; [ $first -eq 1 ] || printf ','; first=0
+      printf '{"service":"%s","url":%s,"local_url":%s}' "$(json_esc "$svc")" \
+        "$(if [ "$USE_DOMAINS" -eq 1 ]; then json_str "$(domain_url "$svc")"; else printf 'null'; fi)" \
+        "$(if [ "$USE_PORTS" -eq 1 ] && [ "$lu" != "-" ]; then json_str "$lu"; else printf 'null'; fi)"
+    elif [ "$USE_DOMAINS" -eq 1 ] && [ "$USE_PORTS" -eq 1 ]; then printf '%s\t%s\t%s\n' "$svc" "$(domain_url "$svc")" "$lu"
+    elif [ "$USE_DOMAINS" -eq 1 ]; then printf '%s\t%s\n' "$svc" "$(domain_url "$svc")"
+    else printf '%s\t%s\n' "$svc" "$lu"; fi
   done
+  if [ "$JSON" -eq 1 ]; then [ $first -eq 0 ] || printf '['; printf ']\n'; fi
+  [ "$unknown" -eq 0 ] || info "'$NAME' has not been started yet, so it has no localhost port: one is chosen at its first start, and it is not always the one in $PCONF. 'homenv up $ENV_NAME' prints it."
 }
 
 # Show an environment's settings (from homenv.yaml) and where its variables come from
@@ -2413,7 +2496,7 @@ cmd_doctor() {
   if docker compose version >/dev/null 2>&1; then ok "compose: $(docker compose version --short)"; else info "compose: MISSING"; rc=1; fi
   if docker info >/dev/null 2>&1; then
     ok "daemon: reachable ($(docker info --format '{{.NCPU}} CPUs, {{.MemTotal}} bytes RAM' 2>/dev/null))"
-    if proxy_running; then ok "proxy: running on port $(proxy_ports)"; else info "proxy: stopped (starts automatically when a project uses domain names)"; fi
+    if proxy_running; then ok "proxy: $(proxy_status_line)"; else info "proxy: stopped (starts automatically when a project uses domain names)"; fi
   else
     case "$(docker_down_reason)" in
       *"permission denied"*) info "daemon: NOT reachable - this process may not use the Docker socket (permission denied). Docker may be running: a sandboxed shell, such as an agent's, blocks it. Run homenv outside the sandbox." ;;
