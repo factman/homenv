@@ -70,19 +70,6 @@ On the first run of a version, the Deno module downloads that release from JSR, 
 against the published checksum and unpacks it into `~/.cache/homenv/jsr/VERSION`. homenv itself
 still runs in bash.
 
-## GitHub Packages
-
-The same package, under the arcstack organization. It is private unless the organization makes
-it public: you need access and a GitHub token with the `read:packages` scope.
-
-```bash
-npm login --scope=@arcstack --registry=https://npm.pkg.github.com
-```
-
-```bash
-npm install -g @arcstack/homenv@beta
-```
-
 ## git
 
 ```bash

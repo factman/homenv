@@ -91,7 +91,7 @@ publish_lines() {
   echo "  git push origin v$v"
   pre=""; case "$v" in *-beta.*) pre=" --prerelease" ;; esac
   echo "  scripts/release.sh notes $v | gh release create v$v --verify-tag$pre --title \"homenv $v\" --notes-file -"
-  echo "  scripts/publish.sh all      (npm, GitHub Packages and JSR; see docs/guides/developing.md)"
+  echo "  scripts/publish.sh all      (npm and JSR; see docs/guides/developing.md)"
 }
 git -c gpg.format=ssh -c user.signingkey="$key" tag -s "v$v" -m "homenv $v"
 git -c gpg.ssh.allowedSignersFile=release/allowed_signers verify-tag "v$v" >/dev/null 2>&1 \

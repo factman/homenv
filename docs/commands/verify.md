@@ -25,7 +25,7 @@ homenv verify
 | Files | No file was added or changed since that version was checked out |
 | Checksums | Every file matches `release/SHA256SUMS` (releases after 0.7.0) |
 
-A copy installed as a package (npm, npx, JSR, GitHub Packages) has no git tag, so it is checked
+A copy installed as a package (npm, npx, JSR) has no git tag, so it is checked
 another way:
 
 | Check | Passes when |

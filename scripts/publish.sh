@@ -2,21 +2,19 @@
 # Publish the release that is checked out to the package registries. Run from the repository
 # root, at a signed release tag, after scripts/release.sh and after pushing the tag.
 #
-# The package is "@arcstack/homenv" on all three registries.
+# The package is "@arcstack/homenv" on both registries.
 #
 #   scripts/publish.sh npm       the npm registry
-#   scripts/publish.sh github    GitHub Packages (the arcstack organization on GitHub; private by default)
 #   scripts/publish.sh jsr       JSR (for Deno)
-#   scripts/publish.sh all       the three, in that order
+#   scripts/publish.sh all       the two, in that order
 #   scripts/publish.sh check     build the packages and show what each would hold; publish nothing
 #
-# A beta (X.Y.Z-beta.N) goes out under the "beta" tag on npm and GitHub Packages, so
-# "npm install @arcstack/homenv" never picks it and "npm install @arcstack/homenv@beta" does. JSR has no tags: there
+# A beta (X.Y.Z-beta.N) goes out under the "beta" tag on npm, so "npm install @arcstack/homenv"
+# does not pick it once a full release exists, and "npm install @arcstack/homenv@beta" does. JSR has no tags: there
 # a beta is a pre-release version, which a plain "jsr:@arcstack/homenv" does not select.
 #
 # You sign in yourself, once per registry; this script holds no tokens:
 #   npm login
-#   npm login --scope=@arcstack --registry=https://npm.pkg.github.com     (a token with write:packages)
 #   JSR opens a browser page to approve each publish.
 set -euo pipefail
 cd "$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -24,7 +22,7 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 say() { printf '%s\n' "$*"; }
 
 what="${1:-}"
-case "$what" in npm|github|jsr|all|check) ;; *) die "usage: scripts/publish.sh npm | github | jsr | all | check" ;; esac
+case "$what" in npm|jsr|all|check) ;; *) die "usage: scripts/publish.sh npm | jsr | all | check" ;; esac
 command -v npm >/dev/null 2>&1 || die "npm is needed"
 
 v="$(sed -n 's/^HOMENV_VERSION="\(.*\)"/\1/p' bin/homenv)"
@@ -46,10 +44,9 @@ if [ "$what" != "check" ]; then
 fi
 
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
-# Signing in to GitHub Packages points the whole @arcstack scope at GitHub in your npm settings,
-# so each publish names its registry for the scope outright.
+# npm settings can point the @arcstack scope at another registry (an earlier sign-in to GitHub
+# Packages did), so the publish names the npm registry for the scope outright.
 NPMJS="--@arcstack:registry=https://registry.npmjs.org"
-GHPKG="--@arcstack:registry=https://npm.pkg.github.com"
 
 pack() { # pack DIR -> prints the tarball path; DIR is a copy of what npm would publish
   local tgz
@@ -63,12 +60,6 @@ do_npm() {
   say "npm: @arcstack/homenv@$v (tag: $tag)"
   if [ "$what" = "check" ]; then npm publish --dry-run --tag "$tag" "$NPMJS" 2>&1 | tail -6; return; fi
   npm publish --tag "$tag" --access public "$NPMJS"
-}
-
-do_github() {
-  say "GitHub Packages: @arcstack/homenv@$v (tag: $tag)"
-  if [ "$what" = "check" ]; then npm publish --dry-run --tag "$tag" "$GHPKG" 2>&1 | tail -6; return; fi
-  npm publish --tag "$tag" "$GHPKG"
 }
 
 do_jsr() {
@@ -95,9 +86,8 @@ do_jsr() {
 
 case "$what" in
   npm) do_npm ;;
-  github) do_github ;;
   jsr) do_jsr ;;
-  all|check) do_npm; do_github; do_jsr ;;
+  all|check) do_npm; do_jsr ;;
 esac
 if [ "$what" != "check" ]; then
   say ""

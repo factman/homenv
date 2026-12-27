@@ -86,17 +86,14 @@ tree at a signed release tag.
 | Command | Publishes |
 |---|---|
 | `scripts/publish.sh npm` | The npm registry |
-| `scripts/publish.sh github` | GitHub Packages, under the arcstack organization on GitHub. Private unless the organization makes it public |
 | `scripts/publish.sh jsr` | JSR: the Deno entry point `deno/cli.ts` and the npm archive it unpacks |
-| `scripts/publish.sh all` | The three, in that order |
+| `scripts/publish.sh all` | The two, in that order |
 | `scripts/publish.sh check` | Builds each package and shows what it would hold. Publishes nothing |
 
-A beta goes out under the `beta` tag on npm and GitHub Packages, so `npm install @arcstack/homenv`
-never selects it. JSR has no tags; a beta is a pre-release version there.
+A beta goes out under the `beta` tag on npm, so `npm install @arcstack/homenv` never selects
+it once a full release exists. JSR has no tags; a beta is a pre-release version there.
 
-The script holds no tokens. Sign in once per registry yourself: `npm login`, then
-`npm login --scope=@arcstack --registry=https://npm.pkg.github.com` with a GitHub token that has
-the `write:packages` scope. JSR opens a browser page to approve each publish.
+The script holds no tokens. Sign in to npm once yourself with `npm login`. JSR opens a browser page to approve each publish.
 
 What goes into the npm package is the `files` list in `package.json`. npm leaves out any file
 named `.gitignore`, which is why the ignore file every new project gets is stored as

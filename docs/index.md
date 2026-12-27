@@ -45,13 +45,6 @@ With Deno. `VERSION` is on the [Release](release.md) page, for example `0.9.0-be
 deno install -g -A -n homenv jsr:@arcstack/homenv@VERSION
 ```
 
-From GitHub Packages, which needs a token with the `read:packages` scope:
-
-```bash
-npm login --scope=@arcstack --registry=https://npm.pkg.github.com
-npm install -g @arcstack/homenv@beta
-```
-
 With git:
 
 ```bash
