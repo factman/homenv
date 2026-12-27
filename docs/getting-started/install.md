@@ -6,83 +6,74 @@ nav_order: 1
 
 # Install
 
-homenv is one shell script. There are three ways to get it: as a package from npm, as a package
-from JSR for Deno, or as a git checkout. The package is `@arcstack/homenv`; the command it
-installs is `homenv`. All three give you the same `homenv` command.
+homenv is one shell script. The package is `@arcstack/homenv` and the command is `homenv`.
+Every method below gives you the same command. Pick one.
 
-homenv is in beta. A beta version looks like `0.9.0-beta.1`, and every package is published
-under the `beta` tag, so you ask for it by name.
+homenv is in beta. A beta version looks like `0.9.0-beta.1` and is published under the `beta`
+tag, so you ask for it by name.
 
 ## Requirements
 
 | Need | Notes |
 |---|---|
+| macOS or Linux | The package installs on these two only |
 | Docker with the Compose plugin | Docker Desktop on macOS. Other Docker engines work on Linux |
 | git | Used for branches, the prod snapshot and worktrees |
 | bash and curl | Already on macOS and most Linux systems |
-| Node.js with npm, or Deno | Only for the package installs below |
+| Node.js or Deno | Only for the package installs below |
 
-Nothing else. The certificate tool for HTTPS is downloaded by homenv if you turn HTTPS on.
-
-## With npm
+## npm
 
 ```bash
 npm install -g @arcstack/homenv@beta
 ```
 
-This works the same whether Node.js comes from nvm, Homebrew or an installer. With nvm, a global
-package belongs to the Node version that was active when you installed it: after `nvm use` of
-another version, install it again there, or bring your global packages along with
-`nvm install NEW --reinstall-packages-from=OLD`.
+| To | Run |
+|---|---|
+| Try it once, with no install | `npx @arcstack/homenv@beta doctor` |
+| Keep it inside one project | `npm install --save-dev @arcstack/homenv@beta`, then `npx homenv doctor` there |
 
-To keep homenv inside one project instead of installing it for the whole machine, add it to
-that project and run it with npx there:
+With nvm, a global package belongs to the Node version that was active at install. After
+`nvm use` of another version, install it again there.
 
-```bash
-npm install --save-dev @arcstack/homenv@beta
-```
+## pnpm
 
 ```bash
-npx homenv doctor
+pnpm add -g @arcstack/homenv@beta
 ```
 
-To run it once without installing, use npx:
+Inside one project: `pnpm add -D @arcstack/homenv@beta`, then `pnpm exec homenv doctor`.
+
+## yarn
 
 ```bash
-npx @arcstack/homenv@beta doctor
+yarn global add @arcstack/homenv@beta
 ```
 
-npx downloads the package into npm's cache and runs it from there. That suits a first look.
-For daily use install it, so `homenv` is a command of its own and Tab completion can find it.
+Inside one project: `yarn add -D @arcstack/homenv@beta`, then `yarn homenv doctor`.
+`yarn global` is a command of Yarn 1.
 
-[`homenv update`](../commands/update.md) asks the registry for the newest version and installs
-it: globally for a global install, into the project for a copy inside one. `homenv update --check`
-only reports. Use `--global` or `--local` to say which install you mean.
-
-## With Deno
+## Deno
 
 ```bash
 deno install -g -A -n homenv jsr:@arcstack/homenv@VERSION
 ```
 
-Or run it once:
+Replace `VERSION` with the version on the [Release](../release.md) page, for example
+`0.9.0-beta.1`. JSR has no `beta` tag, so you name the version. To run it once:
 
 ```bash
 deno run -A jsr:@arcstack/homenv@VERSION doctor
 ```
 
-Replace `VERSION` with the version on the [Release](../release.md) page, for example
-`0.9.0-beta.1`. JSR has no `beta` tag: a beta is a pre-release version there, and you name it.
+On the first run of a version, the Deno module downloads that release from JSR, checks it
+against the published checksum and unpacks it into `~/.cache/homenv/jsr/VERSION`. homenv itself
+still runs in bash.
 
-The JSR package is a small Deno module. On the first run of a version it downloads that
-release's archive from JSR, checks it against the checksum published with the module, and
-unpacks it into `~/.cache/homenv/jsr/VERSION`. homenv itself still runs in bash.
+## GitHub Packages
 
-## From GitHub Packages
-
-The same package is also on GitHub Packages, under the arcstack organization. It is private
-unless the organization makes it public: you need access to it there and a GitHub token with
-the `read:packages` scope.
+The same package, under the arcstack organization. It is private unless the organization makes
+it public: you need access and a GitHub token with the `read:packages` scope.
 
 ```bash
 npm login --scope=@arcstack --registry=https://npm.pkg.github.com
@@ -92,16 +83,7 @@ npm login --scope=@arcstack --registry=https://npm.pkg.github.com
 npm install -g @arcstack/homenv@beta
 ```
 
-## Check what you installed
-
-```bash
-homenv verify
-```
-
-On a package, [`homenv verify`](../commands/verify.md) checks that the release's checksum list
-is signed by the release key and that every file in the package matches the list.
-
-## With git
+## git
 
 ```bash
 git clone https://github.com/factman/homenv ~/.homenv
@@ -111,16 +93,17 @@ git clone https://github.com/factman/homenv ~/.homenv
 ~/.homenv/install.sh
 ```
 
-Run this way, the installer uses the checkout you just cloned as it is, which is the
-development line. Run `homenv update` afterwards to move to the latest release. When the
-installer does the download itself (the one-line install, once the repository is public), it
-checks out the latest release tag, and falls back to the development line only when there is no
-release yet.
+The installer adds homenv's `bin` folder to your PATH in `~/.zshrc` or `~/.bashrc`, and turns on
+Tab completion. Open a new terminal afterwards.
 
-The installer adds homenv's `bin` folder to your PATH, in `~/.zshrc` or `~/.bashrc`. Set
-`HOMENV_NO_PROFILE=1` to have it print the line instead of writing it.
+| To | Do |
+|---|---|
+| Move from the cloned development line to the latest release | `homenv update` |
+| Install a chosen version | `git clone --branch v0.6.0 https://github.com/factman/homenv ~/.homenv` |
+| Have the installer print the PATH line and not write it | Set `HOMENV_NO_PROFILE=1` |
+| Skip Tab completion | Set `HOMENV_NO_COMPLETION=1` |
 
-Open a new terminal, then:
+## After installing
 
 ```bash
 homenv setup
@@ -133,62 +116,63 @@ homenv doctor
 [`homenv setup`](../commands/setup.md) asks how you want to reach your apps and stores the
 answers. [`homenv doctor`](../commands/doctor.md) confirms everything is in place.
 
+## Check what you installed
+
+```bash
+homenv verify
+```
+
+On a package, [`homenv verify`](../commands/verify.md) checks that the release's checksum list
+is signed by the release key and that every file matches the list.
+
 ## Tab completion
 
-The installer turns it on: next to the PATH line it adds one line to your shell profile
-(`~/.zshrc`, or `~/.bash_profile` / `~/.bashrc` for bash) that loads completion in every new
-terminal. Nothing else is needed.
+The git installer turns it on. For a package install, or to change it later:
 
-- Skip it at install with `HOMENV_NO_COMPLETION=1`. `HOMENV_NO_PROFILE=1` leaves the profile
-  alone altogether.
-- Turn it on or off later with `homenv completion install` and `homenv completion uninstall`.
-  [`homenv setup`](../commands/setup.md) also offers it when it is not set up.
+```bash
+homenv completion install
+```
 
-See [`homenv completion`](../commands/completion.md).
+```bash
+homenv completion uninstall
+```
+
+`homenv setup` also offers it when it is not set up. See
+[`homenv completion`](../commands/completion.md).
 
 ## The short name: henv
 
-`henv` is installed next to `homenv` and is the same command: `henv up`, `henv logs`,
-`henv stop`. Tab completion covers it too. It is a convenience for typing; nothing depends on
-it. The documentation, scripts and AI agents use the full name `homenv`, which cannot be
-mistaken for another program.
+`henv` is installed next to `homenv` and is the same command: `henv up` is `homenv up`. The
+documentation, scripts and AI agents use the full name.
 
-## Updating
+## Update
 
 ```bash
 homenv update
 ```
 
-`homenv update` moves to the newest release. Every project uses the new version at once,
-because the command is global. `homenv update --check` only tells you whether there is one.
-
-| Command | Moves homenv to |
+| Command | Result |
 |---|---|
-| `homenv update` | The newest release |
+| `homenv update --check` | Only says whether there is a newer release |
+| `homenv update` | Moves to the newest release. For an npm install it runs the install for you |
+| `homenv update --global` or `--local` | Says which npm install you mean: the machine's or the project's |
 | `homenv update --to v0.6.0` | That release, and stays there |
-| `homenv update --main` | The development line: the newest code, not a release |
+| `homenv update --main` | A git install only: the development line, not a release |
 
-A copy that is ahead of the newest release, such as a development checkout, is left alone.
-Releases after 0.7.0 are signed. `homenv update` and the installer accept a release only when its
-signature checks out; [`homenv verify`](../commands/verify.md) checks the copy you have.
+Every project uses the new version at once. Releases after 0.7.0 are signed, and
+`homenv update` accepts a release only when its signature checks out. With Deno, `homenv update`
+prints the command for the new version. With a global pnpm or yarn install, running the install
+command again always works. See [`homenv update`](../commands/update.md).
 
-To install a chosen version from the start, clone that tag:
+## Uninstall
 
-```bash
-git clone --branch v0.6.0 https://github.com/factman/homenv ~/.homenv
-```
-
-`HOMENV_REF` does the same when the installer does the download itself: it names the branch or
-tag to install, and the default is the latest release. It has no effect on a checkout that
-already exists.
-
-See [`homenv update`](../commands/update.md).
-
-## Uninstalling
-
-Run [`homenv destroy`](../commands/destroy.md) in each project you want cleaned up, then
-`homenv proxy down`, delete `~/.homenv` and `~/.config/homenv`, and remove the PATH line.
+1. Run [`homenv destroy`](../commands/destroy.md) in each project you want cleaned up.
+2. Run `homenv proxy down`.
+3. Remove the command: `npm uninstall -g @arcstack/homenv` (or the pnpm, yarn or Deno
+   equivalent). For a git install, delete `~/.homenv` and remove the PATH line from your shell
+   profile.
+4. Delete `~/.config/homenv`.
 
 ---
 
-[← Getting started](index.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Quick start →](quick-start.md)
+[← Getting started](index.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Concepts →](concepts.md)

@@ -7,27 +7,30 @@ has_toc: false
 
 # Guides
 
-How the parts work and how to use them for real projects.
+Short pages: what a part is for, the few commands you need, and what not to miss. The full
+detail is in the [Reference](../reference/index.md). To build a project step by step, start
+with the [Quick starts](../quick-start/index.md).
 
 | Page | |
 |---|---|
-| [Routing](routing.md) | How a service becomes reachable from your browser. |
-| [HTTPS](https.md) | HTTPS is off by default and applies to domain names. Localhost ports stay plain `http`. |
-| [Custom domains](custom-domains.md) | `localhost` needs no setup and is the right choice for most people. To use another suffix, its names must resolve to `127.0.0.1`. |
-| [Memory](memory.md) | A limit per service, and a memory and CPU budget per environment. |
-| [Data and volumes](data-and-volumes.md) | Where data lives, named volumes, starting data, snapshots and database backups. |
-| [Branches and environments](branching.md) | Each environment is tied to a branch or to your working tree. How to add more, such as staging, and promote code from one to the next. |
-| [Project layouts](layouts.md) | A project is a folder with a `homenv.yaml`. That one rule covers every repository shape. |
-| [Editing compose files](compose-files.md) | The compose files are ordinary Docker Compose. homenv adds ports, default memory limits and env files on top, so leave those out. |
-| [Adding services](add-ons.md) | Databases, caches, storage buckets, a mail catcher, queues and search, one command each. |
-| [Deploying](deploying.md) | Package an environment into images and a bundle that run on any Docker host, and get them there. |
-| [Publishing options](publishing.md) | Temporary public links: what is built in, ngrok, background links, and other methods. |
-| [Templates](templates.md) | A template is a small, runnable starting point with dev and prod Dockerfile targets. |
-| [Your own templates](custom-templates.md) | Put a folder in `~/.config/homenv/templates/` and it appears in [`homenv templates`](../commands/templates.md) and in the `homenv new` menu. |
-| [Coding agents](coding-agents.md) | homenv is built so a coding agent can run a project without guessing. |
-| [Security](security.md) | What homenv protects, what it does not, and what to check before running someone else's project or putting a bundle on a server. |
-| [Troubleshooting](troubleshooting.md) | Common messages and what to do about them. |
-| [Developing homenv](developing.md) | The repository layout, the tests, and how to add an add-on or cut a release. |
+| [Routing](routing.md) | How a service gets a localhost port and a domain name. |
+| [HTTPS](https.md) | Off by default. Applies to domain names, not to localhost ports. |
+| [Custom domains](custom-domains.md) | A suffix other than `localhost`. |
+| [Memory](memory.md) | A limit per service and a budget per environment. |
+| [Data and volumes](data-and-volumes.md) | Where data lives, starting data, snapshots and backups. |
+| [Branches and environments](branching.md) | Dev, prod and more, each tied to a branch. Promote from one to the next. |
+| [Project layouts](layouts.md) | Standalone, monorepo or several repositories. |
+| [Groups and links](groups-and-links.md) | Connect separate projects, and keep a service private. |
+| [Editing compose files](compose-files.md) | Ordinary Docker Compose. What to leave out. |
+| [Adding services](add-ons.md) | Databases, caches and more with one command, and their passwords. |
+| [Deploying](deploying.md) | Package images and a bundle for a server. |
+| [Publishing options](publishing.md) | A temporary public link for demos and webhooks. |
+| [Templates](templates.md) | The starting points for a new project. |
+| [Your own templates](custom-templates.md) | Make a template of your own. |
+| [Coding agents](coding-agents.md) | What an agent may do, and what waits for you. |
+| [Security](security.md) | What is protected, what is not, and what to check. |
+| [Troubleshooting](troubleshooting.md) | Symptoms and fixes. |
+| [Developing homenv](developing.md) | Work on homenv itself: tests and releases. |
 
 ---
 

@@ -39,6 +39,22 @@ Lookups then need an internet connection.
 domain: test
 ```
 
+## The names you get
+
+Only the suffix changes. The naming rule stays the same:
+
+| | `localhost` | `domain: test` |
+|---|---|---|
+| `prod` | `myapp.localhost` | `myapp.test` |
+| `dev` | `myapp-dev.localhost` | `myapp-dev.test` |
+| Another routed service, `dev` | `api.myapp-dev.localhost` | `api.myapp-dev.test` |
+| In the group `shop`, `prod` | `web.shop.localhost` | `web.shop.test` |
+| In the group `shop`, `dev` | `web-dev.shop.localhost` | `web-dev.shop.test` |
+
+The projects of one [group](groups-and-links.md) should use the same domain, so that they share
+one base name. A group adds one more level to the name, and a wildcard record covers it. See
+[How addresses are named](../reference/address-names.md).
+
 ## Avoid
 
 - `.local`: clashes with network discovery on macOS.

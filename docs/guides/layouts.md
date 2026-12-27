@@ -8,13 +8,19 @@ nav_order: 7
 
 A project is a folder with a `homenv.yaml`. That one rule covers every repository shape.
 
-## Standalone repository
+## In short
 
-One `homenv.yaml` at the root.
+| Shape | homenv form | Dev addresses | Quick start |
+|---|---|---|---|
+| Standalone repository | One `homenv.yaml` at the root | `myapp-dev.localhost` | [Standalone](../quick-start/standalone.md) |
+| Monorepo, one product | One project, each app a service | `web.shop-dev.localhost`, `api.shop-dev.localhost` | [Monorepo](../quick-start/monorepo.md) |
+| Monorepo, several products | One `homenv.yaml` per product | `billing-dev.localhost`, `portal-dev.localhost` | [Monorepo](../quick-start/monorepo.md) |
+| Several repositories | One project per repository | `web-dev.localhost`, `api-dev.localhost` | [Polyrepo](../quick-start/polyrepo.md) |
+| Several repositories, one system | The same, all in one `group:` | `web-dev.shop.localhost`, `api-dev.shop.localhost` | [Microservices](../quick-start/microservices.md) |
+
+Prod drops the environment from the name: `myapp.localhost`, `web.shop.localhost`.
 
 ## Monorepo, one product
-
-One `homenv.yaml` at the root; each app is a service.
 
 ```text
 shop/
@@ -24,9 +30,9 @@ shop/
 └── apps/api
 ```
 
-## Monorepo, several products
+The services call each other by service name, for example `http://api:4000`.
 
-One `homenv.yaml` per product. Each is a separate project with its own environments.
+## Monorepo, several products
 
 ```text
 company/
@@ -34,49 +40,51 @@ company/
 └── products/portal/homenv.yaml
 ```
 
-From the repository root, `--all` runs a command in each:
+Each product is a separate project. From the repository root, `--all` runs a command in each:
 
 ```bash
 homenv up dev --all
 ```
 
-## Several repositories
+## Several repositories, one system
 
-Each repository is its own project. Start the ones you need.
+```yaml
+project: web
+group: shop
+links:
+  - api
+```
 
-## Calling another project
+A container of `web` then calls `api` at `http://api.shop:4000`. See
+[Groups and links](groups-and-links.md).
 
-Projects are isolated. A container has no network path to another project's containers, and the
-shared proxy answers only your machine's own `127.0.0.1` port: a request from a container that
-reaches the proxy directly, over a project network, gets `403 Forbidden`. A request for a name
-the proxy does not serve gets `404`.
+## Choose by who makes the call
 
-| Caller | Reaches another project |
+| Need | Form |
 |---|---|
-| Your browser, or a tool on your machine | Yes, at that project's address, for example `http://api.billing-dev.localhost` |
-| A container | Not over a project network, and not through the proxy's own address |
+| Services that call each other from inside containers | One project, or one group with `links:` in the project that calls |
+| A service only one other project may call, with no address for browsers | Its own project with `private:` and `allow:` |
+| Only the browser calls the other project | `links:` alone, without a group |
+| A shared database | One project |
 
-On Docker Desktop (macOS and Windows) one route remains: a container can call the machine itself at `host.docker.internal`, and there it finds every port the machine publishes on `127.0.0.1`, homenv's included. Docker Desktop provides that route and homenv cannot close it. That includes the proxy's own port: a request sent there with another project's name is answered like one from your browser. A project with `egress: none` has no such route. A service that names
-`host.docker.internal` in its compose file (`extra_hosts`) can therefore reach another project's
-published address. Treat that as a deliberate choice in a project you trust, not as isolation
-you can rely on against code you do not trust.
+## Good to know
 
-So a page in the browser can call the API of another project by its address. Services that must
-call each other from inside containers belong in one project, where they use service names
-(`http://api:4000`). A database is never shared across projects.
+- Projects are isolated. A container has no network path to another project's containers
+  unless a group and a link that you approved open one.
+- No container ever reaches another project's database or other added service.
+- A browser calls another project at its public address, never at a service name. The API must
+  allow the front end's origin (CORS).
+- On Docker Desktop, `host.docker.internal` reaches published ports as a side effect. Do not
+  build on it.
 
-### A front end in one project, an API in another
+## More detail
 
-A browser front end in project `portal` calls an API in project `billing`:
-
-| Step | What to do |
-|---|---|
-| Address | The browser calls the API project's public address, its domain name, for example `http://api.billing-dev.localhost` (`https://` when HTTPS is on). A service name does not work in a browser |
-| CORS | The API must allow the front end's origin. Pass the allowed origin in through the API project's git-ignored `.env.<env>` file |
-| Front end | It reads the API address from its own `.env.<env>` at start. A static production build cannot read a variable at run time. Serve a small run-time config instead, for example a `/config.js` written from the variable when the container starts. Do not bake the address into the image |
-| Environments | One pair of addresses per environment: dev talks to dev, prod to prod |
-| Where the addresses come from | [`homenv url`](../commands/url.md) of the other project. Prefer the domain name: it is known before the first start and never shifts. Read a localhost port only after that environment has started once |
+- [Project layouts in detail](../reference/layouts.md): calls between projects, a front end
+  and an API in two projects.
+- [A monorepo in detail](../reference/monorepo.md) and
+  [Several repositories in detail](../reference/polyrepo.md): addresses, limits, cookies, CORS.
+- [How addresses are named](../reference/address-names.md).
 
 ---
 
-[← Branches and environments](branching.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Editing compose files →](compose-files.md)
+[← Branches and environments](branching.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Groups and links →](groups-and-links.md)

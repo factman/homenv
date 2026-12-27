@@ -28,6 +28,21 @@ answers. It prints one line for each as it does:
 Ready.
 ```
 
+The addresses it prints follow one rule: `prod` answers at the project's plain name, and every
+other environment carries its name.
+
+```text
+myapp-dev is up (memory limits: 768m of 4.0g).
+  app  ->  http://localhost:3000   and   http://myapp-dev.localhost
+```
+
+```text
+myapp-prod is up (memory limits: 128m of 4.0g).
+  app  ->  http://localhost:3001   and   http://myapp.localhost
+```
+
+See [How addresses are named](../reference/address-names.md).
+
 With routing `both`, a service must answer on its localhost port and through the proxy at its
 name. So a request to the name right after `Ready.` reaches the app, not a `Bad Gateway` page
 from a proxy that has not loaded the route yet.
@@ -74,14 +89,15 @@ See [`homenv trust`](trust.md).
 
 Compose settings that reach outside the project need approval too: `privileged`, the host
 network, `cap_add`, a mounted Docker socket, a mount outside the project folder and the others
-listed under [`homenv validate`](validate.md). `up` starts nothing until you have approved the
+listed under [`homenv validate`](validate.md). A few `homenv.yaml` settings count as well, such
+as `group:` with its `allow:`, `links:` and `private:` lists. `up` starts nothing until you have approved the
 exact list for this environment:
 
 ```text
 The compose files of 'dev' ask for more than a normal container gets:
     service "web" mounts /srv/shared, which is outside the project folder
 A container with these settings can read or change things outside /home/you/myapp.
-error: these settings are not approved. Read them, then approve in your own terminal with:  homenv trust
+error: these settings are not approved. A person reads them and approves in their own terminal with:  homenv trust
 ```
 
 On a terminal it asks `Start 'dev' with them?` instead, and a yes is remembered until the list
@@ -105,11 +121,64 @@ Compose runs without your shell's variables, except those the project names unde
 and its apps answer by domain name only.
 
 `up` refuses an environment whose address equals, contains or lies inside the address of
-another running environment:
+another running environment. A project named like a group is one such case:
 
 ```text
-error: the address app.localhost overlaps shop.app.localhost, which belongs to the running environment 'shop-dev'. Change 'project:' or 'domain:' in /home/you/code/app/homenv.yaml.
+error: the address shop.localhost overlaps web.shop.localhost, which belongs to the running environment 'web-prod'. Change 'project:' or 'domain:' in /home/you/code/shop/homenv.yaml.
 ```
+
+### Groups and links
+
+A `group:` in `homenv.yaml` gives the project's addresses a shared base name. It opens no
+network path by itself. A path exists between two projects of a group when one names the other
+under `links:` and the other lets it in: it has no `allow:` list, or the list names the caller.
+
+For each such pair, `up` sets up one network for this environment,
+`homenv-group-<group>.<a>.<b>.<env>`, closed to the outside. It puts both sides on it, whichever
+of the two projects it runs in, so the start order does not matter for the network:
+
+| Side | What joins | Name on the network |
+|---|---|---|
+| The project that is called | The services it offers: its own routed services, and those under `private:` | `<service>.<project>.<group>`, and `<project>.<group>` for the main one |
+| The project that calls | Its own services, those it builds or offers | None |
+| Either | A service added with `homenv add` | Never joins |
+
+When a link or an `allow` entry was removed, `up` takes the network away. It then prints the
+addresses that the containers of the calling projects use:
+
+```text
+api-dev is up (memory limits: 768m of 4.0g).
+  app  ->  http://localhost:4000   and   http://api-dev.shop.localhost
+Inside the group 'shop', containers of the projects that link to this one reach it at:
+  app  ->  http://api.shop:4000
+```
+
+With an `allow:` list the line names the projects, and a service under `private:` is marked:
+
+```text
+upload-dev is up (memory limits: 512m of 4.0g).
+Inside the group 'shop', containers of api reach it at:
+  app  ->  http://upload.shop:3000   (private: no address for browsers)
+```
+
+The group line is one of the settings that need your approval. It covers `group`, `allow`,
+`links` and `private`. Until you approved it, `up` asks at a terminal and refuses elsewhere, as
+for the compose settings above.
+
+For each project under `links:`, `up` passes that project's addresses in as
+`HOMENV_LINK_<PROJECT>_URL` and, inside one group when that project lets this one in,
+`HOMENV_LINK_<PROJECT>_INTERNAL_URL`. A private service has the internal address only. It reads
+them from a record that the other project's `up` left. Containers read variables when they
+start, so run `up` here once more after the other project started. When the other project is not running in
+this environment, `up` warns:
+
+```text
+warning: 'api' has no 'dev' environment running on this machine, so its services and ports are not known. Start it ('homenv up dev' in that project), then run 'homenv up dev' here again.
+```
+
+So for two projects that link to each other, start both, then run `up` once more in the first.
+The values are read at `up`: when the other project's port changes, run `up` here again. See
+[Groups and links](../guides/groups-and-links.md).
 
 `dev` runs the files in your working tree. An environment listed under `branches` in
 `homenv.yaml` (for example `prod: main`) is built from that committed branch, exported to
@@ -175,7 +244,9 @@ homenv up dev --all
 ## How it works
 
 1. It reads `homenv.yaml` and the machine-wide settings, and works out the Compose project name:
-   `<project>-<env>`, plus a suffix in a linked git worktree. It checks the settings it is about
+   `<project>-<env>`, plus a suffix in a linked git worktree. The address is the project's plain
+   name for `prod` and that same `<project>-<env>` for every other environment and for a
+   worktree, then the group's name when `group:` is set, then the domain. It checks the settings it is about
    to use: `domain` must be a plain domain name, `main` a service name, and `memory` and
    `default_memory` sizes, each route `service:port` or `service:port:hostport` in digits, and
    each `branches` value a plain branch name. It stops if the project folder's path holds a
@@ -201,7 +272,8 @@ homenv up dev --all
 5. It writes `.homenv/run/<name>.yaml`, a generated override that is passed to Compose last. It
    gives every service a default `mem_limit` where none is set, the `.env` files as `env_file`
    (unless `inject_env: false`, and never for a service labelled `homenv.inject_env: "false"`,
-   which every added service is), `HOMENV_ENV`, `HOMENV_PROJECT` and `HOMENV_URL_<SERVICE>` under
+   which every added service is), `HOMENV_ENV`, `HOMENV_PROJECT`, `HOMENV_URL_<SERVICE>`, and
+   `HOMENV_GROUP` and the `HOMENV_LINK_*` addresses when the project has a group or links, under
    `environment:` for the same services, a `homenv.project` label on every image it builds, and
    the labels `homenv.project`, `homenv.env` and
    `homenv.root`, and `security_opt: no-new-privileges:true` (unless `no_new_privileges: false`).
@@ -224,7 +296,17 @@ homenv up dev --all
    `docker network connect <name>_default homenv-proxy-traefik-1`, and writes
    `~/.config/homenv/dynamic/routes-<name>.yaml`. That file holds the environment's host names
    and the IP address of each routed container on that network, and it is the only thing the
-   proxy routes from. Then it asks each routed
+   proxy routes from. It writes the record of this environment to
+   `~/.config/homenv/links/<project>-<env>`: its group, `allow`, `links`, the names of its own
+   services, and each service it offers with its port and address. Other projects' `links:`
+   read it. With `group:` set, it then goes through the records of the other projects of the
+   group. For each one that it calls or that calls it, with the called side letting the caller
+   in, it creates the network `homenv-group-<group>.<a>.<b>.<env>` when it is missing
+   (`docker network create --internal`). It connects the offered containers of the called
+   project under the names `<service>.<project>.<group>` and, for the main service,
+   `<project>.<group>`, and the own containers of the calling project with no name. It
+   disconnects any other container from that network, and removes the network of a pair that
+   has no link any more. Then it asks each routed
    service for a page with `curl` once a second: on its localhost port when ports are in use,
    and through the proxy at its name when names are in use. With both, both must answer. On
    the port any HTTP answer counts, even an error page from the app. Through the proxy, `502`,
@@ -251,6 +333,8 @@ Running `up` again is safe: it applies whatever changed.
 ## See also
 
 - [Routing](../guides/routing.md)
+- [How addresses are named](../reference/address-names.md)
+- [Groups and links](../guides/groups-and-links.md)
 - [homenv seed](seed.md)
 - [homenv trust](trust.md)
 - [homenv promote](promote.md)

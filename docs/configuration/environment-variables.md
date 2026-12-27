@@ -163,6 +163,38 @@ homenv env dev
 prints the settings with their values, then each `.env` file with the variable names in it.
 Variable values are never printed. See [`homenv env`](../commands/env.md).
 
+## Service settings: user names and passwords
+
+"What are my database user and password, and how do I change them?" The same command answers
+that. After the variables it lists the settings of your services that are read from variables,
+as the compose files write them:
+
+```text
+Service settings (from the compose files). In ${NAME:-value}, 'value' is the default, used until you set NAME:
+  postgres
+      POSTGRES_USER = ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD = ${POSTGRES_PASSWORD:-localdev}
+      POSTGRES_DB = ${POSTGRES_DB:-app}
+  app
+      DATABASE_URL = postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-localdev}@postgres:5432/${POSTGRES_DB:-app}
+The variables behind them:
+      POSTGRES_USER            not set: the default 'app' is used
+      POSTGRES_PASSWORD        set in .env.local (the value is not shown)
+      POSTGRES_DB              not set: the default 'app' is used
+```
+
+| Question | Answer |
+|---|---|
+| Where is the default? | After `:-` in the compose file. It is public: the compose files are in git |
+| How do I set my own? | Put `NAME=value` in `.env.local` (this machine only, never committed) or `.env.<env>`. Never in `homenv.yaml` |
+| Is my own value shown? | No. Only the file it is set in |
+| How does my app reach the service? | By the service name inside the project, such as `postgres:5432`. The connection variable, here `DATABASE_URL`, already holds it |
+| I changed a database password and it does not work | Most databases fix the password when the data folder is first created. Change it with the database's own command, or start with fresh data |
+
+The defaults are meant for this machine. Set every password yourself before anything is
+reachable from outside. See [Adding services](../reference/add-ons.md#user-names-passwords-and-connection-settings)
+and [Security](../reference/security-model.md#passwords-of-added-services).
+
 ## Values homenv provides
 
 Inside the container of every service that receives the variables (see above):
@@ -172,6 +204,9 @@ Inside the container of every service that receives the variables (see above):
 | `HOMENV_ENV` | `dev` | The environment name |
 | `HOMENV_PROJECT` | `myapp` | The project name |
 | `HOMENV_URL_<SERVICE>` | `http://localhost:3000` | Address of each routed service |
+| `HOMENV_GROUP` | `shop` | The project's group. Only when `group:` is set |
+| `HOMENV_LINK_<PROJECT>_URL` | `http://api-dev.shop.localhost` | The public address of a project named under `links:`. See [Addresses of other projects](#addresses-of-other-projects) |
+| `HOMENV_LINK_<PROJECT>_INTERNAL_URL` | `http://api.shop:4000` | The address a container uses for that project. Only inside one group, and only when that project lets this one in |
 
 In compose files and in `config:` values, also:
 
@@ -180,7 +215,48 @@ In compose files and in `config:` values, also:
 | `HOMENV_DATA` | The environment's data folder. Mount all data under it |
 | `HOMENV_ORIGINS_<SERVICE>` | Every address a service answers on, comma-separated. Use it for CORS |
 | `HOMENV_PORT_<SERVICE>` | The localhost port of a routed service |
-| `HOMENV_HOST`, `HOMENV_DOMAIN`, `HOMENV_ROOT`, `HOMENV_NAME` | Host name, domain suffix, project folder, environment name |
+| `HOMENV_HOST` | The environment's address without the scheme: `myapp-dev.localhost`, `myapp.localhost` for prod, `web-dev.shop.localhost` in a group |
+| `HOMENV_NAME` | The Compose project name, `<project>-<env>`: `myapp-dev`, `myapp-prod` |
+| `HOMENV_DOMAIN`, `HOMENV_ROOT` | Domain suffix, project folder |
+
+## Addresses of other projects
+
+A project that names other projects under [`links:`](homenv-yaml.md#links) gets their addresses
+for the same environment. They reach the same services as `HOMENV_URL_<SERVICE>`, and work as
+`${...}` in compose files.
+
+| Variable | Example | Meaning | Set when |
+|---|---|---|---|
+| `HOMENV_LINK_<PROJECT>_URL` | `https://api-dev.shop.localhost` | The public address of the linked project's main service: what a browser uses | With domain names, always. With `routing: ports`, once the other project is running |
+| `HOMENV_LINK_<PROJECT>_INTERNAL_URL` | `http://api.shop:4000` | The address a container of this project uses | Both projects are in the same [group](homenv-yaml.md#group), the other one lets this one in ([`allow:`](homenv-yaml.md#allow)), and it is running |
+| `HOMENV_LINK_<PROJECT>_<SERVICE>_URL` | `https://admin.api-dev.shop.localhost` | The public address of one routed service of the linked project | The other project is running |
+| `HOMENV_LINK_<PROJECT>_<SERVICE>_INTERNAL_URL` | `http://admin.api.shop:4001` | The container address of that service, routed or [private](homenv-yaml.md#private) | Same group, let in, and the other one is running |
+| `HOMENV_GROUP` | `shop` | This project's group | `group:` is set |
+
+| Rule | |
+|---|---|
+| Names | Upper case, a dash becomes an underscore: the project `my-api` gives `HOMENV_LINK_MY_API_URL` |
+| Environment | Always the same one: `dev` gets the dev addresses, `prod` the prod addresses |
+| Read at | `homenv up`. When the other project's port or services change, run `homenv up` here again |
+| A private service | It has the `..._INTERNAL_URL` variables and no `..._URL`: it has no public address |
+| The other project does not let this one in | Only the public addresses are set. `homenv up` warns: `'upload' does not let this project call it ...` |
+| The other project is not running | Only `HOMENV_LINK_<PROJECT>_URL` is set, from the naming rule, and only with domain names on. `homenv up` warns and tells you to start it |
+| Start order | The network between two projects does not depend on it. The variables do: a container reads them when it starts. When the linked project was not running, start it, then run `homenv up` once more here |
+| See the values | [`homenv env`](../commands/env.md) |
+
+Use the public address in code that runs in a browser and for CORS. Use the internal address
+for a call from one container to another:
+
+```yaml
+# compose.yaml
+services:
+  app:
+    environment:
+      CORS_ORIGIN: ${HOMENV_LINK_WEB_URL}
+      UPLOAD_URL: ${HOMENV_LINK_UPLOAD_INTERNAL_URL}
+```
+
+See [Groups and links](../guides/groups-and-links.md).
 
 ## Variables needed at build time
 

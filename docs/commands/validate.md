@@ -65,6 +65,7 @@ is read-only. So changing a value gives a new entry, and homenv asks again.
 | `no_new_privileges: false` in `homenv.yaml` | `homenv.yaml sets no_new_privileges: false, so a process in a container can gain more rights than it started with` |
 | `named_volumes: true` in `homenv.yaml` | `homenv.yaml sets named_volumes: true, so data can live outside the project folder` |
 | Each name under `pass_env:` in `homenv.yaml` | `homenv.yaml passes your shell's variable NAME into this project (pass_env)` |
+| `group:` in `homenv.yaml`, with `allow:`, `links:` and `private:` | One line: `homenv.yaml joins the group 'NAME'. Who may call this project's services from their containers: only api` (or `every project of that group that links to it`)`. Projects it links to, and calls when they are in that group and let it in: upload` (or `none`), and with `private:` also `. Services offered to the group only, with no address for browsers: app:3000` |
 
 `validate` itself does not fail on these. [`homenv up`](up.md), [`homenv run`](run.md),
 [`homenv build`](build.md) and [`homenv package`](package.md) stop until the list is approved.
@@ -155,8 +156,8 @@ homenv validate --all
    on `0.0.0.0`. Then it scans the resolved services, networks, volumes, secrets and configs
    for the settings in the tables above. Each path is also followed through symbolic links, so
    a link inside the project that leads outside it is found. It adds `protect_repo: false`,
-   `no_new_privileges: false`, `named_volumes: true` and the `pass_env` names from
-   `homenv.yaml`. It
+   `no_new_privileges: false`, `named_volumes: true`, the `pass_env` names and the `group:` line (with `allow:`,
+   `links:` and `private:`) from `homenv.yaml`. It
    prints each one that is never allowed as `error:`. It prints the others as `approved:` when
    their list, sorted, matches the one stored for this environment by
    [`homenv trust`](trust.md), and as `needs approval:` otherwise.

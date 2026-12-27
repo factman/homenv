@@ -24,6 +24,13 @@ main: web
 
 routing: both
 domain: localhost
+group: shop
+links:
+  - upload
+allow:
+  - web
+private:
+  - worker:9000
 memory: 4g
 cpus: 4
 default_memory: 1g
@@ -61,11 +68,15 @@ Only `project` is required.
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `version` | number | `1` | Format version of the file |
-| `project` | text | required | Project name: lowercase letters, digits, dashes. Part of container names, hostnames and paths. The name `homenv` is reserved |
+| `project` | text | required | Project name: lowercase letters, digits, dashes. Part of container names, hostnames and paths. The name `homenv` is reserved. Prod answers at this name alone (`myapp.localhost`); every other environment adds its name (`myapp-dev.localhost`). See [How addresses are named](../reference/address-names.md) |
 | `routes` | list | none | Services reachable from your machine, as `service:port`. The port is what the process listens on inside its container. A third part asks for a specific localhost port: `web:3000:8000`. Ports are digits only; anything else is refused |
-| `main` | text | the only route | The routed service that also answers on the bare name `myapp-dev.localhost`. Must be a service name |
+| `main` | text | the only route | The routed service that also answers on the bare name: `myapp.localhost` for prod, `myapp-dev.localhost` for dev. Must be a service name |
 | `routing` | `ports`, `domains`, `both` | machine setting | How routed services are reached. See [Routing](../guides/routing.md) |
 | `domain` | text | machine setting | Domain suffix for hostnames. A plain domain name: lowercase letters, digits, dots and dashes, such as `localhost` or `test`. Anything else is refused |
+| `group` | text | none | The group this project belongs to: lowercase letters, digits, dashes, and not `homenv`. Projects in separate folders that name the same group share a base name (`web.shop.localhost`, `web-dev.shop.localhost`). It opens no network path by itself. Needs your approval. See [`group`](#group) below |
+| `links` | list | none | Names of other homenv projects on this machine. This project gets their addresses as `HOMENV_LINK_<PROJECT>_URL` variables. Inside a group, its containers can also call each linked project that lets it in. See [`links`](#links) below |
+| `allow` | list | every project of the group that links to this one | Names of the projects of the group that may call this project's services from their containers. Needs `group`. See [`allow`](#allow) below |
+| `private` | list | none | Services offered to the projects that are let in, as `service:port` (the port inside the container), with no address for browsers. Needs `group`. A service cannot be under both `routes` and `private`. See [`private`](#private) below |
 | `memory` | size | machine setting | Memory budget: the `mem_limit`s of one environment's services must add up to no more than this. `0` for none. `BUDGET_MEMORY` in an environment's `config:` section overrides it for that environment |
 | `cpus` | number | none | CPU budget: the `cpus` of one environment's services must add up to no more than this. `0` or absent for none. `BUDGET_CPUS` in an environment's `config:` section overrides it for that environment |
 | `default_memory` | size | machine setting | Limit for a service with no `mem_limit` |
@@ -84,7 +95,7 @@ Only `project` is required.
 | `seed` | list | none | Commands that fill a new environment with starting data. Run in order, once per environment, after its first successful `homenv up`, in every environment, `prod` included: a script that adds demo data tests `HOMENV_ENV` and skips `prod`. An environment that first started before the list existed is not seeded by itself. [`homenv seed`](../commands/seed.md) runs them on demand. No secrets in them. They run on your machine, after you approved them with [`homenv trust`](../commands/trust.md) |
 
 Sizes are written like `512m` or `2g`. homenv checks `project`, `routes`, `branches`, `domain`,
-`main`, `memory` and `default_memory` before it uses them, and stops with an error on a value of
+`main`, `group`, `links`, `memory` and `default_memory` before it uses them, and stops with an error on a value of
 the wrong form. A value that holds a line break never passes.
 
 ```text
@@ -147,9 +158,19 @@ when that file changes, homenv asks again. It does not include what runs further
 a package script or a Makefile target.
 
 Compose settings that reach outside the project need the same kind of approval, per
-environment. So do four settings of this file: `protect_repo: false`,
-`no_new_privileges: false`, `named_volumes: true` and each name under `pass_env:`. See
-[Rules](rules.md).
+environment. So do these settings of this file:
+
+| Setting | Listed by `homenv trust` as |
+|---|---|
+| `protect_repo: false` | `homenv.yaml sets protect_repo: false, so containers can write to .git, .claude and the other files that run or steer tools on this machine` |
+| `no_new_privileges: false` | `homenv.yaml sets no_new_privileges: false, so a process in a container can gain more rights than it started with` |
+| `named_volumes: true` | `homenv.yaml sets named_volumes: true, so data can live outside the project folder` |
+| Each name under `pass_env:` | `homenv.yaml passes your shell's variable NAME into this project (pass_env)` |
+| `group:`, with `allow:`, `links:` and `private:` | One line: `homenv.yaml joins the group 'shop'. Who may call this project's services from their containers: only api. Projects it links to, and calls when they are in that group and let it in: none. Services offered to the group only, with no address for browsers: app:3000` |
+
+A change to `group`, `allow` or `private`, or to `links` in a project that has a group, changes
+that line and needs a new `homenv trust` for each environment. `links:` in a project without a
+group needs no approval. See [Rules](rules.md).
 
 ## no_new_privileges
 
@@ -241,6 +262,93 @@ pass_env:
 Variables for your app belong in `.env` files. See
 [Settings and variables](environment-variables.md).
 
+## group
+
+```yaml
+project: api
+group: shop
+```
+
+A group is for projects in separate folders what a monorepo is for one: several projects that
+form one system.
+
+| | |
+|---|---|
+| Form | One name: lowercase letters, digits and dashes, starting with a letter. Not `homenv` |
+| Members | Every project on this machine that names the same group |
+| Addresses | The group's name sits between the project and the domain: `api.shop.localhost` for prod, `api-dev.shop.localhost` for dev, `admin.api-dev.shop.localhost` for another routed service |
+| Network | None from `group:` alone. A network exists between two projects of the group when one names the other under [`links:`](#links) and the other lets it in ([`allow:`](#allow)). Each such pair has its own network per environment, `homenv-group-<group>.<a>.<b>.<env>`, closed to the outside |
+| On that network | The services the called project offers (its own routed services and those under [`private:`](#private)), and the caller's own services. Never a service added with `homenv add`, such as a database, a cache, a queue, a mail catcher or a database browser |
+| Names on that network | An offered service answers as `<service>.<project>.<group>`, the main service also as `<project>.<group>`, on its container port over plain HTTP: `http://api.shop:4000` |
+| Approval | Listed by [`homenv trust`](../commands/trust.md) as `homenv.yaml joins the group 'shop'. Who may call this project's services from their containers: ...`. `homenv up` stops until you approved, for each environment |
+| A git worktree | Only calls: it joins where the project itself is let in, and offers nothing. It needs its own approval |
+| Overlap | A group cannot have the name of a project on the machine: `shop.localhost` and `web.shop.localhost` overlap, and the second to start is refused |
+
+See [Groups and links](../guides/groups-and-links.md) and
+[Several repositories, one system](../reference/polyrepo.md).
+
+## allow
+
+```yaml
+project: upload
+group: shop
+allow:
+  - api
+```
+
+| | |
+|---|---|
+| Form | A list of project names |
+| Needs | `group`. Without it homenv stops with `'allow' in ... needs a 'group'` |
+| Without it | Every project of the same group that names this one under `links:` may call it |
+| With it | Only the projects it names, when they are in the group and link to this one |
+| Approval | Part of the group line. A change needs a new `homenv trust` |
+
+## private
+
+```yaml
+project: upload
+group: shop
+private:
+  - app:3000
+```
+
+| | |
+|---|---|
+| Form | A list of `service:port`. The port is the one the process listens on inside its container |
+| Needs | `group`. Without it homenv stops with `'private' in ... needs a 'group'` |
+| Not allowed | A service that is also under `routes`: `'app' is under both 'routes' and 'private'` |
+| Address for browsers | None. The service is not in the proxy |
+| Address for projects that link to this one and are let in | `http://<service>.<project>.<group>:<port>`, for example `http://app.upload.shop:3000` |
+| The project's own name | A project with no `routes` and no `main` that offers exactly one service also answers as `<project>.<group>`: `http://upload.shop:3000` |
+| Variables in the linking project | `HOMENV_LINK_<PROJECT>_<SERVICE>_INTERNAL_URL`, and `HOMENV_LINK_<PROJECT>_INTERNAL_URL` for the main one. No `..._URL` |
+| Approval | Part of the group line. A change needs a new `homenv trust` |
+
+Inside one project no setting is needed: a service that is not under `routes` has no address
+and is reached by its service name. See
+[A service with no address](../reference/monorepo.md#a-service-with-no-address).
+
+## links
+
+```yaml
+links:
+  - api
+  - upload
+```
+
+| | |
+|---|---|
+| Form | A list of project names: the `project:` of other homenv projects on this machine. Not paths, and not this project's own name |
+| Gives | For the same environment: `HOMENV_LINK_<PROJECT>_URL`, the public address of that project's main service. Inside one group, when the linked project lets this one in, also `HOMENV_LINK_<PROJECT>_INTERNAL_URL`, the address a container uses. And both for each offered service, as `HOMENV_LINK_<PROJECT>_<SERVICE>_URL` and `..._INTERNAL_URL`. A private service has no `..._URL` |
+| Network path | Inside a group, a link also asks for a path to the linked project. It exists when that project is in the same group and lets this one in. Either project's `homenv up` sets it up |
+| Names | Upper case, with a dash turned into an underscore: `my-api` gives `HOMENV_LINK_MY_API_URL` |
+| Filled | At `homenv up`, from a record the other project's `homenv up` left. If the other project is not running in that environment, only `HOMENV_LINK_<PROJECT>_URL` is set, and only with domain names on. `homenv up` then tells you to start it and run `homenv up` here again |
+| Approval | None without a group: a link then passes addresses and opens no network path. In a project with a group, the links are part of the group line |
+| See them | [`homenv env`](../commands/env.md) |
+
+See [Settings and variables](environment-variables.md#addresses-of-other-projects) and
+[Groups and links](../guides/groups-and-links.md).
+
 ## egress
 
 ```yaml
@@ -260,6 +368,7 @@ With `egress: none`:
 | Localhost ports | Not published. Docker cannot publish ports on a closed network |
 | Images | Still pulled and built as usual. Pulls and builds do not run on the project's network |
 | Inside containers | Services reach each other by service name as before. An install that downloads at run time, such as `homenv run app npm install`, fails |
+| In a group | Calls to and from linked projects still work. The networks between projects are closed too |
 
 Use it for a project whose code you do not fully trust, or when a coding agent runs commands in
 containers that hold secrets. See [Security](../guides/security.md).
@@ -267,7 +376,7 @@ containers that hold secrets. See [Security](../guides/security.md).
 ## Format
 
 The file is a small subset of YAML: top-level `key: value` pairs, simple lists (`routes`,
-`check`, `seed`, `pass_env`), the `branches:`
+`check`, `seed`, `pass_env`, `links`), the `branches:`
 map (one level) and the `config:` section (two levels). Nothing else is nested. Quote a list item that contains a colon followed by a space.
 
 ## Editor help

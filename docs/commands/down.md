@@ -60,6 +60,10 @@ homenv down dev --all
    `Closed the public link(s) of <name>.`
 3. It runs `docker compose -p <name> down --remove-orphans`. The environment is addressed by
    name and no compose file is read, so this works even if the files changed since `up`.
+4. It deletes the record that other projects' `links:` read,
+   `~/.config/homenv/links/<project>-<env>`, and removes every network between two projects of a group
+   (`homenv-group-<group>.<a>.<b>.<env>`) of which one project has no containers any more. See
+   [Groups and links](../guides/groups-and-links.md).
 
 The files in `.homenv/run/` stay, including `<name>.ports`, so the next
 [`homenv up`](up.md) tries the same localhost ports again.

@@ -20,6 +20,11 @@ One line per routed service, tab-separated: the service, then its domain name an
 localhost address (one column only when a single routing mode is in use). It works whether or
 not the environment is running.
 
+The domain name of `prod` is the project's plain name, `myapp.localhost`. Every other
+environment carries its name: `myapp-dev.localhost`. In a group the group's name follows:
+`web.shop.localhost`, `web-dev.shop.localhost`. See
+[How addresses are named](../reference/address-names.md).
+
 The domain name is known before the first start and never shifts. The localhost port is chosen
 at the environment's first [`homenv up`](up.md): the preferred port from `homenv.yaml`, or the
 next free one. Before that first start there is no port to show. The localhost column holds `-`,
@@ -52,6 +57,14 @@ homenv url dev --json
 [{"service":"app","url":"http://myapp-dev.localhost","local_url":"http://localhost:3000"}]
 ```
 
+```bash
+homenv url prod --json
+```
+
+```json
+[{"service":"app","url":"http://myapp.localhost","local_url":"http://localhost:3001"}]
+```
+
 `url` is the domain name and `local_url` the localhost address. Each is `null` when that
 routing mode is off. `local_url` is also `null` before the environment's first start.
 
@@ -65,8 +78,12 @@ open "$(homenv url dev | head -1 | cut -f2)"
 
 It reads `homenv.yaml` and the machine-wide settings, and never asks Docker.
 
-- The domain name is `<project>-<env>.<domain>` for the main service and
-  `<service>.<project>-<env>.<domain>` for the others. The scheme is `https` when HTTPS is on. A
+- The domain name is `<project>.<domain>` for the main service of `prod` and
+  `<project>-<env>.<domain>` for the main service of any other environment. Another routed
+  service is a subdomain of that name: `<service>.<project>.<domain>` or
+  `<service>.<project>-<env>.<domain>`. With `group:` set, the group's name sits before the
+  domain: `<project>.<group>.<domain>`. A git worktree keeps `<project>-<env>-<worktree>` in
+  every environment. The scheme is `https` when HTTPS is on. A
   port is added when the proxy is not on the standard one.
 - The localhost port is read from `.homenv/run/<name>.ports`, the file
   [`homenv up`](up.md) writes when it assigns ports. If the service is not in that file yet, no
@@ -76,8 +93,12 @@ It reads `homenv.yaml` and the machine-wide settings, and never asks Docker.
 
 - Ports can shift when another environment holds them, so read addresses from here rather than
   assuming them.
-- To link two projects, prefer the domain name. If you need the port of another project, read
-  it after that project's environment has started once, never before.
+- To give one project the address of another, name it under `links:` in `homenv.yaml`. homenv
+  then passes the address in as `HOMENV_LINK_<PROJECT>_URL`, so nothing is copied by hand. See
+  [Groups and links](../guides/groups-and-links.md).
+- `homenv url` prints public addresses only. A service under `private:` has none. The address
+  that a container of a linking project uses, such as `http://api.shop:4000`, is printed by
+  `homenv up` of the called project and shown by `homenv env` in the project that links to it.
 
 ---
 

@@ -7,13 +7,15 @@ has_toc: false
 
 # Getting started
 
-Install homenv, create a first project, and learn the handful of ideas it is built on.
+Install homenv, then learn the handful of ideas it is built on.
 
 | Page | |
 |---|---|
-| [Install](install.md) | homenv is one shell script. Installing it means cloning the repository and putting its `bin` folder on your PATH. |
-| [Quick start](quick-start.md) | Five minutes from nothing to a running project with a dev and a prod environment. |
-| [Concepts](concepts.md) |  |
+| [Install](install.md) | Every way to install homenv, and how to check, update and remove it. |
+| [Concepts](concepts.md) | Project, environment, routes, data, groups and links, each in a few lines. |
+
+Ready to run something? Go to the [Quick starts](../quick-start/index.md) and pick the recipe
+that matches your project.
 
 ---
 

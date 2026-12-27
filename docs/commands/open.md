@@ -28,7 +28,7 @@ It opens the `localhost` port when ports are in use, and the domain name otherwi
 |---|---|
 | `ENV` | Environment name. Defaults to `dev` |
 | `SERVICE` | A service listed under `routes`. Defaults to the main service |
-| `--domain` | Open the domain name (`myapp-dev.localhost`) instead of the localhost port |
+| `--domain` | Open the domain name (`myapp-dev.localhost`, or `myapp.localhost` for prod) instead of the localhost port |
 
 ## Examples
 
@@ -56,8 +56,10 @@ homenv open prod --domain
    entry under `routes`. The service must be listed under `routes`.
 2. It works out the address without asking Docker. The localhost port comes from
    `.homenv/run/<name>.ports`, which [`homenv up`](up.md) writes; before the first `up` it is the
-   port from the route. The domain name is `<project>-<env>.<domain>` for the main service and
-   `<service>.<project>-<env>.<domain>` for the others.
+   port from the route. The domain name is `<project>.<domain>` for the main service of `prod`,
+   `<project>-<env>.<domain>` for the main service of any other environment, and
+   `<service>.` in front of that for the others. See
+   [How addresses are named](../reference/address-names.md).
 3. It hands the address to the system opener: `open` on macOS; elsewhere `wslview` when that
    exists, else `xdg-open`.
 

@@ -8,6 +8,14 @@ nav_order: 1
 
 How a service becomes reachable from your browser.
 
+## In short
+
+- List a service under `routes` and it gets a localhost port, a domain name, or both.
+- Services that are not listed stay private to the project.
+- Dev and prod run side by side: each has its own port and its own name.
+- [`homenv url`](../commands/url.md) prints the real addresses. Never write `ports:` in a
+  compose file.
+
 ## Declare routes
 
 ```yaml
@@ -17,105 +25,54 @@ routes:
 main: web
 ```
 
-The process must listen on `0.0.0.0`, not `127.0.0.1`. Services not listed stay private.
+The process must listen on `0.0.0.0`, not `127.0.0.1`.
 
 ## Pick a mode
 
 | `routing` | Addresses | Uses the proxy |
 |---|---|---|
 | `ports` | `http://localhost:3000` | no |
-| `domains` | `http://myapp-dev.localhost`, `http://api.myapp-dev.localhost` | yes |
+| `domains` | `http://myapp-dev.localhost`, `http://myapp.localhost` | yes |
 | `both` (default) | both | yes |
 
 Set it for the machine with `homenv setup --routing`, or per project in `homenv.yaml`.
 
-## Ports
+## How addresses are named
 
-homenv publishes each routed service on `127.0.0.1`, so nothing is exposed to your network.
+| Name | Reaches | Example |
+|---|---|---|
+| `<project>.<domain>` | The main service of `prod` | `myapp.localhost` |
+| `<project>-<env>.<domain>` | The main service of any other environment | `myapp-dev.localhost` |
+| `<service>.<project>-<env>.<domain>` | Any routed service | `api.myapp-dev.localhost` |
+| `<project>-<env>.<group>.<domain>` | A project in a [group](groups-and-links.md) | `web-dev.shop.localhost` |
+| `<project>-<env>-<worktree>.<domain>` | A git worktree, `prod` included | `myapp-dev-fix-login.localhost` |
 
-- It asks for the port you declared: the third part of the route, else the container port.
-- If another environment holds that port, even a stopped one, or another program is listening,
-  it takes the next free port and tells you.
-- The choice is remembered, so an environment keeps its port across restarts.
-- The port is chosen at the environment's first `homenv up`. Before that,
-  [`homenv url`](../commands/url.md) shows `-` in place of a localhost address. The domain name
-  is known before the first start and never shifts.
+Only the address drops the environment for prod. Containers and commands still say
+`myapp-prod`. `*.localhost` resolves to your own machine with no setup.
 
-This is why dev and prod of the same project run side by side: dev gets 3000, prod gets 3001.
-Never write `ports:` in a compose file; read the address from [`homenv url`](../commands/url.md).
-
-## Domain names
-
-| Name | Reaches |
-|---|---|
-| `<service>.<project>-<env>.<domain>` | Any routed service |
-| `<project>-<env>.<domain>` | The `main` service, or the only routed one |
-| `<project>-<env>-<worktree>.<domain>` | The same, in a git worktree |
-
-`*.localhost` resolves to your own machine with no setup. A request reaches the shared proxy on
-port 80 (or 443) and is forwarded to the right container by its hostname.
-
-The proxy knows the names from files that homenv writes in its own folder:
-`~/.config/homenv/dynamic/routes-<project>-<env>.yaml`, one per running routed environment.
-[`homenv up`](../commands/up.md) and [`homenv restart`](../commands/restart.md) write the file.
-It points at each routed container by its IP address on the environment's own network.
-Stopping, removing or destroying the environment deletes it. homenv puts no proxy labels on
-containers, and the proxy does not read any, so a label or a network alias in another project
-cannot add an address or take one over.
-
-## Networks
-
-Every environment has its own network, `<project>-<env>_default`. Projects do not share one.
-
-| Who | Is on |
-|---|---|
-| The services of `myapp-dev` | `myapp-dev_default` only |
-| The services of `shop-dev` | `shop-dev_default` only |
-| The proxy | Its own network, plus the network of every running environment that has routes and uses domain names |
-
-The proxy joins an environment's network when that environment starts
-(`docker network connect`), and leaves it when the environment is stopped, removed or
-destroyed. So the proxy reaches every routed service, and the containers of one project cannot
-reach the containers of another.
-
-Four things to know:
-
-- The proxy answers only requests that come in through your machine's own `127.0.0.1` port. A
-  request from a container that reaches the proxy directly, over a project network, gets
-  `403 Forbidden`. A request for a name the proxy does not serve gets `404`. So a container
-  cannot use the proxy to reach another project, or its own project's domain names. Inside a
-  project, call a service by its service name.
-- The proxy stops and is removed by itself when the last routed environment is stopped.
-  `homenv up` starts it again.
-- A recreated proxy container starts with no connections. `homenv up` and `homenv proxy up`
-  connect it to every running routed environment again. If a name answers `404` after the
-  proxy was restarted by hand, run one of the two.
-- A machine has one proxy, and it belongs to the homenv that started it. A second homenv that
-  keeps its settings in another folder (another user folder, or a test copy with its own
-  `HOMENV_CONFIG`) does not replace or stop it. There, `homenv up` with domain names stops with
-  `the shared proxy on this machine was started by another homenv`. Stop the environments of
-  that homenv from that homenv (`homenv stop --global`), or use localhost ports here:
-  `homenv setup --routing ports`. Two installs that share `~/.config/homenv` are one homenv.
-
-The proxy has no access to Docker. Nothing mounts the Docker socket. See
-[`homenv proxy`](../commands/proxy.md) and [Security](security.md).
-
-## Calls between services
+## Which address to call
 
 | Caller | Address to use |
 |---|---|
 | Your browser, or a tool on your machine | `HOMENV_URL_<SERVICE>` or the localhost port |
 | Another service in the same project | `http://<service>:<port>`, for example `http://api:4000` |
-| A service in another project | No shared network, and the proxy answers `403 Forbidden` to a container that reaches it directly (on Docker Desktop, `host.docker.internal` still reaches published ports, the proxy's included). Only your browser and tools on your machine reach that project's addresses. See [Project layouts](layouts.md) |
+| A container of another project | No path, unless both are in a group and linked. See [Groups and links](groups-and-links.md) |
 
-For CORS, allow every address a front end answers on with `HOMENV_ORIGINS_<SERVICE>`.
+## Good to know
 
-## Dev servers that check the host
+- Ports listen on `127.0.0.1` only. Nothing is exposed to your network.
+- A localhost port is chosen at the first `homenv up` and can shift when another program takes
+  it. A domain name is known before the first start and never shifts. Store the domain name.
+- A container cannot use the proxy to reach another project: it gets `403 Forbidden`.
+- A name answers `404` when the environment is not running or the service is not under
+  `routes`.
+- Vite and Angular refuse unknown host names. Allow `.localhost` in the dev server config.
 
-Vite and Angular refuse requests for unknown host names. The templates already allow the
-project's names; in your own setup allow `.localhost` (or your domain) in the dev server config.
+## More detail
 
-See also [HTTPS](https.md) and [Custom domains](custom-domains.md).
+- [How addresses are named](../reference/address-names.md): every form, renaming, overlaps.
+- [Routing in detail](../reference/routing.md): ports, the proxy, networks, CORS.
+- [HTTPS](https.md) and [Custom domains](custom-domains.md).
 
 ---
 

@@ -71,6 +71,7 @@ commands, and is asked again whenever the list changes.
 | `no_new_privileges: false` in `homenv.yaml` | A process in a container can gain more rights than it started with |
 | `named_volumes: true` in `homenv.yaml` | Data can live outside the project folder |
 | Each name under `pass_env:` in `homenv.yaml` | Compose files can read that variable from your shell |
+| `group:` in `homenv.yaml`, with its `allow:`, `links:` and `private:` lists | The line says who may call this project's services from their containers, which projects it calls, and which services it offers with no address for browsers. A change to any of them asks again. See [Groups and links](../guides/groups-and-links.md) |
 
 ## Warnings
 

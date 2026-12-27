@@ -102,9 +102,32 @@ The lists are printed with control characters removed.
 Some settings let a container reach outside the project: `privileged`, the host network,
 `cap_add`, a mounted Docker socket, a mount outside the project folder, a network or volume
 that is not the project's own, and the others listed under [`homenv validate`](validate.md).
-Four `homenv.yaml` settings count as well: `protect_repo: false`, `no_new_privileges: false`,
-`named_volumes: true` and each name under `pass_env:`. homenv starts an environment that has
+These `homenv.yaml` settings count as well: `protect_repo: false`, `no_new_privileges: false`,
+`named_volumes: true`, each name under `pass_env:`, and `group:` with its `allow:`, `links:` and
+`private:` lists. homenv starts an environment that has
 such settings only after you approved the exact list for that environment.
+
+A project that names a group is listed like this, for each of its environments. Here the
+project `upload`, which only `api` may call:
+
+```text
+The compose files of 'dev' ask for more than a normal container gets:
+    homenv.yaml joins the group 'shop'. Who may call this project's services from their containers: only api. Projects it links to, and calls when they are in that group and let it in: none. Services offered to the group only, with no address for browsers: app:3000
+Allow these for 'dev'? [y/N]:
+```
+
+| Part of the line | From | Reads |
+|---|---|---|
+| `joins the group 'shop'` | `group:` | The group's name |
+| `Who may call this project's services from their containers:` | `allow:` | `only api`, or `every project of that group that links to it` when there is no `allow:` list |
+| `Projects it links to, and calls when they are in that group and let it in:` | `links:` | The names, or `none` |
+| `Services offered to the group only, with no address for browsers:` | `private:` | The `service:port` entries. Left out when there are none |
+
+Read who may call the project before you approve: their containers can then open any port its
+offered services listen on. A database or any other added service is never offered. Changing
+`group`, `allow` or `private`, or `links` in a project that has a group, changes the line, so
+it needs a new `homenv trust` for each environment. `links:` in a project without a group
+needs no approval. See [Groups and links](../guides/groups-and-links.md).
 
 ### Git worktrees
 
@@ -120,7 +143,7 @@ This folder is a git worktree of /home/you/code/myapp, which is approved on this
 |---|---|
 | The project | Approved, when the main checkout is approved and the agent files (`.claude/settings.json`, `.mcp.json`, `.claude/hooks`, `commands`, `agents`, `skills`) are the same as approved there |
 | `seed:` and `check:` commands | Approved, each list on its own, when its lines and the files they name are the same as approved in the main checkout |
-| Compose settings | Not taken over. Run `homenv trust` in the worktree folder |
+| Compose settings, and the `homenv.yaml` settings that count with them, such as `group:` with `allow:`, `links:` and `private:` | Not taken over. Run `homenv trust` in the worktree folder |
 
 When the agent files differ, or the main checkout was never approved, the worktree needs your
 `homenv trust` in its own folder, like any unknown project. Only a real worktree counts, one

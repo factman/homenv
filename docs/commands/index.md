@@ -64,4 +64,4 @@ Inside a project, `ENV` defaults to `dev`.
 
 ---
 
-[← Concepts](../getting-started/concepts.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv setup →](setup.md)
+[← With a coding agent](../quick-start/with-an-agent.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [homenv setup →](setup.md)

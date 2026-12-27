@@ -61,6 +61,12 @@ homenv stop dev --all
 3. It runs `docker compose -p <name> stop`. The environment is addressed by name and no compose
    file is read, so this works even if the files changed since `up`.
 
+Step 2 also deletes the record that other projects' `links:` read,
+`~/.config/homenv/links/<project>-<env>`. A project that links to this one and runs
+`homenv up` while it is stopped gets its public address only, with a warning, and the network
+between the two is taken away until this one starts again. See
+[Groups and links](../guides/groups-and-links.md).
+
 The ports stay reserved because the stopped containers keep their `homenv.hostports` label.
 When another environment starts, [`homenv up`](up.md) reads that label from every homenv
 container, stopped ones included, and skips those ports.

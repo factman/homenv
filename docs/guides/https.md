@@ -22,6 +22,12 @@ homenv setup --https
 3. From then on [`homenv up`](../commands/up.md) creates a certificate per environment, serves
    routed services on `https://`, and redirects `http://` names to it.
 
+The certificate covers the environment's base name and the names one level below it:
+`myapp.localhost` and `*.myapp.localhost` for prod, `myapp-dev.localhost` and
+`*.myapp-dev.localhost` for dev. In a [group](groups-and-links.md) each project has its own, for
+example `api.shop.localhost` and `*.api.shop.localhost`. When an address changes, the next
+`homenv up` makes a new certificate. See [How addresses are named](../reference/address-names.md).
+
 ## Turn it off
 
 ```bash
@@ -45,6 +51,9 @@ services:
 ```
 
 Calls between services of one project use plain HTTP by service name and need none of this.
+Neither do calls from one project to another that it links to in a
+[group](groups-and-links.md): they use plain HTTP on a network of the two projects' own, for
+example `http://api.shop:4000`.
 
 ## The certificate authority and its key
 

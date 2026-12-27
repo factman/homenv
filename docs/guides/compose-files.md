@@ -69,4 +69,4 @@ See [Rules](../configuration/rules.md) and
 
 ---
 
-[← Project layouts](layouts.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Adding services →](add-ons.md)
+[← Groups and links](groups-and-links.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Adding services →](add-ons.md)

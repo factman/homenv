@@ -41,7 +41,17 @@ Prints, for one environment:
 - its **variables**: each `.env` file that is read, in order (later ones win), and the variable
   names in it
 
-Variable values are never printed, so the output is safe to paste. `ENV` defaults to `dev`.
+- its **service settings**: the settings of your services that are read from variables, such
+  as a database's user and password, with their defaults. See
+  [Service settings](#service-settings)
+
+A value you set yourself is never printed, so the output is safe to paste. `ENV` defaults to
+`dev`.
+
+In a project that sets `group:` or `links:` in `homenv.yaml`, two more parts follow: the group
+with the environment's address, who may call the project and its private services, and the
+link variables with their values. Those values are addresses of other projects, not secrets.
+See [The group and the links](#the-group-and-the-links).
 
 ```bash
 homenv env
@@ -59,6 +69,94 @@ Variables (dotenv files, later ones winning; names only):
       STRIPE_SECRET_KEY
 ```
 
+### Service settings
+
+This part answers "what are my database user and password, and how do I change them".
+
+```text
+Service settings (from the compose files). In ${NAME:-value}, 'value' is the default, used until you set NAME:
+  postgres
+      POSTGRES_USER = ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD = ${POSTGRES_PASSWORD:-localdev}
+      POSTGRES_DB = ${POSTGRES_DB:-app}
+  app
+      DATABASE_URL = postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-localdev}@postgres:5432/${POSTGRES_DB:-app}
+The variables behind them:
+      POSTGRES_USER            not set: the default 'app' is used
+      POSTGRES_PASSWORD        set in .env.local (the value is not shown)
+      POSTGRES_DB              not set: the default 'app' is used
+To change one, set it in .env.local (this machine only, never committed) or .env.dev. Inside the project a service is reached by its name, such as postgres:5432.
+The defaults are public and meant for this machine. Set every password yourself before anything is reachable from outside.
+```
+
+| | |
+|---|---|
+| Read from | `compose.yaml`, every file in `compose.d/`, and `compose.<env>.yaml` |
+| Listed | Every entry under a service's `environment:` that reads a variable other than a `HOMENV_*` one |
+| Shown as | The text of the compose file. In `${NAME:-value}`, `value` is the default |
+| A default | Shown. It is public: it sits in the compose file, in git |
+| A value you set | Never shown. Only the file it is set in: `set in .env.local (the value is not shown)` |
+| A variable with no default that is not set | `not set, and it has no default` |
+| No such entry in the project | The part is left out |
+
+| To | Do |
+|---|---|
+| Use the database from your app | Read the connection variable, here `DATABASE_URL`. Inside the project the service is reached by its name, such as `postgres:5432` |
+| Change the user, password or database name | Set the variable in `.env.local` (this machine only, never committed) or `.env.<env>`. Not in `homenv.yaml`, which is in git |
+| Change the password of a database that already has data | Most databases fix the password when the data folder is first created. Use the database's own command, or delete that service's folder in `.homenv/data/<env>/` and start again |
+
+The defaults are placeholders for this machine. See
+[Adding services](../reference/add-ons.md#user-names-passwords-and-connection-settings) and
+[Security](../reference/security-model.md#passwords-of-added-services).
+
+### The group and the links
+
+```bash
+homenv env dev
+```
+
+In `api`, which links to `upload`:
+
+```text
+Group: shop  (address api-dev.shop.localhost)
+  May call this project from their containers: every project of the group that links to it
+Links (addresses of other projects, passed in like the variables above):
+  HOMENV_LINK_UPLOAD_APP_INTERNAL_URL = http://app.upload.shop:3000
+  HOMENV_LINK_UPLOAD_INTERNAL_URL = http://upload.shop:3000
+```
+
+In `upload`:
+
+```text
+Group: shop
+  May call this project from their containers: only api
+  Private services (no address for browsers): app:3000
+```
+
+In `web`, which links to `api`, before `api` was started:
+
+```text
+Group: shop  (address web-dev.shop.localhost)
+  May call this project from their containers: every project of the group that links to it
+Links (addresses of other projects, passed in like the variables above):
+  HOMENV_LINK_API_URL = http://api-dev.shop.localhost
+  note: 'api' has no 'dev' environment running on this machine, so its services and ports are not known. Start it ('homenv up dev' in that project), then run 'homenv up dev' here again.
+```
+
+| Line | Meaning |
+|---|---|
+| `Group:` | The group this project is in, and the address the naming rule gives this environment |
+| `May call this project from their containers:` | `only ...` with the names under `allow:`, or `every project of the group that links to it` |
+| `Private services (no address for browsers):` | The entries under `private:`. Left out when there are none |
+| `HOMENV_LINK_<PROJECT>_URL` | The public address of the linked project's main service. Not set for a private service |
+| `HOMENV_LINK_<PROJECT>_INTERNAL_URL` | The address a container uses. Only when both projects are in the same group and the linked one lets this one in |
+| `HOMENV_LINK_<PROJECT>_<SERVICE>_URL`, `..._INTERNAL_URL` | The same two, for each service the linked project offers |
+| `(none known yet)` | No linked project is running, and no address can be worked out |
+| `note:` | What could not be filled in, and what to do. Printed to standard error |
+
+The values are the ones the next `homenv up` passes in. See
+[Groups and links](../guides/groups-and-links.md).
+
 ## homenv env list
 
 ```bash
@@ -68,9 +166,13 @@ homenv env list
 ```text
 ENVIRONMENT  RUNS                            NAME                     STATE
 dev          your working tree (live)        myapp-dev.localhost      running
-prod         the committed 'main' branch     myapp-prod.localhost     not created
+prod         the committed 'main' branch     myapp.localhost          not created
 staging      the committed 'staging' branch  myapp-staging.localhost  running
 ```
+
+`NAME` is the environment's address. Prod has the project's plain name, and every other
+environment carries its own. In a group the group's name follows, for example
+`web-dev.shop.localhost`. See [How addresses are named](../reference/address-names.md).
 
 `--json` prints the same as a JSON array, for scripts and coding agents:
 
@@ -80,14 +182,14 @@ homenv env list --json
 
 ```json
 [{"env":"dev","name":"myapp-dev","host":"myapp-dev.localhost","branch":null,"live":true,"state":"running"},
- {"env":"prod","name":"myapp-prod","host":"myapp-prod.localhost","branch":"main","live":false,"state":"not created"}]
+ {"env":"prod","name":"myapp-prod","host":"myapp.localhost","branch":"main","live":false,"state":"not created"}]
 ```
 
 | Field | Meaning |
 |---|---|
 | `env` | The environment's name |
-| `name` | Its Compose project name |
-| `host` | Its domain name |
+| `name` | Its Compose project name, `<project>-<env>` for every environment |
+| `host` | Its domain name. For `prod` it has no environment in it |
 | `branch` | The branch it is built from, or `null` for a live environment |
 | `live` | `true` when it runs your working tree |
 | `state` | The states of its containers, `not created`, or `null` when Docker is not running |
@@ -235,8 +337,9 @@ runs `docker compose -p <project>-<env> down --remove-orphans`, deletes
 
 Everything else follows from the name. The Compose project is `<project>-<env>`, so the
 containers, network, ports and data folder are separate from other environments. The address
-`<project>-<env>.<domain>` is written to the proxy's route file the same way as for `dev` and
-`prod`, which is why no domain needs configuring.
+`<project>-<env>.<domain>` is written to the proxy's route file the same way as for `dev`,
+which is why no domain needs configuring. Only `prod` has an address without its name:
+`<project>.<domain>`.
 
 For an environment with a branch, [`homenv up`](up.md) exports the branch's committed files to
 `.homenv/build/<env>/src` with `git archive` and builds from there. You never switch branches to
@@ -249,6 +352,8 @@ them instead of using them.
 ## See also
 
 - [Branches and environments](../guides/branching.md)
+- [How addresses are named](../reference/address-names.md)
+- [Groups and links](../guides/groups-and-links.md)
 - [homenv promote](promote.md)
 - [Settings and variables](../configuration/environment-variables.md)
 - [homenv.yaml](../configuration/homenv-yaml.md)

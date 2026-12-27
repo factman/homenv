@@ -41,6 +41,7 @@ AGENT_CONFIRM=on
 |---|---|
 | `~/.config/homenv/certs/` | One HTTPS certificate per environment |
 | `~/.config/homenv/dynamic/` | What the proxy reads: one `routes-<project>-<env>.yaml` per running routed environment, `_local.yaml` (the rule that lets only your machine in), and the entries for the certificates |
+| `~/.config/homenv/links/` | One small file per running environment, `<project>-<env>`: its group, who may call it (`allow`), whom it calls (`links`), the names of its own services, and each service it offers with its container port and address. No secret. Written by `homenv up`, removed by `stop`, `down` and `destroy`. Other projects' [`links:`](homenv-yaml.md#links) read it, and it decides which projects share a network |
 | `~/.config/homenv/bin/` | The downloaded certificate tool |
 | `~/.config/homenv/trust/` | Your approvals, one small file per project folder: the project itself, the `seed:` and `check:` commands, and each environment's compose settings that reach outside the project. See [`homenv trust`](../commands/trust.md) |
 | `~/.config/homenv/agentfiles/` | For each project folder, the approved state of its agent files (`.claude/settings.json`, `.mcp.json`, hooks, commands, agents, skills), as hashes |

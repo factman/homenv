@@ -85,6 +85,7 @@ error: 'myapp-dev' is already used by the project in /path/to/other. Two folders
 | `~/.config/homenv/trust/` | Your approvals, one small file per project folder: the `seed:` and `check:` commands, and for each environment the compose settings that reach outside the project. See [`homenv trust`](../commands/trust.md) |
 | `~/.config/homenv/certs/` | HTTPS certificates |
 | `~/.config/homenv/dynamic/` | What the proxy reads: `routes-<project>-<env>.yaml` for each running routed environment, `_local.yaml` (the rule that lets only your machine in) and, with HTTPS on, `<project>-<env>.yaml` naming the certificate |
+| `~/.config/homenv/links/` | One small file per running environment, `<project>-<env>`: its group, who may call it (`allow`), whom it calls (`links`), the names of its own services, and each service it offers with its container port and address. No secret. Written by `homenv up`, removed by `stop`, `down` and `destroy`. Other projects' [`links:`](homenv-yaml.md#links) read it, and it decides which projects share a network |
 | `~/.config/homenv/skill-targets` | The folders `homenv skill install` copied the agent skill into, so `homenv update` can refresh them |
 | `~/.config/homenv/publish/` | The private ngrok token file of an open ngrok link. Removed when the link closes |
 
