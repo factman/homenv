@@ -50,9 +50,20 @@ mkcert or its certificate authority is missing. A stopped proxy, HTTPS being off
 that differs and a missing PATH entry are reported but are not errors. A stopped proxy is normal
 when no routed environment is running: it stops by itself.
 
+The daemon line tells two cases apart:
+
+| Line | Meaning |
+|---|---|
+| `daemon: NOT reachable - start Docker Desktop` | Docker is not running |
+| `daemon: NOT reachable - this process may not use the Docker socket (permission denied). Docker may be running: a sandboxed shell, such as an agent's, blocks it. Run homenv outside the sandbox.` | Docker may well be running, but this process is not allowed to reach it. Starting Docker does not help |
+
+The second case is typical of a coding agent whose shell runs in a sandbox. Other commands then
+stop with a matching message. See [Coding agents](../guides/coding-agents.md).
+
 ## See also
 
 - [Troubleshooting](../guides/troubleshooting.md)
+- [Coding agents](../guides/coding-agents.md)
 
 ---
 

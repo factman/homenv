@@ -3,6 +3,80 @@
 All notable changes to homenv. Versions follow [semantic versioning](https://semver.org);
 while homenv is below 1.0, a minor version may change behaviour.
 
+## Unreleased
+
+Two changes to know first:
+
+- **`homenv promote` needs a `homenv check` pass.** In a project with a `check:` list it refuses
+  a branch whose files have not passed. Run `homenv check`, commit, then promote, or decide on
+  `--unchecked`.
+- **A `seed:` list added later no longer seeds environments that already exist.** Run
+  `homenv seed ENV` for those. Before, an existing staging or prod was seeded on its next
+  start, which could put demo rows into prod.
+
+### Added
+- **`homenv check` keeps a record.** Every run is recorded per repository, outside the project
+  and shared by all its git worktrees: when, pass or fail, commit, branch, and the number of
+  steps or the failing line. The last 200 runs are kept. A pass counts for the exact files
+  checked: all tracked and new, not ignored files as they were when the run started, and the
+  checked-out commit when no tracked file is modified.
+- **`homenv check --last`** prints the last 10 runs and says whether the files as they are now
+  passed. It runs nothing and needs no approval. Exit status 0 when they passed, 1 when not.
+- **`homenv promote` takes a chain.** `homenv promote dev staging prod` promotes dev to staging,
+  rebuilds staging, then promotes staging to prod and rebuilds prod. It stops at the first step
+  that fails. For a coding agent the chain is one command, so it needs one `homenv approve`.
+- **`homenv promote --unchecked`** promotes without the check gate and prints a warning.
+- **A git worktree takes over the approval of its repository.** A linked worktree of a project
+  approved on this machine is approved with no question when its agent files
+  (`.claude/settings.json`, `.mcp.json`, `.claude/hooks`, `commands`, `agents`, `skills`) are
+  identical to the ones approved in the main checkout. Its `seed:` and `check:` lists are
+  approved when they are the same lines. Compose settings that need approval are not taken
+  over, and a copied or moved folder is still unknown.
+- **`homenv audit` shows how each command ended**: `-> ok`, `-> failed (exit N)`,
+  `-> waited for a person (exit 4)`, `-> interrupted`, and `used a person's approval` when a
+  waiting command ran on a `homenv approve`.
+
+### Changed
+- **`homenv promote` has a check gate.** In a project with a `check:` list, the source branch's
+  files must have a recorded `homenv check` pass. A pass on a feature branch still counts after
+  a merge when the merged files are identical to what was checked. A project with no `check:`
+  list is not gated. An unknown option is now refused, and a promotion stops when the target
+  environment does not start.
+- **Seeding belongs to an environment's first start.** An environment that first started when
+  the project had no `seed:` list is marked too. When a list is added later, `homenv up` says
+  once that the environment was not seeded and names `homenv seed ENV`. Environments created
+  afterwards are seeded on their first start, as before. Every environment is seeded, prod
+  included: a seed script that adds demo data should test `$HOMENV_ENV` and skip prod.
+- **`seed:` and `check:` are approved apart.** Changing a `seed:` line no longer cancels the
+  approval of the `check:` list, and the other way round. `homenv trust` shows and asks for
+  each list on its own. Projects approved before this release are asked once more.
+- **`Ready.` means both addresses answer.** With routing `both`, `homenv up` now waits until
+  each routed service answers on its localhost port and through the proxy at its name. A
+  request to the name right after `Ready.` no longer gets `Bad Gateway`. `up` prints
+  `SERVICE is answering` for every routed service.
+- A manual `homenv seed ENV` prints `Seeding 'ENV'...`, without the words about a first start.
+- **`homenv doctor` in a sandboxed shell.** When Docker runs but the process may not use the
+  Docker socket, `doctor` and the other commands say `permission denied` and tell you to run
+  homenv outside the sandbox, instead of telling you to start Docker Desktop.
+- **`homenv db dump`** says plainly when the environment is not running. When it runs but has
+  no PostgreSQL, MySQL, MariaDB or MongoDB service, it points to `homenv snapshot save` for a
+  database kept as a file, such as SQLite.
+- The shared proxy logs errors only. Traefik's start-up advice lines are gone.
+- Snapshot and memory sizes under one megabyte are shown in kilobytes (`512k`), not as `0m`.
+
+### Fixed
+- **`homenv package` no longer stops without a message.** It ended with exit status 1 and an
+  incomplete bundle when no service in the bundle needed a password: a project with no add-on,
+  or with only Redis, Valkey, Memcached, Mailpit, NATS or Adminer.
+- **An internal error is no longer silent.** When homenv's own script stops on a failed step,
+  it prints `error: homenv stopped at line N of its own script, at: ...` and asks for a report.
+- Paths in `homenv validate` messages no longer show a doubled slash (`//private/tmp`).
+
+### Documentation
+- New in the guides and the agent skill: check, then promote; seeding and prod; approval and
+  names in git worktrees; an agent's shell in a sandbox; a mounted folder that is empty in a
+  running container after a `git checkout`, merge or rebase (`homenv restart dev SERVICE`).
+
 ## 0.9.0-beta.1 - 2026-12-25
 
 The first beta. From here on every release is a beta until 1.0 is near.

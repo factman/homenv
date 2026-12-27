@@ -20,7 +20,17 @@ homenv up [ENV] [--open] [--no-wait | --timeout SECONDS] [--attach] [--all]
 Checks the project against the [rules](../configuration/rules.md), stops if the compose files
 hold settings that need your approval and do not have it, assigns localhost ports, creates the HTTPS certificate if needed, starts the proxy if domain names are in use, then
 builds and starts every service. It prints the addresses, then waits until every routed service
-answers.
+answers. It prints one line for each as it does:
+
+```text
+  web is answering
+  api is answering
+Ready.
+```
+
+With routing `both`, a service must answer on its localhost port and through the proxy at its
+name. So a request to the name right after `Ready.` reaches the app, not a `Bad Gateway` page
+from a proxy that has not loaded the route yet.
 
 Once they answer, it looks at **every** service, routed or not. A service that exited with an
 error, or that Docker reports as `unhealthy`, is named:
@@ -41,8 +51,15 @@ wait runs out, it warns and leaves the environment running: a first start can ta
 dependencies install.
 
 On an environment's **first** successful start, `up` then runs the `seed` commands from
-`homenv.yaml`, which fill it with starting data. Later starts skip them. See
-[`homenv seed`](seed.md).
+`homenv.yaml`, which fill it with starting data. Later starts skip them. This holds for every
+environment, `prod` included. See [`homenv seed`](seed.md).
+
+An environment that first started when the project had no `seed` list is not seeded by a list
+added later. `up` says so once:
+
+```text
+'dev' first started before this project had a seed list, so it was not seeded. To seed it now, run: homenv seed dev
+```
 
 Seed commands run on your machine, so they run only when you have approved them. If they are
 not approved, the environment still starts and seeding is skipped:
@@ -208,15 +225,20 @@ homenv up dev --all
    `~/.config/homenv/dynamic/routes-<name>.yaml`. That file holds the environment's host names
    and the IP address of each routed container on that network, and it is the only thing the
    proxy routes from. Then it asks each routed
-   service for a page with `curl` once a second. Any HTTP answer counts, even an error page
-   from the app.
+   service for a page with `curl` once a second: on its localhost port when ports are in use,
+   and through the proxy at its name when names are in use. With both, both must answer. On
+   the port any HTTP answer counts, even an error page from the app. Through the proxy, `502`,
+   `503` and `504` do not count, and `404` counts only when the app gives `404` on its port
+   too, because the proxy answers `404` for a name it has no route for yet.
 9. It runs `docker inspect` on every container of the environment. A container that exited with
    a non-zero code, or whose health check reports `unhealthy`, makes the start count as not
    ready. With no routes, this check runs two seconds after the start.
 10. If the start counts as ready and `.homenv/data/<env>/.seeded` does not exist, it checks
     that the `seed` commands are approved (see [`homenv trust`](trust.md)). If they are, it runs
     them and writes that marker file. If they are not, it warns and writes no marker. A failing
-    seed command stops `up` with an error; the next `up` tries again.
+    seed command stops `up` with an error; the next `up` tries again. With no `seed` list, it
+    writes the marker with the word `none`, so a list added later does not seed this
+    environment by itself.
 
 With `--attach`, step 8 creates the containers first, connects the proxy, and then runs
 `docker compose up` without `-d`. The route file is written in the background once the

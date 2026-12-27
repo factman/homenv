@@ -36,7 +36,7 @@ is the fix when domain names answer `404` after the proxy was recreated.
 | `up` | Start the proxy, or apply changed ports and HTTPS settings. Joins the network of every running routed environment again |
 | `down` | Stop it. Domain names stop answering; localhost ports keep working |
 | `status` | Say whether it is running and on which port. This is the default |
-| `logs` | Show its last 100 log lines |
+| `logs` | Show its last 100 log lines. The proxy logs errors only, so an empty log is normal |
 
 ## Examples
 

@@ -71,6 +71,20 @@ homenv runs them once per environment, after its first successful start, and rec
 Seed commands are for schema migrations, demo users, sample content, a search index or a storage
 bucket. They hold no secrets, because `homenv.yaml` is committed.
 
+They run in every environment, `prod` included. A seed script that adds demo data must skip
+`prod` itself. `HOMENV_ENV` holds the name of the environment being seeded:
+
+```bash
+if [ "$HOMENV_ENV" != "prod" ]; then
+  homenv exec app npm run db:demo-data
+fi
+```
+
+Seeding belongs to an environment's first start. When you add a `seed` list to a project whose
+environments already exist, they are not seeded on their next start: `homenv up` says so once.
+Run `homenv seed dev` for each one that should get the data. Environments created afterwards
+are seeded on their first start.
+
 Seed commands run on your machine, so homenv runs them only after you approved them. In a
 project you cloned, the first `homenv up` starts the environment and skips seeding until you
 have run [`homenv trust`](../commands/trust.md).

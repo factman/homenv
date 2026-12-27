@@ -264,14 +264,31 @@ seed:
 | Fact | Detail |
 |---|---|
 | When | Once per environment, automatically, after its first successful `homenv up`. Again with `homenv seed [ENV]` (the environment must be running) |
+| Every environment | `prod` is seeded too. A seed script that adds demo data must test `HOMENV_ENV` and skip `prod`. See the example below |
+| List added later | An environment that first started when the project had no `seed:` list is not seeded on its next start. `homenv up` prints once: `'dev' first started before this project had a seed list, so it was not seeded. To seed it now, run: homenv seed dev`. After the user approved the list, run `homenv seed dev` for each environment that exists and should get the data. Environments created later are seeded on their first start |
 | Where | From the project root, on the host, each line as its own `bash -euo pipefail -c`, with no terminal input |
 | Which environment | Inside a seed command, `homenv exec` and `homenv run` address the environment being seeded. Do not put an environment in the command. `HOMENV_ENV` holds its name for commands that want it |
-| Marker | `.homenv/data/<env>/.seeded`. Deleting the data (or `destroy --data`) makes the next start seed again |
+| Marker | `.homenv/data/<env>/.seeded`. It holds `none` when the first start had no seed list, and `skipped` once `homenv up` has said so. Deleting the data (or `destroy --data`) makes the next start seed again |
 | Failure | Stops at the failing line with `seeding failed at: ...`; no marker is written, so the next `up` retries |
-| Approval | Seed commands run on the user's machine, as the user, so homenv runs them only after the user approved them (`homenv trust`). Any change to a `seed:` or `check:` line cancels the approval. The approval covers the lines and each project file they name (shown as `file:  path hash`), not what those start further down. Unapproved: `homenv up` starts the environment, skips seeding and warns; `homenv seed` refuses. You never approve: the user runs `homenv trust` in their own terminal |
+| Approval | Seed commands run on the user's machine, as the user, so homenv runs them only after the user approved them (`homenv trust`). A change to a `seed:` line cancels the approval of the seed list only; `check:` is approved on its own. The approval covers the lines and each project file they name (shown as `file:  path hash`), not what those start further down. Unapproved: `homenv up` starts the environment, skips seeding and warns; `homenv seed` refuses. You never approve: the user runs `homenv trust` in their own terminal |
 | Good content | Schema migrations, demo users, sample products, a search index, a storage bucket. Anything a command can fill: SQL databases, MongoDB, Redis, Meilisearch, object storage |
 | Never | Secrets (the file is committed), or real customer data |
 
 Never put an environment name as the first word after `exec` or `run`: they take the
 environment only as `--env ENV`, and the first word is read as the service. Write commands that
 are safe to run twice.
+
+Keep demo data out of `prod`. In a shell script named by a seed line:
+
+```bash
+homenv exec app npm run db:migrate
+if [ "$HOMENV_ENV" != "prod" ]; then
+  homenv exec app npm run db:demo-data
+fi
+```
+
+Or in the app's own seed script, which sees `HOMENV_ENV` inside the container:
+
+```js
+if (process.env.HOMENV_ENV === 'prod') process.exit(0);
+```

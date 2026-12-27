@@ -36,6 +36,14 @@ uses the credentials the container was started with, so there is nothing to conf
 The environment must be running. `restore` and `copy` ask for confirmation; `--yes` skips the
 question.
 
+| Situation | Message |
+|---|---|
+| The environment is not running | `myapp-dev is not running. Start it with 'homenv up dev', then run this again.` |
+| It is running but has no PostgreSQL, MySQL, MariaDB or MongoDB service | `myapp-dev is running, but none of its services is a database homenv can dump`, and it points to `homenv snapshot save dev` |
+
+A database kept as a file, such as SQLite, is not covered by `homenv db`. It lives in the
+environment's data folder, so [`homenv snapshot`](snapshot.md) saves and restores it.
+
 When a script or a coding agent starts `homenv db restore` or `homenv db copy` without a terminal, `--yes` is not taken as
 your consent. The command stops with `This command waits for a person` and exit status 4 until
 you ran [`homenv approve`](approve.md) in your own terminal. Then the same command is run again.

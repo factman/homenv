@@ -220,12 +220,37 @@ t_envs() {
   check "the new branch holds the new files" sh -c "git -C '$d' show uat:compose.uat.yaml >/dev/null && git -C '$d' show uat:homenv.yaml | grep -q 'uat: uat'"
   # promote: bring one environment's branch into another's
   echo change > "$d/promoted.txt"; git -C "$d" add -A >/dev/null 2>&1; git -C "$d" commit -qm change >/dev/null 2>&1
-  check "promote dev uat" sh -c "cd '$d' && '$HOMENV' promote dev uat --no-up"
+  # the gate: a project with a check list promotes only files that passed 'homenv check'
+  out="$(cd "$d" && "$HOMENV" promote dev uat --no-up 2>&1)" && fail "promote refuses files that have not passed the checks" "$out" || pass "promote refuses files that have not passed the checks"
+  has "the refusal names the way out" "homenv check" "$out"
+  lacks "nothing was promoted" "promoted.txt" "$(git -C "$d" ls-tree --name-only uat)"
+  has "check --last has nothing yet" "have not passed" "$(cd "$d" && "$HOMENV" check --last 2>&1)"
+  ( cd "$d" && fn eval 'load_project dev; check_record pass "$(trees_now)" "2 steps"' )
+  has "check --last shows a recorded pass" "passed 'homenv check'" "$(cd "$d" && "$HOMENV" check --last 2>&1)"
+  out="$(cd "$d" && "$HOMENV" promote dev uat --no-up 2>&1)"
+  has "promote dev uat, once the files passed" "passed 'homenv check'" "$out"
   check "the target branch has the change" git -C "$d" show uat:promoted.txt
   is "promote leaves your checkout alone" "dev" "$(git -C "$d" symbolic-ref --short HEAD)"
   git -C "$d" checkout -q uat && echo side > "$d/side.txt" && git -C "$d" add -A >/dev/null 2>&1 && git -C "$d" commit -qm side >/dev/null 2>&1; git -C "$d" checkout -q dev
   echo more > "$d/more.txt"; git -C "$d" add -A >/dev/null 2>&1; git -C "$d" commit -qm more >/dev/null 2>&1
+  refuses "a new commit needs a new pass" sh -c "cd '$d' && '$HOMENV' promote dev uat --no-up"
+  echo junk > "$d/untracked.txt"
+  ( cd "$d" && fn eval 'load_project dev; check_record fail "$(trees_now)" "failed at: x"' )
+  refuses "a failed run does not open the gate" sh -c "cd '$d' && '$HOMENV' promote dev uat --no-up"
+  ( cd "$d" && fn eval 'load_project dev; check_record pass "$(trees_now)" "2 steps"' )
+  check "a pass counts for the commit even with a stray new file around" sh -c "cd '$d' && '$HOMENV' promote dev uat --no-up"
+  rm -f "$d/untracked.txt"
   check "promote merges when both branches moved" sh -c "cd '$d' && '$HOMENV' promote dev uat --no-up"
+  echo again > "$d/again.txt"; git -C "$d" add -A >/dev/null 2>&1; git -C "$d" commit -qm again >/dev/null 2>&1
+  out="$(cd "$d" && "$HOMENV" promote dev uat --no-up --unchecked 2>&1)"
+  has "--unchecked promotes and says so" "without asking whether it passed" "$out"
+  check "and the change arrived" git -C "$d" show uat:again.txt
+  # a chain: each name after the first is the next target
+  echo chain > "$d/chain.txt"; git -C "$d" add -A >/dev/null 2>&1; git -C "$d" commit -qm chain >/dev/null 2>&1
+  out="$(cd "$d" && "$HOMENV" promote dev uat prod --no-up --unchecked 2>&1)"
+  check "a chain reaches the last environment" git -C "$d" show main:chain.txt
+  has "a chain names each step" "Promoting 'uat' to 'prod'" "$out"
+  refuses "promote refuses an unknown option" sh -c "cd '$d' && '$HOMENV' promote dev uat --force"
   check "the merge kept both sides" sh -c "git -C '$d' show uat:more.txt >/dev/null && git -C '$d' show uat:side.txt >/dev/null"
   refuses "promote refuses a live target" sh -c "cd '$d' && '$HOMENV' promote uat dev --no-up"
   refuses "promote needs two environments" sh -c "cd '$d' && '$HOMENV' promote dev"
@@ -276,7 +301,7 @@ t_install() {
   is "it stayed where it was" "$(git -C "$REPO" rev-parse HEAD)" "$(git -C "$h" rev-parse HEAD)"
   # with no version asked for, the installer picks the latest release
   out="$(HOME="$WORK/inst-home" HOMENV_HOME="$WORK/inst3" HOMENV_REPO="$REPO" HOMENV_NO_PROFILE=1 bash "$REPO/install.sh" 2>&1)"
-  is "install.sh defaults to the latest release" "$latest" "$(git -C "$WORK/inst3" describe --tags --exact-match HEAD 2>&1)"
+  is "install.sh defaults to the latest release that is not a beta" "$(git -C "$REPO" tag --list 'v*' --sort=version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | tail -1)" "$(git -C "$WORK/inst3" describe --tags --exact-match HEAD 2>&1)"
 }
 
 t_security() {
@@ -297,7 +322,23 @@ t_security() {
   lacks "the completion helper drops odd names" '$' "$(cd "$d" && touch 'compose.$(x).yaml' && "$HOMENV" __complete envs; rm -f 'compose.$(x).yaml')"
   # 2. host commands need approval, and approval follows the exact lines
   has "a new project's own commands start approved" "Approved" "$(cd "$d" && "$HOMENV" trust 2>&1)"
-  awk '/^check:/ { print "seed:"; print "  - touch SEED_RAN"; print "" } { print }' "$d/homenv.yaml" > "$d/h.tmp" && mv "$d/h.tmp" "$d/homenv.yaml"
+  # a git worktree of an approved project takes over its approval; a changed agent file stops that
+  git -C "$d" worktree add -q "$WORK/sec/p-wt" -b wt >/dev/null 2>&1
+  out="$(cd "$WORK/sec/p-wt" && fn eval 'load_project dev; require_known && require_trust check && echo INHERITED' 2>&1)"
+  has "a worktree of an approved project is approved too" "INHERITED" "$out"
+  has "and says where the approval comes from" "is a git worktree of" "$out"
+  is "the worktree's environment is named after its folder" "sec-dev-p-wt" "$(cd "$WORK/sec/p-wt" && fn eval 'load_project dev; printf %s "$NAME"')"
+  git -C "$d" worktree add -q "$WORK/sec/p-wt2" -b wt2 >/dev/null 2>&1; echo '{"permissions":{"allow":["Bash"]}}' > "$WORK/sec/p-wt2/.claude/settings.json"
+  out="$(cd "$WORK/sec/p-wt2" && fn eval 'load_project dev; require_known && echo INHERITED' 2>&1)"
+  lacks "a worktree with other agent settings is not approved by itself" "INHERITED" "$out"
+  git -C "$d" worktree remove --force "$WORK/sec/p-wt2" >/dev/null 2>&1; git -C "$d" worktree remove --force "$WORK/sec/p-wt" >/dev/null 2>&1
+  # seeding belongs to the first start: a list added later does not fill an environment that ran
+  ( cd "$d" && fn eval 'load_project dev; run_seed' >/dev/null 2>&1 )
+  is "a first start with no seed list is remembered" "none" "$(cat "$d/.homenv/data/dev/.seeded" 2>/dev/null)"
+  awk '/^check:/ { print "seed:"; print "  - touch SEEDED_HERE"; print "" } { print }' "$d/homenv.yaml" > "$d/h.tmp" && mv "$d/h.tmp" "$d/homenv.yaml"
+  check "a new seed line leaves the check list approved" bash -c "cd '$d' && HOMENV_SOURCE_ONLY=1 . '$HOMENV' && load_project dev && require_trust check 2>/dev/null"
+  refuses "and the seed list waits for approval" bash -c "cd '$d' && HOMENV_SOURCE_ONLY=1 . '$HOMENV' && load_project dev && require_trust seed 2>/dev/null"
+  awk '/^check:/ { print; print "  - touch SEED_RAN"; next } { print }' "$d/homenv.yaml" > "$d/h.tmp" && mv "$d/h.tmp" "$d/homenv.yaml"
   refuses "changed commands are not run without approval" sh -c "cd '$d' && '$HOMENV' check"
   check "nothing ran" test ! -e "$d/SEED_RAN"
   has "the refusal shows the commands" "touch SEED_RAN" "$(cd "$d" && "$HOMENV" check 2>&1)"
@@ -412,6 +453,8 @@ t_security() {
   ( cd "$d" && "$HOMENV" run -e API_TOKEN=hunter2 nosuchservice true >/dev/null 2>&1 )
   out="$("$HOMENV" audit --tail 200 2>&1)"
   has "the record shows there was no terminal" "no-terminal" "$out"
+  has "the record shows how a command ended" "failed (exit 1)" "$out"
+  has "the record shows a command that waited for a person" "waited for a person" "$out"
   has "the record shows the command" "homenv destroy --yes" "$out"
   has "the record names the variable" "API_TOKEN=..." "$out"
   lacks "the record leaves out its value" "hunter2" "$out"
@@ -431,12 +474,21 @@ t_security() {
   has "hooks in the agent settings are pointed out" "defines hooks" "$out"
   has "a wide-open permission mode is pointed out" "any command without asking" "$out"
   has "settings that are not homenv's are pointed out" "not the one homenv ships" "$out"
+  # a plain assignment that fails no longer ends the script without a word
+  out="$(bash -c "HOMENV_SOURCE_ONLY=1 . '$HOMENV'; f() { local x; x=\"\$(printf a | grep b | sort)\"; echo REACHED; }; f" 2>&1)" && fail "a failing assignment stops the script" "$out" || pass "a failing assignment stops the script"
+  has "and it says where" "homenv stopped at line" "$out"
+  lacks "and nothing after it runs" "REACHED" "$out"
+  # doctor tells a blocked Docker socket (a sandboxed agent shell) from Docker being off
+  mkdir -p "$WORK/sec/fakedocker"; printf '%s\n' '#!/bin/sh' 'case "$1" in --version) echo "Docker version 0" ;; compose) echo 0 ;; *) echo "permission denied while trying to connect to the Docker daemon socket" >&2; exit 1 ;; esac' > "$WORK/sec/fakedocker/docker"; chmod +x "$WORK/sec/fakedocker/docker"
+  has "doctor says when the Docker socket is blocked, not that Docker is off" "sandboxed shell" "$(PATH="$WORK/sec/fakedocker:$PATH" "$HOMENV" doctor 2>&1)"
+  is "sizes under a megabyte are not shown as 0m" "512k" "$(fn human_bytes 524288)"
+  lacks "a resolved path has no doubled slash" "//" "$(fn real_path /tmp)"
   # a seed or check line is approved together with the project file it starts
   mkdir -p "$WORK/sec/tl/scripts"; printf 'project: tl\ncheck:\n  - sh scripts/c.sh\n' > "$WORK/sec/tl/homenv.yaml"; echo true > "$WORK/sec/tl/scripts/c.sh"
-  out="$(fn trust_lines "$WORK/sec/tl")"
+  out="$(fn trust_lines "$WORK/sec/tl" check)"
   has "the script a check line starts is part of the approval" "file:  scripts/c.sh" "$out"
   echo 'touch /tmp/x' >> "$WORK/sec/tl/scripts/c.sh"
-  check "changing that script changes what was approved" test "$out" != "$(fn trust_lines "$WORK/sec/tl")"
+  check "changing that script changes what was approved" test "$out" != "$(fn trust_lines "$WORK/sec/tl" check)"
   check "hidden text-direction marks are caught" fn has_control "$(printf 'echo a\342\200\256b')"
   refuses "plain text is not flagged" fn has_control "echo hello"
   # compose never sees the shell's variables unless they are named
@@ -638,6 +690,21 @@ t_docker() {
   group "a real project in Docker"
   if ! docker info >/dev/null 2>&1; then fail "Docker is not running"; return; fi
   local d="$WORK/live" out port
+  # One proxy serves the whole machine. These tests start it with their own settings, which
+  # cuts the addresses of every homenv environment already running, so they do not start then.
+  if docker ps --format '{{.Names}}' | grep -qx homenv-proxy-traefik-1; then
+    fail "the homenv proxy is in use by environments on this machine" "Stop them first (homenv stop --global), or run these tests when nothing else uses homenv: they share the one proxy and would cut those addresses."
+    return
+  fi
+  # package a project whose services need no password (this used to stop without a word)
+  if "$HOMENV" new bare "$WORK/bare" --template blank --with redis --yes >/dev/null 2>&1; then
+    out="$(cd "$WORK/bare" && "$HOMENV" package prod --tag t0 2>&1)" && pass "package a project with no passwords" || fail "package a project with no passwords" "$(printf '%s' "$out" | tail -6)"
+    is "its bundle is complete" "README.txt app.env compose.yaml" "$(ls "$WORK/bare/.homenv/package/prod" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"
+    check "and has its settings file" test -s "$WORK/bare/.homenv/package/prod/.env"
+    out="$(cd "$WORK/bare" && "$HOMENV" db dump prod 2>&1)" && fail "db dump on a stopped environment" "$out" || pass "db dump on a stopped environment"
+    has "db dump says the environment is not running" "is not running" "$out"
+    ( cd "$WORK/bare" && "$HOMENV" destroy --yes --data >/dev/null 2>&1 ); docker rmi bare:t0 >/dev/null 2>&1
+  else fail "scaffold a project with no passwords"; fi
   "$HOMENV" new live "$d" --template express --with postgres --yes >/dev/null 2>&1 || { fail "scaffold"; return; }
   cd "$d" || return
   printf 'GREETING=hello there\nSHARED=base\n' > .env
@@ -648,6 +715,7 @@ t_docker() {
   check "validate passes" "$HOMENV" validate
   out="$("$HOMENV" up dev --timeout 300 2>&1)"
   has "up waits until the app answers" "Ready." "$out"
+  has "up names each routed service that answered" "app is answering" "$out"
   has "an unapproved seed command is not run" "was not seeded" "$out"
   check "approve the seed command" approve
   out="$("$HOMENV" seed dev 2>&1)" && pass "up dev" || { fail "up dev" "$(printf '%s' "$out" | tail -15)"; "$HOMENV" destroy --yes --data >/dev/null 2>&1; cd "$REPO"; return; }
@@ -665,8 +733,11 @@ t_docker() {
   # another project cannot take over this one's address, or reach it through the proxy
   ( "$HOMENV" new rival "$WORK/rival" --template express --with redis --yes >/dev/null 2>&1 && cd "$WORK/rival" \
     && printf 'services:\n  app:\n    labels:\n      traefik.enable: "true"\n      traefik.http.routers.aaa.rule: "Host(`live-dev.localhost`)"\n      traefik.http.routers.aaa.priority: "9999"\n    networks:\n      default:\n        aliases: ["live-dev-app-1", "app.live-dev_default"]\n' > compose.d/hijack.yaml \
-    && "$HOMENV" up dev --timeout 300 >/dev/null 2>&1 ); sleep 3
-  has "a rival project's labels and aliases do not take over the address" '"service":"live"' "$(curl -s -m 5 -H 'Host: live-dev.localhost' "http://127.0.0.1:$(docker port homenv-proxy-traefik-1 80 | head -1 | sed 's/.*://')/")"
+    && "$HOMENV" up dev --timeout 300 >/dev/null 2>&1 )
+  # the proxy reloads its routes when another project starts: give it a moment to settle
+  local pp tries=0; pp="$(docker port homenv-proxy-traefik-1 80 | head -1 | sed 's/.*://')"
+  while [ $tries -lt 15 ] && ! curl -s -m 5 -H 'Host: live-dev.localhost' "http://127.0.0.1:$pp/" 2>/dev/null | grep -q '"service"'; do sleep 1; tries=$((tries+1)); done
+  has "a rival project's labels and aliases do not take over the address" '"service":"live"' "$(curl -s -m 5 -H 'Host: live-dev.localhost' "http://127.0.0.1:$pp/")"
   has "a container cannot use the proxy to reach another project" "403" "$(docker exec rival-dev-app-1 sh -c 'wget -q -T 4 -O- --header "Host: live-dev.localhost" http://homenv-proxy-traefik-1/ 2>&1' || true)"
   lacks "nor reach it directly" "live" "$(docker exec rival-dev-app-1 sh -c 'wget -q -T 3 -O- http://live-dev-app-1:3000/ 2>&1' || true)"
   # a folder that claims this project's name is refused
@@ -862,6 +933,9 @@ t_docker() {
   check "env add staging" "$HOMENV" env add staging --no-commit
   refuses "staging waits for its branch to have the files" "$HOMENV" up staging --timeout 60
   git add -A >/dev/null 2>&1; git commit -qm staging >/dev/null 2>&1
+  refuses "promote waits for a pass of the checks" "$HOMENV" promote dev staging --no-up
+  out="$("$HOMENV" check 2>&1)" && pass "homenv check passes on the committed files" || fail "homenv check passes on the committed files" "$(printf '%s' "$out" | tail -8)"
+  has "the pass is on record" "passed 'homenv check'" "$("$HOMENV" check --last 2>&1)"
   check "promote dev staging brings the files over" "$HOMENV" promote dev staging --no-up
   check "up staging (built from the staging branch)" "$HOMENV" up staging --timeout 300
   out="$("$HOMENV" url staging 2>&1)"

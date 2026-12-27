@@ -39,7 +39,9 @@ branches:
 # cpus: 4                # CPU budget for one environment (service 'cpus' must fit; 0 = none)
 
 # Commands that fill a new environment with starting data. They run once, after its first
-# start; 'homenv seed' runs them again. 'homenv exec' here addresses that environment.
+# start, in every environment, prod included: a script that adds demo data should look at
+# $HOMENV_ENV first. 'homenv seed ENV' runs them again. 'homenv exec' here addresses that
+# environment.
 # seed:
 #   - homenv exec app npm run db:seed
 

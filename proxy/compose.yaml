@@ -13,7 +13,9 @@ services:
       - --providers.file.watch=true
       - --entrypoints.web.address=:80
       - --entrypoints.web.http.middlewares=homenv-local@file
-      - --log.level=WARN
+      # Errors only: Traefik's start-up advice about header and key-exchange settings does not apply
+      # to a proxy that listens on 127.0.0.1, and it buried the lines worth reading.
+      - --log.level=ERROR
     ports:
       - "127.0.0.1:${HOMENV_HTTP_PORT:-80}:80"
     volumes:

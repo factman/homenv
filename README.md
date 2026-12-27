@@ -283,7 +283,9 @@ and large dependency folders, but the data then lives inside Docker's VM: deleti
 folder no longer removes it. Run `homenv destroy --data` first, which removes the volumes too.
 
 **Starting data.** List commands under `seed:` in `homenv.yaml`, and homenv runs them once per
-environment, after its first successful start. `homenv seed [ENV]` runs them again. They run on
+environment, after its first successful start, `prod` included: a seed script that adds demo
+data tests `$HOMENV_ENV` and skips `prod`. An environment that first started before the list
+existed is not seeded by itself. `homenv seed [ENV]` runs them on demand. They run on
 your machine, so homenv runs them only after you approved them with `homenv trust`.
 
 ```yaml
@@ -314,14 +316,14 @@ Run `homenv help` for the full list.
 | `homenv publish list` / `publish stop [ENV] [SERVICE] [--all]` | See what is published on this machine; close links |
 | `homenv env [ENV]` | The settings, and which `.env` files supply variables |
 | `homenv env add NAME [--commit]` / `list [--json]` / `remove NAME` | Add an environment such as `staging`, tied to a branch; list or remove them |
-| `homenv promote FROM_ENV TO_ENV [--no-up]` | Bring one environment's code into the next one's branch and rebuild it: `homenv promote dev staging` |
+| `homenv promote FROM_ENV TO_ENV [TO_ENV ...] [--no-up] [--unchecked]` | Bring one environment's code into the next one's branch and rebuild it: `homenv promote dev staging`. More names continue the chain: `homenv promote dev staging prod`. In a project with a `check` list, the files must have passed `homenv check` |
 | `homenv logs`, `run`, `exec`, `build` | Day-to-day work inside the environment. `run` and `exec` take only `-T`, `--no-deps` (run), `-e NAME=VALUE` and `-w DIR` before the service name |
 | `homenv add [NAME]` / `remove NAME` | Add or remove a ready-made service |
 | `homenv db dump` / `restore` / `copy` | Back up, restore or copy an environment's database |
 | `homenv snapshot save` / `restore` / `list` / `delete` | Save all data of an environment, and go back to it |
 | `homenv package [ENV] [--registry R --push] [--save]` | Build an environment into images and a bundle that run on any Docker host |
 | `homenv validate` | Check the compose files and `homenv.yaml` against the rules |
-| `homenv check` | Run the `check` commands from `homenv.yaml` |
+| `homenv check [--last]` | Run the `check` commands from `homenv.yaml` and record the result. `--last` shows the latest runs and whether the files as they are now passed |
 | `homenv seed [ENV]` | Run the `seed` commands from `homenv.yaml` again |
 | `homenv trust` / `trust --revoke` | Show and approve what a project asks for: whether to work with it on this machine, the `seed` and `check` commands, which run on your machine, the compose settings that reach outside the project, and changes to agent settings. Answered at your terminal only; asked again whenever they change |
 | `homenv approve [--clear]` | Let a command run that a script or a coding agent asked for: one that deletes data, reaches other projects, publishes or changes what an environment runs |
@@ -389,10 +391,13 @@ To promote is to move code one step closer to real use:
 ```bash
 homenv promote dev staging    # bring your committed dev work into the staging branch, rebuild staging
 homenv promote staging prod   # release what staging runs
+homenv promote dev staging prod   # both steps in one command; stops at the first that fails
 ```
 
 `homenv promote` never switches your checkout and never pushes. On a conflict it changes nothing
-and tells you to merge by hand. It moves code; `homenv db copy` moves data.
+and tells you to merge by hand. It moves code; `homenv db copy` moves data. In a project with a
+`check:` list it promotes only files that passed `homenv check`: run the checks, commit, then
+promote. `--unchecked` skips that gate.
 
 ## Publishing and packaging
 

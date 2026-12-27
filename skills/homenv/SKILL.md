@@ -23,7 +23,11 @@ a script, a `check:` or `seed:` line, or show the user is spelled `homenv`.
 
 ## First steps in any session
 
-1. `homenv doctor` - confirms Docker is running and homenv is installed.
+1. `homenv doctor` - confirms Docker is running and homenv is installed. If your shell is
+   sandboxed, run `homenv` commands outside the sandbox: homenv itself needs the Docker socket
+   and its own folder `~/.config/homenv`, where approvals and the audit log live. A
+   `daemon: NOT reachable` line that says `permission denied` means the sandbox blocks the
+   socket. Docker may well be running, so do not ask the user to start it.
 2. `homenv status --json` - inside a project, shows environments, service states and addresses.
 3. If there is no `homenv.yaml` above the current folder, the project is not set up yet:
    see `references/scaffold.md`.
@@ -75,6 +79,10 @@ files (`.claude/settings.json`, `.mcp.json`, anything under `.claude/hooks`, `.c
 5. Do not `publish`, `package --push`, `promote` or push to a remote from such a project unless
    the user asked for exactly that after seeing the above.
 
+A linked git worktree of a project the user approved is not such a project: it takes over the
+approval when its agent files are the same as approved in the main checkout. See
+`references/branching.md`, "Worktrees and parallel agents".
+
 ## Command reference
 
 The everyday commands. Every command with every flag is in `references/commands.md`.
@@ -84,7 +92,7 @@ The everyday commands. Every command with every flag is in `references/commands.
 | List project templates | `homenv templates` |
 | New project from a template | `homenv new NAME [PATH] --template T [--with ADDON,...] --yes` |
 | Add homenv to an existing project | `homenv init [PATH] --name NAME --yes` |
-| Start an environment (waits until the app answers, checks every service, seeds on a first start) | `homenv up [ENV] [--timeout SECONDS]` |
+| Start an environment (waits until the app answers on its port and at its name, checks every service, seeds on a first start) | `homenv up [ENV] [--timeout SECONDS]` |
 | Start every project below the current folder | `homenv up dev --all` |
 | Stop (keep containers) / remove containers | `homenv stop [ENV]` / `homenv down [ENV]` |
 | Apply a change to compose files, `.env` files or `homenv.yaml` | `homenv up [ENV]` again (not `restart`) |
@@ -98,39 +106,47 @@ The everyday commands. Every command with every flag is in `references/commands.
 | Environments and their branches | `homenv env list --json` |
 | Add an environment (staging, testing) | `homenv env add NAME [--like ENV] [--branch B \| --live] --commit` |
 | Remove an environment (ask first; waits for the user's `homenv approve`) | `homenv env remove NAME --yes` |
-| Move code from one environment to the next (ask first; waits for the user's `homenv approve`) | `homenv promote FROM_ENV TO_ENV [--no-up]` |
-| Run the `seed:` commands again (needs the user's approval of the commands) | `homenv seed [ENV]` |
+| Move code from one environment to the next (ask first; waits for the user's `homenv approve`; needs a `homenv check` pass) | `homenv promote FROM_ENV TO_ENV [TO_ENV ...] [--no-up]` |
+| Run the `seed:` commands on demand (needs the user's approval of the commands) | `homenv seed [ENV]` |
 | What the project asks for and whether the user approved it: host commands, risky compose settings, agent files | `homenv trust`, with no option. It only prints for you; the user answers it in their own terminal |
 | Save all data of an environment | `homenv snapshot save [ENV] [NAME]`, `homenv snapshot list` |
 | Go back to a snapshot (ask first; waits for the user's `homenv approve`) | `homenv snapshot restore ENV NAME --yes` |
-| Back up a database | `homenv db dump [ENV]` |
+| Back up a database (PostgreSQL, MySQL, MariaDB, MongoDB; a file database such as SQLite is saved by `homenv snapshot save`) | `homenv db dump [ENV]` |
 | Restore / copy a database (ask first; waits for the user's `homenv approve`) | `homenv db restore [ENV] FILE --yes`, `homenv db copy FROM TO --yes` |
 | Check compose files and `homenv.yaml` against the rules | `homenv validate [--all]` |
-| Lint, tests, production build (needs the user's approval of the commands) | `homenv check` |
+| Lint, tests, production build (needs the user's approval of the commands). Each run is recorded | `homenv check` |
+| The latest check runs, and whether the files as they are now passed (runs nothing) | `homenv check --last` |
 | Build images and a bundle for a server (ask first; no push) | `homenv package [ENV] [--tag T] [--platform linux/amd64] [--save]` |
 | Public link, when the user asks (no password on it; closes by itself; waits for the user's `homenv approve`) | `homenv publish ENV SERVICE --detach [--expire 2h]` |
 | What is published, and closing links | `homenv publish list`, `homenv publish stop [ENV] [SERVICE] [--all]` |
 | Everything running on the machine | `homenv list --json` |
 | Shared proxy (`up` also reconnects it to the running environments) | `homenv proxy up\|down\|status\|logs` |
 | Update homenv (the user's decision; waits for the user's `homenv approve`, except `--check`) | `homenv update [--check]` for the latest release, `--to VERSION`, or `--main` for the development line |
-| What homenv recorded: each command, its folder, whether a person was at a terminal | `homenv audit [--agents] [--tail N]` |
+| What homenv recorded: each command, its folder, whether a person was at a terminal, how it ended | `homenv audit [--agents] [--tail N]` |
 
 ## A normal working loop
 
 1. `homenv status --json` to see what exists and where it answers.
 2. `homenv up` and wait for it to return. Read its messages: `Ready.` means every routed service
-   answered and no service crashed. A `warning:` line (`no answer yet from: ...`, or
+   answered and no service crashed. With routing `both`, each one answered on its localhost
+   port and through the proxy at its name, so both addresses work from then on. `up` prints
+   `  SERVICE is answering` for each. A `warning:` line (`no answer yet from: ...`, or
    `these services are not running properly: ...`) means it is not ready, and the exit
    code is 1; confirm with `homenv status --json` and read `homenv logs ENV SERVICE`. On an
    environment's first successful start, `up` also runs the `seed:` commands, if the user has
    approved them. If not, it prints them and warns
    `'dev' was not seeded. Approve the commands, then run: homenv seed dev`: show the user the
-   commands and ask them to approve (see "Commands that run on the user's machine").
-3. Edit code. Dev reloads by itself; no restart is needed for source changes.
+   commands and ask them to approve (see "Commands that run on the user's machine"). Every
+   environment is seeded, `prod` included, and a `seed:` list added later does not seed an
+   environment that already exists: see "Seeding" below.
+3. Edit code. Dev reloads by itself; source changes normally need no restart. One exception:
+   after a `git checkout`, merge or rebase, a service that mounts single folders may see one of
+   them empty. Then run `homenv restart dev SERVICE` (see `references/troubleshooting.md`).
 4. Dependencies: `homenv run SERVICE npm install <pkg>` (or the language's equivalent), never on the host.
 5. After editing a compose file or `homenv.yaml`: `homenv validate`, then `homenv up`.
 6. If something fails: `homenv logs dev SERVICE --tail 200`, then `references/troubleshooting.md`.
-7. Before calling work done: `homenv check`.
+7. Before calling work done: `homenv check`. Run it before a promotion too: `homenv promote`
+   refuses files that have not passed (see "Check, then promote").
 
 ## Prompts
 
@@ -181,6 +197,9 @@ What you do:
 3. Wait for their answer.
 4. Run the same command once more, word for word, from the same folder. The approval lasts 15
    minutes, is used once, and covers only that exact command in that folder.
+
+One approval covers one command line. For a release through staging to prod, use the chain
+form `homenv promote dev staging prod`: it is one command, so the user approves once.
 
 Never run `homenv approve` yourself. Never look for another way. Never touch homenv's settings
 folder (`~/.config/homenv`). The user can switch this step off for the machine with
@@ -238,7 +257,7 @@ Nothing else may be nested. Only `project` is required.
 | `registry` | text | none | Where `homenv package --push` sends images |
 | `publish_via` | `cloudflare`, `ngrok` | `cloudflare` | Tunnel used by `homenv publish` |
 | `check` | list of commands | none | What `homenv check` runs. Runs on the user's machine, after their approval (`homenv trust`) |
-| `seed` | list of commands | none | Starting data for a new environment: migrations, demo rows, a search index, a bucket. Run from the project root, in order, once per environment after its first successful `homenv up`, and again by `homenv seed [ENV]`. Inside them `homenv exec` and `homenv run` address the environment being seeded, and `HOMENV_ENV` holds its name. No secrets. Runs on the user's machine, after their approval (`homenv trust`) |
+| `seed` | list of commands | none | Starting data for a new environment: migrations, demo rows, a search index, a bucket. Run from the project root, in order, once per environment after its first successful `homenv up`, `prod` included, and on demand by `homenv seed [ENV]`. Inside them `homenv exec` and `homenv run` address the environment being seeded, and `HOMENV_ENV` holds its name. No secrets. Runs on the user's machine, after their approval (`homenv trust`) |
 
 Edit this file with normal text edits, but add environments with `homenv env add` and services
 with `homenv add`, which keep it consistent.
@@ -249,16 +268,45 @@ at the project root: `.env`, `.env.<env>`, `.env.local`, `.env.<env>.local` (lat
 are git-ignored; never commit them and never print their values. Keep `.env.example` up to date
 with the names the app needs.
 
+### Seeding
+
 Write seed commands as `homenv exec SERVICE CMD` with no environment in them. Never put an
 environment name as the first word after `exec` or `run`: they take the environment only as
 `--env ENV`, and inside a seed command they already default to the right one. Make them safe to run twice.
+
+- **Every environment is seeded, `prod` included.** A seed script that adds demo data must test
+  `HOMENV_ENV` and skip `prod`, for example
+  `[ "$HOMENV_ENV" = "prod" ] || homenv exec api npm run db:demo-data`. More in
+  `references/compose.md`.
+- **A list added later does not seed an environment that already exists.** Its next `homenv up`
+  prints once `'dev' first started before this project had a seed list, so it was not seeded.
+  To seed it now, run: homenv seed dev`. So when you add a `seed:` list to a project in use:
+  tell the user, wait until they approved it, then ask before running `homenv seed dev` for
+  each environment that should get the data. Environments created later are seeded on their
+  first start.
+
+### Check, then promote
+
+Every `homenv check` run is recorded for the exact files it checked. In a project with a
+`check:` list, `homenv promote` refuses a branch whose files have no recorded pass:
+`the 'dev' branch at ... has not passed 'homenv check', so it is not promoted`.
+
+1. Run `homenv check`, then commit. Committing first and checking after works too.
+2. If you worked on a feature branch, merge it into the dev branch. The pass still counts when
+   the merged files are identical to what was checked. If the merge changed them, run
+   `homenv check` again on the dev branch. `homenv check --last` tells you.
+3. Promote. Prefer the chain `homenv promote dev staging prod` for a release through staging.
+
+Never add `--unchecked` on your own. It skips the gate and is the user's decision. The details,
+and what happens in a chain, are in `references/branching.md`.
 
 ## Commands that run on the user's machine
 
 `seed:` and `check:` lines are shell commands that run on the host, as the user, not in a
 container. homenv runs them only after the user approved them, and asks again whenever those
-lines change. The approval is a hash of the exact lines, stored outside the project in
-`~/.config/homenv/trust/`. It also covers each project file a line names, as that file is now:
+lines change. Each list is approved on its own: a new or changed `seed:` line leaves
+`homenv check` working, and the other way round. The approval is a hash of the exact lines of
+one list, stored outside the project in `~/.config/homenv/trust/`. It also covers each project file a line names, as that file is now:
 for `./scripts/seed.sh`, `homenv trust` shows `file:  scripts/seed.sh <hash>`, and a change to
 the file cancels the approval. It does not cover what runs further down (a package script, a
 Makefile target). So tell the user when you edit a `seed:` or `check:` line, a file such a line
@@ -286,7 +334,8 @@ commands that start or build stop until the user ran `homenv trust` again.
 | Project made with `homenv new` from a template shipped with homenv, or set up with `homenv init`, on this machine | Known to the machine, and its starter `seed:` and `check:` lines are approved |
 | Project made with `homenv new` from the user's own templates folder | Known to the machine; its `seed:` and `check:` lines are not approved |
 | Cloned project, unpacked archive, moved or copied folder | Not known and not approved: `up`, `run`, `exec`, `build`, `check` and `package` refuse for you |
-| A `seed:` or `check:` line, or a project file such a line names, was added, changed or removed (by you too) | Not approved any more |
+| A git worktree (`git worktree add`) of a project approved on this machine | Approved with no question when its agent files are the same as approved in the main checkout; its `seed:` and `check:` lists when they are the same lines. Risky compose settings are not taken over |
+| A `seed:` or `check:` line, or a project file such a line names, was added, changed or removed (by you too) | That list is not approved any more. The other list still is |
 | An agent file changed since approval (by you too) | `up`, `run`, `exec`, `build`, `check` and `package` refuse for you with `these changes need a person` |
 | `homenv up` when the seed commands are not approved | Starts the environment, skips seeding, warns `'dev' was not seeded. Approve the commands, then run: homenv seed dev`. Exit code 0 |
 | `homenv seed` when not approved | `error: the seed commands are not approved` |
@@ -438,6 +487,6 @@ Read the one that matches the task:
 - `references/compose.md` - editing services by hand, the `HOMENV_*` values, settings versus variables, `pass_env`, `egress`, what is read-only in a container, which services receive the variables, sizing and budgets, seed commands.
 - `references/layouts.md` - standalone repo, monorepo (one or many products), multi-repo systems.
 - `references/routing.md` - localhost ports, domain names, the root name, how the proxy routes, the network of each environment, HTTPS and the certificate authority's key.
-- `references/branching.md` - environments and branches, adding and removing environments, promoting code, worktrees, the check before push.
+- `references/branching.md` - environments and branches, adding and removing environments, promoting code (the check gate, chains, `--unchecked`), worktrees and their approval and names, the check before push.
 - `references/package-publish.md` - packaging images and a bundle for a server (required passwords, local-only admin pages, the `.dockerignore` check), registries; public links, expiry, listing and closing them, ngrok.
 - `references/troubleshooting.md` - common failures and what to do.

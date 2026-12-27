@@ -158,7 +158,7 @@ to_bytes() { # 512m, 2g, 1.5g, 1073741824 -> bytes
     /^[0-9]+b?$/     { sub(/b$/, ""); printf "%d", $0; next }
     { printf "0" }'
 }
-human_bytes() { awk -v b="$1" 'BEGIN { if (b >= 1073741824) printf "%.1fg", b / 1073741824; else printf "%dm", b / 1048576 }'; }
+human_bytes() { awk -v b="$1" 'BEGIN { if (b >= 1073741824) printf "%.1fg", b / 1073741824; else if (b >= 1048576) printf "%dm", b / 1048576; else if (b >= 1024) printf "%dk", b / 1024; else printf "%db", b }'; }
 
 # Lines of fields separated by | on stdin, printed as aligned columns.
 table() {
@@ -171,7 +171,16 @@ table() {
 need_docker() {
   command -v docker >/dev/null 2>&1 || die "docker is not installed or not on PATH"
   docker compose version >/dev/null 2>&1 || die "the 'docker compose' plugin is missing"
-  docker info >/dev/null 2>&1 || die "cannot reach the Docker daemon - is Docker Desktop running?"
+  docker info >/dev/null 2>&1 || die "$(docker_down_reason)"
+}
+# Why 'docker info' fails: Docker is off, or this process is not allowed to reach it.
+docker_down_reason() {
+  local err; err="$(docker info 2>&1 >/dev/null || true)"
+  case "$err" in
+    *[Pp]ermission\ denied*|*[Oo]peration\ not\ permitted*)
+      printf '%s' "cannot reach the Docker daemon: this process is not allowed to use the Docker socket (permission denied). Docker may well be running. A sandboxed shell, such as an agent's, blocks the socket: run homenv outside the sandbox" ;;
+    *) printf '%s' "cannot reach the Docker daemon - is Docker Desktop running?" ;;
+  esac
 }
 
 # matches VALUE REGEX - the whole value, not one of its lines, must match.
@@ -217,7 +226,7 @@ real_path() {
   local p="$1" rest="" d t n=0
   while [ ! -e "$p" ] && [ ! -L "$p" ] && [ "$p" != "/" ] && [ -n "$p" ]; do rest="/$(basename "$p")$rest"; p="$(dirname "$p")"; done
   while [ -L "$p" ] && [ "$n" -lt 40 ]; do
-    t="$(readlink "$p")"; case "$t" in /*) p="$t" ;; *) p="$(dirname "$p")/$t" ;; esac; n=$((n+1))
+    t="$(readlink "$p")"; case "$t" in /*) p="$t" ;; *) d="$(dirname "$p")"; p="${d%/}/$t" ;; esac; n=$((n+1))
   done
   if [ -d "$p" ]; then d="$(cd -P "$p" 2>/dev/null && pwd -P)" || d="$p"; printf '%s%s' "${d%/}" "$rest"
   else d="$(cd -P "$(dirname "$p")" 2>/dev/null && pwd -P)" || d="$(dirname "$p")"; printf '%s/%s%s' "${d%/}" "$(basename "$p")" "$rest"; fi
@@ -307,13 +316,15 @@ hash_text() {
   matches "$h" '^[0-9a-f]{64}$' || die "no SHA-256 tool (shasum or sha256sum) was found, so approvals cannot be checked"
   printf '%s' "$h"
 }
-trust_lines() { # trust_lines ROOT - the commands a project asks to run on this machine
-  local l w f sums=""
-  y_list "$1/$PCONF" seed | while IFS= read -r l; do printf 'seed:  %s\n' "$l"; done
-  y_list "$1/$PCONF" check | while IFS= read -r l; do printf 'check: %s\n' "$l"; done
+# trust_lines ROOT seed|check - the commands of one list that a project asks to run on this
+# machine. The two lists are approved apart, so a new seed line does not stop the checks.
+trust_lines() {
+  local l w f pre="seed:  "
+  [ "$2" = "seed" ] || pre="check: "
+  y_list "$1/$PCONF" "$2" | while IFS= read -r l; do printf '%s%s\n' "$pre" "$l"; done
   # A line that names a file of the project (./scripts/seed.sh, sh tools/check.sh) is approved
   # together with that file as it is now: when the file changes, homenv asks again.
-  { y_list "$1/$PCONF" seed; y_list "$1/$PCONF" check; } | tr ' \t;&|()<>"'"'" '\n' | sort -u | while IFS= read -r w; do
+  y_list "$1/$PCONF" "$2" | tr ' \t;&|()<>"'"'" '\n' | sort -u | while IFS= read -r w; do
     case "$w" in ''|-*|/*|*..*) continue ;; esac
     f="$1/${w#./}"
     [ -f "$f" ] && [ ! -L "$f" ] || continue
@@ -326,8 +337,8 @@ has_control() {
   printf '%s' "$1" | LC_ALL=C grep -q "$(printf '\342\200[\252-\256\213-\217]\\|\342\201[\246-\251]')"
 }
 trust_file() { local h; h="$(printf '%s' "$1" | hash_text)" || exit 1; printf '%s/trust/%s' "$STATE_DIR" "$h"; }
-# The store holds one line per approved thing: "host HASH" for the seed/check commands and
-# "compose-ENV HASH" for an environment's risky compose settings.
+# The store holds one line per approved thing: "seed HASH" and "check HASH" for those commands,
+# "compose-ENV HASH" for an environment's risky compose settings, "origin" for the folder itself.
 trust_has() { # trust_has ROOT KEY TEXT
   local h; h="$(printf '%s' "$3" | hash_text)" || exit 1
   grep -Fqx "$2 $h" "$(trust_file "$1")" 2>/dev/null
@@ -338,12 +349,34 @@ trust_put() { # trust_put ROOT KEY TEXT
   [ ! -L "$f" ] || rm -f "$f"
   { grep -v "^$2 " "$f" 2>/dev/null || true; printf '%s %s\n' "$2" "$h"; } > "$f.new" && mv -f "$f.new" "$f"
 }
-trusted() { # trusted ROOT
-  local lines; lines="$(trust_lines "$1")"
-  [ -z "$lines" ] && return 0
-  trust_has "$1" host "$lines"
+trust_grant() { local k; for k in seed check; do trust_put "$1" "$k" "$(trust_lines "$1" "$k")"; done; }
+# worktree_parent ROOT - for a folder inside a linked git worktree: the same folder in the
+# repository's main checkout. Only when that repository itself lists the worktree.
+worktree_parent() {
+  local top gd cd main
+  top="$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" || return 0
+  top="$(cd -P "$top" 2>/dev/null && pwd -P)" || return 0
+  gd="$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)" || return 0
+  cd="$(cd "$1" && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 0
+  if [ "$gd" = "$cd" ] || [ "$(basename "$cd")" != ".git" ]; then return 0; fi
+  main="$(dirname "$cd")"
+  git -C "$main" worktree list --porcelain 2>/dev/null | grep -Fxq "worktree $top" || return 0
+  case "$1" in "$top") printf '%s' "$main" ;; "$top"/*) printf '%s/%s' "$main" "${1#"$top"/}" ;; esac
 }
-trust_grant() { trust_put "$1" host "$(trust_lines "$1")"; }
+# A worktree of a repository you approved holds the same project on another branch. It takes
+# over the approval when the files that steer agents are the ones you approved there.
+worktree_inherit() {
+  local p; p="$(worktree_parent "$ROOT")"
+  [ -n "$p" ] && origin_known "$p" || return 1
+  [ "$(agent_files_list "$ROOT")" = "$(cat "$(agent_store "$p")" 2>/dev/null || true)" ] || return 1
+  origin_mark "$ROOT"
+  info "This folder is a git worktree of $p, which is approved on this machine: that approval is used here too."
+}
+trust_inherit() { # trust_inherit KIND LINES - the same lines, approved in the main checkout
+  local p; p="$(worktree_parent "$ROOT")"
+  [ -n "$p" ] && origin_known "$p" && trust_has "$p" "$1" "$2" || return 1
+  trust_put "$ROOT" "$1" "$2"
+}
 # The Compose project names homenv has started from a folder. 'destroy' goes by this list and by
 # the labels on containers, never by file names inside the project.
 owned_file() { local h; h="$(printf '%s' "$1" | hash_text)" || exit 1; printf '%s/owned/%s' "$STATE_DIR" "$h"; }
@@ -356,18 +389,19 @@ own_record() { # own_record ROOT NAME
 show_lines() { printf '%s\n' "$1" | LC_ALL=C tr -d '\000-\010\013-\037\177' | sed 's/^/    /' >&2; }
 # require_trust: succeed when the project's commands are approved; ask in a terminal.
 # On success TRUSTED_LINES holds exactly the text that was approved: run from that, not from the file.
-require_trust() {
-  local lines; lines="$(trust_lines "$ROOT")"
+require_trust() { # require_trust seed|check
+  local kind="$1" lines; lines="$(trust_lines "$ROOT" "$kind")"
   TRUSTED_LINES="$lines"
   [ -n "$lines" ] || return 0
-  ! has_control "$(printf '%s' "$lines" | tr -d '\n')" || die "a seed or check line in $ROOT/$PCONF holds control characters, which can hide what it does. Remove them."
-  trust_has "$ROOT" host "$lines" && return 0
-  info "${C_Y}This project wants to run these commands on your machine, as you:${C_0}"
+  ! has_control "$(printf '%s' "$lines" | tr -d '\n')" || die "a $kind line in $ROOT/$PCONF holds control characters, which can hide what it does. Remove them."
+  trust_has "$ROOT" "$kind" "$lines" && return 0
+  trust_inherit "$kind" "$lines" && return 0
+  info "${C_Y}This project wants to run these $kind commands on your machine, as you:${C_0}"
   show_lines "$lines"
   info "They come from $ROOT/$PCONF. Approve them only if you trust this project."
   info "The approval covers these lines and the project files listed under 'file:' as they are now. Anything else they start (a package script, a Makefile target) can change later without a new question."
   if interactive; then
-    if confirm "Allow them?" n; then trust_put "$ROOT" host "$lines"; ok "Approved. homenv asks again if these lines change."; return 0; fi
+    if confirm "Allow them?" n; then trust_put "$ROOT" "$kind" "$lines"; ok "Approved. homenv asks again if these lines change."; return 0; fi
     return 1
   fi
   info "Not approved yet. Read them, then approve in your own terminal with:  homenv trust"
@@ -430,6 +464,7 @@ agent_warnings() {
 # script or an agent, and neither is one whose agent settings changed since they were approved.
 require_known() {
   local ch w
+  origin_known "$ROOT" || worktree_inherit || true
   if ! origin_known "$ROOT"; then
     info "${C_Y}This project has not been used on this machine before:${C_0} $ROOT"
     info "Starting it builds and runs its code in containers, which get the variables from its .env files and can reach the internet."
@@ -456,24 +491,26 @@ require_known() {
 # trust_review ask|grant - show everything this project asks for and what is approved. 'ask'
 # takes answers from a person at a terminal; 'grant' is for homenv's own tests.
 trust_review() {
-  local mode="$1" lines e ch w pending=0 shown=0 rc
+  local mode="$1" lines e ch w pending=0 shown=0 rc k
   decide() { [ "$mode" = "grant" ] && return 0; interactive || return 1; confirm "$1" n; }
+  origin_known "$ROOT" || worktree_inherit || true
   if ! origin_known "$ROOT"; then
     shown=1
     info "${C_Y}This project has not been used on this machine before.${C_0} Starting it builds and runs its code in containers."
     if decide "Did you get it from a source you trust, and do you want to work with it here?"; then origin_mark "$ROOT"; else pending=1; fi
   fi
-  lines="$(trust_lines "$ROOT")"
-  if [ -n "$lines" ]; then
+  for k in seed check; do
+    lines="$(trust_lines "$ROOT" "$k")"
+    [ -n "$lines" ] || continue
     shown=1
-    ! has_control "$(printf '%s' "$lines" | tr -d '\n')" || die "a seed or check line in $ROOT/$PCONF holds control characters or hidden text marks, which can hide what it does. Remove them."
-    if trust_has "$ROOT" host "$lines"; then info "Approved. These commands may run on this machine:"; show_lines "$lines"
+    ! has_control "$(printf '%s' "$lines" | tr -d '\n')" || die "a $k line in $ROOT/$PCONF holds control characters or hidden text marks, which can hide what it does. Remove them."
+    if trust_has "$ROOT" "$k" "$lines" || trust_inherit "$k" "$lines"; then info "Approved. These $k commands may run on this machine:"; show_lines "$lines"
     else
-      info "${C_Y}This project wants to run these commands on your machine, as you:${C_0}"; show_lines "$lines"
+      info "${C_Y}This project wants to run these $k commands on your machine, as you:${C_0}"; show_lines "$lines"
       info "The approval covers these lines and the project files listed under 'file:' as they are now."
-      if decide "Allow them?"; then trust_put "$ROOT" host "$lines"; ok "Approved. homenv asks again if they change."; else pending=1; fi
+      if decide "Allow them?"; then trust_put "$ROOT" "$k" "$lines"; ok "Approved. homenv asks again if they change."; else pending=1; fi
     fi
-  fi
+  done
   # Compose settings that reach outside the project or lift a container's limits.
   if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     for e in $(project_envs); do
@@ -549,7 +586,7 @@ person_gate() { # person_gate CMD ARGS... - returns when a person approved exact
   key="$(printf '%s\037' "$(pwd -P)" "$@" | hash_text)" || exit 1
   f="$STATE_DIR/pending/$key"
   st="$(sed -n '1s/^approved //p' "$f" 2>/dev/null || true)"
-  if matches "$st" '^[0-9]{1,12}$' && [ $((now - st)) -lt 900 ]; then rm -f "$f"; return 0; fi
+  if matches "$st" '^[0-9]{1,12}$' && [ $((now - st)) -lt 900 ]; then rm -f "$f"; AUDIT_NOTE="used a person's approval"; return 0; fi
   mkdir -p "$STATE_DIR/pending"; chmod 700 "$STATE_DIR/pending" 2>/dev/null || true
   [ ! -L "$f" ] || rm -f "$f"
   printf 'waiting %s\n%s\nhomenv %s\n' "$now" "$(pwd -P | LC_ALL=C tr -d '\000-\037\177')" "$(clean_args "$@")" > "$f"
@@ -585,6 +622,12 @@ cmd_approve() {
 
 # --- a record of what was run ---------------------------------------------------------------
 AUDIT_LOG="$STATE_DIR/audit.log"
+AUDIT_ID=""; AUDIT_NOTE=""
+audit_end() { # how the command ended: its exit code, on a line of its own that names the run
+  [ -n "$AUDIT_ID" ] && [ -f "$AUDIT_LOG" ] && [ ! -L "$AUDIT_LOG" ] || return 0
+  ( umask 077; printf '#end\t%s\t%s\t%s\n' "$AUDIT_ID" "$1" "$AUDIT_NOTE" >> "$AUDIT_LOG" ) 2>/dev/null || true
+  AUDIT_ID=""
+}
 audit() { # one line per command: time, terminal or not, who started it, where, what
   local who="" tty="terminal" parent
   case "${1:-}" in __complete|version|--version|-v|help|--help|-h|completion|skill-refresh|audit|'') return 0 ;; esac
@@ -600,8 +643,9 @@ audit() { # one line per command: time, terminal or not, who started it, where, 
   if [ -f "$AUDIT_LOG" ] && [ "$(wc -c < "$AUDIT_LOG" | tr -d ' ')" -gt 2000000 ]; then
     tail -n 5000 "$AUDIT_LOG" > "$AUDIT_LOG.new" 2>/dev/null && mv -f "$AUDIT_LOG.new" "$AUDIT_LOG"
   fi
-  ( umask 077; printf '%s\t%s\t%s\t%s\t%s\thomenv %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$tty" "${who:--}" "${parent:--}" \
-      "$(pwd -P 2>/dev/null | LC_ALL=C tr -d '\000-\037\177')" "$(clean_args "$@")" >> "$AUDIT_LOG" ) 2>/dev/null || true
+  AUDIT_ID="$$.$(date +%s)"
+  ( umask 077; printf '%s\t%s\t%s\t%s\t%s\thomenv %s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$tty" "${who:--}" "${parent:--}" \
+      "$(pwd -P 2>/dev/null | LC_ALL=C tr -d '\000-\037\177')" "$(clean_args "$@")" "$AUDIT_ID" >> "$AUDIT_LOG" ) 2>/dev/null || true
 }
 cmd_audit() {
   local n=40 only=0
@@ -612,8 +656,19 @@ cmd_audit() {
     *) die "usage: homenv audit [--agents] [--tail N] [--path]" ;;
   esac; shift; done
   [ -f "$AUDIT_LOG" ] || { info "Nothing has been recorded yet."; return 0; }
-  if [ "$only" -eq 1 ]; then awk -F'\t' '$2 == "no-terminal"' "$AUDIT_LOG" | tail -n "$n"; else tail -n "$n" "$AUDIT_LOG"; fi \
-    | LC_ALL=C tr -d '\000-\010\013-\037\177' | awk -F'\t' '{ printf "%s  %-11s %-12s %s\n    %s\n", $1, $2, ($3 == "-" ? $4 : $3), $6, $5 }'
+  # Each command has a line from its start and, once it ended, an '#end' line with its exit code.
+  awk -F'\t' -v only="$only" '
+    NR == FNR { if ($1 == "#end") { code[$2] = $3; note[$2] = $4 } ; next }
+    $1 == "#end" { next }
+    only == 1 && $2 != "no-terminal" { next }
+    { how = ""
+      if ($7 != "" && ($7 in code)) {
+        c = code[$7]
+        how = (c == 0) ? "ok" : (c == 4) ? "waited for a person (exit 4)" : (c == 130) ? "interrupted" : "failed (exit " c ")"
+        if (note[$7] != "") how = how ", " note[$7]
+      } else if ($7 != "") how = "no end recorded (still running, or stopped from outside)"
+      printf "%s\t%s\t%s\t%s\t%s\t%s\n", $1, $2, ($3 == "-" ? $4 : $3), $6, $5, how }' "$AUDIT_LOG" "$AUDIT_LOG" | tail -n "$n" \
+    | LC_ALL=C tr -d '\000-\010\013-\037\177' | awk -F'\t' '{ printf "%s  %-11s %-12s %s\n    %s%s\n", $1, $2, $3, $4, $5, ($6 == "" ? "" : "   -> " $6) }'
 }
 
 load_project() {
@@ -1222,7 +1277,7 @@ proxy_attach_all() {
 # arrive from the proxy's own network; a container calling the proxy arrives from a project's.
 write_local_guard() {
   local net
-  net="$(docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' homenv-proxy 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9.]+/[0-9]+$' | head -1)"
+  net="$(docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' homenv-proxy 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9.]+/[0-9]+$' | head -1 || true)"
   [ -n "$net" ] || return 1
   mkdir -p "$STATE_DIR/dynamic"
   printf 'http:\n  middlewares:\n    homenv-local:\n      ipAllowList:\n        sourceRange: ["%s"]\n' "$net" > "$STATE_DIR/dynamic/_local.yaml.tmp" \
@@ -1597,16 +1652,24 @@ cmd_up() {
 
 # --- readiness and the browser ---------------------------------------------------
 # Does a routed service answer HTTP yet? Any response counts, even an error page from the app.
+# With ports and names both on, both must answer: the port shows the app is up, the name shows
+# the proxy has loaded the route to this container.
 svc_ready() {
-  local code h p
+  local code pcode="" h p
   if [ "$USE_PORTS" -eq 1 ]; then
-    code="$(curl -s -o /dev/null -m 3 -w '%{http_code}' "http://127.0.0.1:$(port_of "$1")/" 2>/dev/null || true)"
-    case "$code" in ""|000) return 1 ;; *) return 0 ;; esac
+    pcode="$(curl -s -o /dev/null -m 3 -w '%{http_code}' "http://127.0.0.1:$(port_of "$1")/" 2>/dev/null || true)"
+    case "$pcode" in ""|000) return 1 ;; esac
   fi
+  [ "$USE_DOMAINS" -eq 1 ] || return 0
   h="$1.$HOST"; [ "$1" != "$MAIN" ] || h="$HOST"
   if [ "$HTTPS" -eq 1 ]; then p="$(global_https_port)"; else p="$(global_port)"; fi
   code="$(curl -sk -o /dev/null -m 3 -w '%{http_code}' --resolve "$h:$p:127.0.0.1" "$SCHEME://$h:$p/" 2>/dev/null || true)"
-  case "$code" in ""|000|502|503|504) return 1 ;; 404) [ "$WAITED" -ge 5 ] ;; *) return 0 ;; esac
+  case "$code" in
+    ""|000|502|503|504) return 1 ;;
+    # The proxy answers 404 for a name it has no route for yet; so can the app itself.
+    404) if [ -n "$pcode" ]; then [ "$pcode" = "404" ]; else [ "$WAITED" -ge 5 ]; fi ;;
+    *) return 0 ;;
+  esac
 }
 # Wait until every routed service answers, up to WAIT_TIMEOUT seconds. Returns 1 on timeout.
 # After the routed services answer: did any other service crash or turn unhealthy?
@@ -1632,7 +1695,7 @@ wait_ready() {
   while :; do
     left=""
     for svc in $pending; do
-      if svc_ready "$svc"; then [ "$told" -eq 0 ] || ok "  $svc is answering"; else left="$left $svc"; fi
+      if svc_ready "$svc"; then ok "  $svc is answering"; else left="$left $svc"; fi
     done
     pending="$left"
     if [ -z "$pending" ]; then services_ok || return 1; ok "Ready."; return 0; fi
@@ -1849,14 +1912,26 @@ EOF
 run_seed() { # run_seed [force]
   local line n=0 mark="$DATA/.seeded" list
   list="$(y_list "$ROOT/$PCONF" seed)"
-  [ -n "$list" ] || { [ -z "${1:-}" ] || die "no seed commands - add a 'seed:' list to $PCONF"; return 0; }
-  if [ -z "${1:-}" ] && [ -f "$mark" ]; then return 0; fi
-  if ! require_trust; then
+  if [ -z "$list" ]; then
+    [ -z "${1:-}" ] || die "no seed commands - add a 'seed:' list to $PCONF"
+    # Seeding belongs to an environment's first start. One that starts with no seed list is
+    # marked too, so a list added later does not fill an environment that already holds data.
+    [ -f "$mark" ] || { mkdir -p "$DATA"; echo "none" > "$mark"; }
+    return 0
+  fi
+  if [ -z "${1:-}" ] && [ -f "$mark" ]; then
+    if [ "$(cat "$mark" 2>/dev/null)" = "none" ]; then
+      info "'$ENV_NAME' first started before this project had a seed list, so it was not seeded. To seed it now, run: homenv seed $ENV_NAME"
+      echo "skipped" > "$mark"
+    fi
+    return 0
+  fi
+  if ! require_trust seed; then
     [ -z "${1:-}" ] || die "the seed commands are not approved"
     warn "'$ENV_NAME' was not seeded. Approve the commands, then run: homenv seed $ENV_NAME"
     return 0
   fi
-  info "Seeding '$ENV_NAME' (first start; 'homenv seed $ENV_NAME' runs it again)..."
+  if [ -n "${1:-}" ]; then info "Seeding '$ENV_NAME'..."; else info "Seeding '$ENV_NAME' (its first start; 'homenv seed $ENV_NAME' runs it again)..."; fi
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     n=$((n+1))
@@ -1946,12 +2021,66 @@ cmd_snapshot() {
 }
 
 # --- promote: move what one environment runs into the next one -------------------------
-cmd_promote() {
-  local up=1 a args=()
-  for a in "$@"; do case "$a" in --no-up) up=0 ;; *) args+=("$a") ;; esac; done
-  parse_env_args ${args[@]+"${args[@]}"}
-  local from="$ENV_ARG" to="${REST[0]:-}" src dst top cur tmp
-  [ -n "$from" ] && [ -n "$to" ] || die "usage: homenv promote FROM_ENV TO_ENV [--no-up]   (for example: homenv promote dev staging)"
+# --- a record of 'homenv check' runs ------------------------------------------------------
+# One line per run, kept per repository outside the project: when, pass or fail, the git trees
+# of the files that were checked, the commit, the branch, and the steps or the failing line.
+# 'homenv promote' reads it: a branch is promoted when its files passed.
+checks_file() {
+  local c h
+  c="$(cd "$ROOT" && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 1
+  h="$(printf '%s' "$c" | hash_text)" || return 1
+  printf '%s/checks/%s' "$STATE_DIR" "$h"
+}
+# The git trees that describe the working files as they are now: every tracked and new file that
+# is not ignored and, when no tracked file is modified, the tree of the commit that is checked out.
+trees_now() {
+  local top idx all="" head=""
+  top="$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null)" || return 0
+  idx="$(mktemp -d "${TMPDIR:-/tmp}/homenv-index.XXXXXX")"; cleanup_later "$idx"
+  all="$( export GIT_INDEX_FILE="$idx/index"
+    if git -C "$top" rev-parse -q --verify HEAD >/dev/null 2>&1; then git -C "$top" read-tree HEAD >/dev/null 2>&1 || exit 0; fi
+    git -C "$top" add -A >/dev/null 2>&1 || exit 0
+    git -C "$top" write-tree 2>/dev/null || true )"
+  rm -rf "${idx:?}"
+  if git -C "$top" rev-parse -q --verify HEAD >/dev/null 2>&1 && git -C "$top" diff --quiet HEAD -- 2>/dev/null; then
+    head="$(git -C "$top" rev-parse 'HEAD^{tree}' 2>/dev/null || true)"
+  fi
+  printf '%s' "$all${head:+ $head}" | tr ' ' '\n' | sort -u | tr '\n' ' ' | sed 's/ $//'
+}
+check_record() { # check_record pass|fail TREES DETAIL
+  local f top commit branch
+  f="$(checks_file)" || return 0
+  [ -n "$2" ] || return 0
+  top="$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null)" || return 0
+  commit="$(git -C "$top" rev-parse --short HEAD 2>/dev/null || echo -)"
+  branch="$(git -C "$top" symbolic-ref --quiet --short HEAD 2>/dev/null || echo -)"
+  mkdir -p "$STATE_DIR/checks"; chmod 700 "$STATE_DIR/checks" 2>/dev/null || true
+  [ ! -L "$f" ] || rm -f "$f"
+  { tail -n 199 "$f" 2>/dev/null || true
+    printf '%s|%s|%s|%s|%s|%s\n' "$(date '+%Y-%m-%d %H:%M')" "$1" "$2" "$commit" "$branch" "$(printf '%s' "$3" | LC_ALL=C tr -d '\000-\037\177' | tr '|' '/' | cut -c1-120)"
+  } > "$f.new" && mv -f "$f.new" "$f"
+}
+check_passed() { # check_passed TREE - prints when it last passed; fails when it never did
+  local f; f="$(checks_file)" || return 1
+  [ -f "$f" ] && [ ! -L "$f" ] || return 1
+  awk -F'|' -v t="$1" '$2 == "pass" { n = split($3, a, " "); for (i = 1; i <= n; i++) if (a[i] == t) w = $1 } END { if (w == "") exit 1; print w }' "$f"
+}
+cmd_check_last() {
+  local f t when
+  f="$(checks_file)" || die "$ROOT is not in a git repository, so 'homenv check' keeps no record here"
+  if [ -s "$f" ]; then
+    { echo "WHEN|RESULT|COMMIT|BRANCH|DETAIL"; tail -n 10 "$f" | awk -F'|' '{ printf "%s|%s|%s|%s|%s\n", $1, $2, $4, $5, $6 }'; } | table
+  else info "No 'homenv check' run is recorded for this repository yet."; fi
+  for t in $(trees_now); do
+    if when="$(check_passed "$t")"; then ok "The files as they are now passed 'homenv check' ($when)."; return 0; fi
+  done
+  info "The files as they are now have not passed 'homenv check'."
+  return 1
+}
+
+# promote_step FROM TO UP UNCHECKED - bring FROM's branch into TO's branch.
+promote_step() {
+  local from="$1" to="$2" up="$3" unchecked="$4" src dst top cur tmp when
   [ "$from" != "$to" ] || die "the two environments are the same"
   load_project "$from"
   [ -f "$ROOT/compose.$from.yaml" ] || die "this project has no '$from' environment"
@@ -1970,6 +2099,13 @@ cmd_promote() {
   [ -n "$dst" ] || die "'$to' runs your working tree, so there is nothing to promote into. Only environments tied to a branch (see: homenv env list) can receive a promotion."
   [ "$src" != "$dst" ] || die "'$from' and '$to' both use the '$src' branch, so they already run the same code. Run: homenv up $to"
   git -C "$top" rev-parse --verify --quiet "refs/heads/$src" >/dev/null || die "the branch '$src' does not exist"
+  # The gate: a project with a 'check' list promotes only files that passed it.
+  if [ -n "$(y_list "$ROOT/$PCONF" check)" ]; then
+    if [ "$unchecked" -eq 1 ]; then warn "promoting '$src' without asking whether it passed 'homenv check' (--unchecked)"
+    elif when="$(check_passed "$(git -C "$top" rev-parse "refs/heads/$src^{tree}")")"; then ok "'$src' at $(git -C "$top" rev-parse --short "refs/heads/$src") passed 'homenv check' ($when)."
+    else die "the '$src' branch at $(git -C "$top" rev-parse --short "refs/heads/$src") has not passed 'homenv check', so it is not promoted. Check out '$src', run 'homenv check', then promote again. To promote without the checks: homenv promote $from $to --unchecked"
+    fi
+  fi
   info "Promoting '$from' to '$to': bringing the '$src' branch into '$dst'."
   if ! git -C "$top" rev-parse --verify --quiet "refs/heads/$dst" >/dev/null; then
     git -C "$top" branch "$dst" "$src" >/dev/null || die "could not create the branch '$dst'"
@@ -1993,27 +2129,46 @@ cmd_promote() {
   ok "'$dst' is now at $(git -C "$top" rev-parse --short "$dst") and holds everything from '$src'."
   if [ "$up" -eq 1 ]; then
     info "Rebuilding '$to'..."
-    ( cd "$ROOT" && "$0" up "$to" )
+    ( cd "$ROOT" && "$0" up "$to" ) || die "'$to' did not start, so the promotion stops here. See why with: homenv logs $to"
   else
     info "Rebuild it when you are ready: homenv up $to"
   fi
 }
+# homenv promote FROM TO [TO2 ...]: each step feeds the next, and the chain stops at the first
+# step that fails, so one approval can cover dev -> staging -> prod.
+cmd_promote() {
+  local up=1 unchecked=0 a args=() prev to
+  for a in "$@"; do case "$a" in --no-up) up=0 ;; --unchecked) unchecked=1 ;; -*) die "unknown option '$a'. Usage: homenv promote FROM_ENV TO_ENV [TO_ENV ...] [--no-up] [--unchecked]" ;; *) args+=("$a") ;; esac; done
+  [ ${#args[@]} -ge 2 ] || die "usage: homenv promote FROM_ENV TO_ENV [TO_ENV ...] [--no-up] [--unchecked]   (for example: homenv promote dev staging prod)"
+  prev="${args[0]}"
+  for to in "${args[@]:1}"; do
+    promote_step "$prev" "$to" "$up" "$unchecked"
+    prev="$to"
+  done
+}
 
 cmd_check() {
+  case "${1:-}" in
+    --last) load_project dev; cmd_check_last; return ;;
+    '') ;;
+    *) die "usage: homenv check [--last]" ;;
+  esac
   load_project dev
-  local line n=0
+  local line n=0 trees
   [ -n "$(y_list "$ROOT/$PCONF" check)" ] || die "no checks defined - add a 'check:' list of commands to $PCONF"
   require_known
-  require_trust || die "the check commands are not approved"
+  require_trust check || die "the check commands are not approved"
+  trees="$(trees_now)"
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     n=$((n+1))
     info "${C_B}check $n:${C_0} $line"
-    ( cd "$ROOT" && PATH="$HOMENV_DIR/bin:$PATH" bash -euo pipefail -c "$line" </dev/null ) || die "check failed at: $line"
+    ( cd "$ROOT" && PATH="$HOMENV_DIR/bin:$PATH" bash -euo pipefail -c "$line" </dev/null ) || { check_record fail "$trees" "failed at: $line"; die "check failed at: $line"; }
   done <<EOF
 $(printf '%s\n' "$TRUSTED_LINES" | sed -n 's/^check: //p')
 EOF
   [ $n -gt 0 ] || die "no checks defined - add a 'check:' list of commands to $PCONF"
+  check_record pass "$trees" "$n steps"
   ok "check passed ($n steps)."
 }
 
@@ -2259,7 +2414,12 @@ cmd_doctor() {
   if docker info >/dev/null 2>&1; then
     ok "daemon: reachable ($(docker info --format '{{.NCPU}} CPUs, {{.MemTotal}} bytes RAM' 2>/dev/null))"
     if proxy_running; then ok "proxy: running on port $(proxy_ports)"; else info "proxy: stopped (starts automatically when a project uses domain names)"; fi
-  else info "daemon: NOT reachable - start Docker Desktop"; rc=1; fi
+  else
+    case "$(docker_down_reason)" in
+      *"permission denied"*) info "daemon: NOT reachable - this process may not use the Docker socket (permission denied). Docker may be running: a sandboxed shell, such as an agent's, blocks it. Run homenv outside the sandbox." ;;
+      *) info "daemon: NOT reachable - start Docker Desktop" ;;
+    esac; rc=1
+  fi
   if command -v git >/dev/null 2>&1; then ok "git: $(git --version)"; else info "git: MISSING"; rc=1; fi
   case "$(release_state)" in
     release\ *) local rt; rt="$(release_state)"; rt="${rt#* }"
@@ -3010,7 +3170,7 @@ cmd_publish() {
   publish_reap
   PUBLISH_CNAME="$cname"
   # Until the link is known, an interrupt or a failure removes the tunnel again.
-  trap 'docker rm -f "$PUBLISH_CNAME" >/dev/null 2>&1 || true; publish_reap; cleanup_now' EXIT
+  trap 'rc=$?; docker rm -f "$PUBLISH_CNAME" >/dev/null 2>&1 || true; publish_reap; on_exit "$rc"' EXIT
   trap 'exit 130' INT TERM
   if [ "$secs" -gt 0 ]; then until="$(( $(date +%s) + secs ))"; fi
   local pid
@@ -3035,7 +3195,7 @@ cmd_publish() {
     info "This link closes by itself in $expire (change with --expire; 0 = never)."
   fi
   if [ "$detach" -eq 1 ]; then
-    trap cleanup_now EXIT
+    trap on_exit EXIT
     info "It stays published in the background. See it with 'homenv publish list'; end it with 'homenv publish stop $ENV_NAME $svc'."
     return 0
   fi
@@ -3327,8 +3487,8 @@ EOF
   } > "$out/.env"
   # Names compose.yaml refers to that are not set above (credentials of added services, mostly).
   refs="$(grep -Eo '\$\{[A-Za-z_][A-Za-z0-9_]*' "$out/compose.yaml" | sed 's/^..//' | sort -u \
-    | while IFS= read -r f; do grep -q "^$f=" "$out/.env" || printf '%s\n' "$f"; done)"
-  need="$(grep -Eo '\$\{[A-Za-z_][A-Za-z0-9_]*:\?' "$out/compose.yaml" | sed 's/^..//; s/..$//' | sort -u)"
+    | while IFS= read -r f; do grep -q "^$f=" "$out/.env" || printf '%s\n' "$f"; done || true)"
+  need="$(grep -Eo '\$\{[A-Za-z_][A-Za-z0-9_]*:\?' "$out/compose.yaml" | sed 's/^..//; s/..$//' | sort -u || true)"
   if [ -n "$need" ]; then
     { echo ""
       echo "# REQUIRED: passwords and keys of the services. They have no default here, and"
@@ -3336,7 +3496,7 @@ EOF
       printf '%s\n' "$need" | sed 's/$/=/'
     } >> "$out/.env"
   fi
-  refs="$(printf '%s\n' "$refs" | while IFS= read -r f; do printf '%s\n' "$need" | grep -qx "$f" || printf '%s\n' "$f"; done)"
+  refs="$(printf '%s\n' "$refs" | while IFS= read -r f; do printf '%s\n' "$need" | grep -qx "$f" || printf '%s\n' "$f"; done || true)"
   if [ -n "$refs" ]; then
     { echo ""
       echo "# Other names compose.yaml uses. Each has a working default; set the ones you want to change."
@@ -3356,7 +3516,7 @@ EOF
   saved=""
   if [ "$save" -eq 1 ]; then
     # Every image the bundle needs, so the file works on a machine with no registry access.
-    all="$(sed -n 's/^    image: *//p' "$out/compose.yaml" | tr -d '"' | grep -v '[${]' | sort -u | tr '\n' ' ')"
+    all="$(sed -n 's/^    image: *//p' "$out/compose.yaml" | tr -d '"' | grep -v '[${]' | sort -u | tr '\n' ' ' || true)"
     others=""
     for o in $all; do case " $images " in *" $o "*) ;; *) others="$others $o" ;; esac; done
     saved="$images"
@@ -3434,7 +3594,10 @@ db_find() {
   done <<EOF
 $rows
 EOF
-  [ "$n" -gt 0 ] || die "no running database service found in $NAME${SERVICE_ARG:+ named '$SERVICE_ARG'}. Start it with 'homenv up $ENV_NAME' (PostgreSQL, MySQL, MariaDB and MongoDB are supported)."
+  if [ "$n" -eq 0 ]; then
+    [ -n "$rows" ] || die "$NAME is not running. Start it with 'homenv up $ENV_NAME', then run this again."
+    die "$NAME is running, but none of its services${SERVICE_ARG:+ is named '$SERVICE_ARG' and} is a database homenv can dump (PostgreSQL, MySQL, MariaDB, MongoDB). For a database kept as a file, such as SQLite, save the data folder instead: homenv snapshot save $ENV_NAME"
+  fi
   [ "$n" -eq 1 ] || die "$NAME has several database services: pick one with --service NAME"
 }
 db_dump_to() { # db_dump_to FILE - uses the credentials the database container itself was started with
@@ -3517,8 +3680,13 @@ cmd_db() {
 CLEANUP=()
 cleanup_later() { CLEANUP+=("$1"); }
 cleanup_now() { local p; for p in ${CLEANUP[@]+"${CLEANUP[@]}"}; do case "$p" in */homenv-*) rm -rf "$p" 2>/dev/null || true ;; esac; done; }
-trap cleanup_now EXIT
+on_exit() { audit_end "${1:-$?}"; cleanup_now; }
+trap on_exit EXIT
 trap 'exit 130' INT TERM
+# A plain assignment that fails stops the script (set -e) before any message is printed, which
+# looks like "exit 1 and nothing else". Say where it happened, so it can be reported and fixed.
+set -E
+trap 'case "$-:$BASH_COMMAND" in *e*:[A-Za-z_]*=*) case "${BASH_COMMAND%%=*}" in *[!A-Za-z0-9_]*) ;; *) printf "%s\n" "${C_R}error:${C_0} homenv stopped at line $LINENO of its own script, at: $(printf "%s" "$BASH_COMMAND" | cut -c1-160)" "This is a bug in homenv, not in your project. Please report it with the line above." >&2 ;; esac ;; esac' ERR
 
 # --- genuine releases ---------------------------------------------------------------------
 # A release is a tag vX.Y.Z signed with a key listed in release/allowed_signers. The list that
@@ -3787,7 +3955,7 @@ cmd_update() {
     if [ -z "$branch" ]; then
       [ "$check" -eq 0 ] || { info "homenv is at a release, not on the development line. 'homenv update --main' switches to it."; return 0; }
       clean
-      branch="$(git -C "$HOMENV_DIR" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')"
+      branch="$(git -C "$HOMENV_DIR" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||' || true)"
       git -C "$HOMENV_DIR" checkout -q "${branch:-main}" || die "could not switch $HOMENV_DIR to its development line"
     fi
     behind="$(git -C "$HOMENV_DIR" rev-list --count 'HEAD..@{upstream}' 2>/dev/null || echo 0)"
@@ -3920,7 +4088,7 @@ _homenv() {
         update) words="--check --beta --global --local --to --main" ;;
         seed) words="$(homenv __complete envs)" ;;
         trust) words="--yes --revoke" ;;
-        promote) words="$(homenv __complete envs) --no-up" ;;
+        promote) words="$(homenv __complete envs) --no-up --unchecked" ;;
         snapshot) if [ "$COMP_CWORD" -eq 2 ]; then words="save restore list delete"; else words="$(homenv __complete envs) --yes"; fi ;;
         list) words="--json" ;;
         prune) words="--cache --yes" ;;
@@ -4025,13 +4193,17 @@ Inside a project (settings live in $PCONF; ENV defaults to dev):
 * homenv db restore [ENV] FILE                load a backup (overwrites)
 * homenv db copy FROM_ENV TO_ENV              copy one environment's database into another
   homenv validate [ENV] [--all]               check the compose files against the homenv rules
-  homenv check                                run the 'check' commands from $PCONF
+  homenv check [--last]                       run the 'check' commands from $PCONF and record the
+                                              result; --last shows the latest runs
   homenv trust | trust --revoke               show and approve what this project asks for: commands on
                                               your machine, risky compose settings, agent settings
                                               (asked at your terminal, once per change)
   homenv seed [ENV]                           run the 'seed' commands again (they run by themselves
                                               on an environment's first start)
-  homenv promote FROM_ENV TO_ENV [--no-up]    bring FROM's branch into TO's branch and rebuild TO
+  homenv promote FROM TO [TO2 ...] [--no-up] [--unchecked]
+                                              bring FROM's branch into TO's branch and rebuild TO;
+                                              more names continue the chain (dev staging prod).
+                                              Needs a 'homenv check' pass for the files it promotes
   homenv snapshot save [ENV] [NAME]           save all data of an environment
 * homenv snapshot restore ENV NAME            go back to a saved state (replaces the data)
   homenv snapshot list | delete ENV NAME

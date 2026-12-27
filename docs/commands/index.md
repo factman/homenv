@@ -44,7 +44,7 @@ Commands marked with * ask questions when run on a terminal. Every answer also h
 | [`homenv open`](open.md) | Open the app in your browser. |
 | [`homenv publish`](publish.md) | Put a running service on the internet behind a temporary public link; list and close links. |
 | [`homenv env`](env.md) * | Show an environment's settings; add, list and remove environments. |
-| [`homenv promote`](promote.md) | Move code forward from one environment to the next, such as dev to staging. |
+| [`homenv promote`](promote.md) | Move code forward from one environment to the next, such as dev to staging. Needs a `homenv check` pass. |
 | [`homenv logs`](logs.md) | Show the logs of an environment, and follow them on a terminal. |
 | [`homenv run`](run.md) | Run a one-off command in a fresh container of a service. |
 | [`homenv exec`](exec.md) | Run a command in a running container. |
@@ -55,7 +55,7 @@ Commands marked with * ask questions when run on a terminal. Every answer also h
 | [`homenv snapshot`](snapshot.md) * | Save all data of an environment, and go back to it later. |
 | [`homenv package`](package.md) | Build an environment into images and a bundle that run on any Docker host. |
 | [`homenv validate`](validate.md) | Check the compose files and homenv.yaml against the rules. |
-| [`homenv check`](check.md) | Run the project's checks: tests, lint, a production build. |
+| [`homenv check`](check.md) | Run the project's checks: tests, lint, a production build. `--last` shows the latest runs. |
 | [`homenv seed`](seed.md) | Fill an environment with starting data again. Runs by itself on a first start. |
 | [`homenv trust`](trust.md) * | Show and approve what a project asks for: commands on your machine, compose settings that reach outside the project, and agent settings. |
 | [`homenv destroy`](destroy.md) * | Remove everything homenv created for a project. |

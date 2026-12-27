@@ -81,7 +81,7 @@ Only `project` is required.
 | `registry` | text | none | Where [`homenv package --push`](../commands/package.md) sends images, such as `docker.io/yourname` |
 | `publish_via` | `cloudflare`, `ngrok` | `cloudflare` | The tunnel [`homenv publish`](../commands/publish.md) uses |
 | `check` | list | none | Commands for [`homenv check`](../commands/check.md), run in order. They run on your machine, after you approved them with [`homenv trust`](../commands/trust.md) |
-| `seed` | list | none | Commands that fill a new environment with starting data. Run in order, once per environment, after its first successful `homenv up`; [`homenv seed`](../commands/seed.md) runs them again. No secrets in them. They run on your machine, after you approved them with [`homenv trust`](../commands/trust.md) |
+| `seed` | list | none | Commands that fill a new environment with starting data. Run in order, once per environment, after its first successful `homenv up`, in every environment, `prod` included: a script that adds demo data tests `HOMENV_ENV` and skips `prod`. An environment that first started before the list existed is not seeded by itself. [`homenv seed`](../commands/seed.md) runs them on demand. No secrets in them. They run on your machine, after you approved them with [`homenv trust`](../commands/trust.md) |
 
 Sizes are written like `512m` or `2g`. homenv checks `project`, `routes`, `branches`, `domain`,
 `main`, `memory` and `default_memory` before it uses them, and stops with an error on a value of
@@ -120,15 +120,23 @@ Inside them, `homenv exec` and `homenv run` address the environment being seeded
 `HOMENV_ENV` holds its name. Use them for schema migrations, demo users, sample content, a
 search index or a storage bucket. See [`homenv seed`](../commands/seed.md).
 
+They run in every environment, `prod` included. Guard demo data yourself:
+
+```bash
+[ "$HOMENV_ENV" = "prod" ] || homenv exec api npm run db:demo-data
+```
+
 ## Commands that need approval
 
 `seed` and `check` are the two keys whose values run as shell commands on your machine, as you.
-homenv runs them only after you approved them, and asks again whenever those lines change:
+homenv runs them only after you approved them, and asks again whenever those lines change.
+Each list is approved on its own: a changed `seed` line does not cancel the approval of `check`,
+and the other way round.
 
 | | |
 |---|---|
 | Approve | [`homenv trust`](../commands/trust.md) shows the lines and asks, in your own terminal |
-| Stored | Outside the project, in `~/.config/homenv/trust/`, as a hash of the exact lines. A project cannot approve itself |
+| Stored | Outside the project, in `~/.config/homenv/trust/`, as one hash of the exact lines for each list. A project cannot approve itself |
 | Covers | The lines, and the project files they name, as they are now. Not what those start further down |
 | New project | One made with `homenv new` from one of homenv's own templates starts approved. One made from your own templates folder does not |
 | Not approved | `homenv up` starts the environment and skips seeding with a warning. `homenv seed` and `homenv check` refuse |

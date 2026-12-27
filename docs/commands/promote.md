@@ -11,7 +11,7 @@ Move code forward from one environment to the next, and rebuild the target.
 ## Synopsis
 
 ```text
-homenv promote FROM_ENV TO_ENV [--no-up]
+homenv promote FROM_ENV TO_ENV [TO_ENV ...] [--no-up] [--unchecked]
 ```
 
 ## Description
@@ -25,6 +25,13 @@ homenv promote dev staging
 
 ```bash
 homenv promote staging prod
+```
+
+More names continue the chain. This promotes `dev` to `staging`, rebuilds `staging`, then
+promotes `staging` to `prod` and rebuilds `prod`:
+
+```bash
+homenv promote dev staging prod
 ```
 
 Each environment that is tied to a git branch runs what is committed on that branch. So
@@ -44,6 +51,59 @@ What it does and does not do:
 `TO_ENV` must be an environment tied to a branch. `FROM_ENV` can be either kind. For a live
 environment such as `dev`, the source is the branch you have checked out.
 
+### The check gate
+
+In a project that has a `check:` list, `promote` refuses unless the files of the source branch
+passed [`homenv check`](check.md). It reads the record that `homenv check` keeps. When they
+passed, it says so and goes on:
+
+```text
+'main' at 3f2a91c passed 'homenv check' (2026-12-26 14:05).
+```
+
+When they did not, nothing is changed:
+
+```text
+error: the 'main' branch at 3f2a91c has not passed 'homenv check', so it is not promoted. Check out 'main', run 'homenv check', then promote again. To promote without the checks: homenv promote dev staging --unchecked
+```
+
+A project with no `check:` list is not gated.
+
+The usual order of work:
+
+1. Run `homenv check`.
+2. Commit. Committing first and checking after works too.
+3. Merge into the branch that `dev` promotes from, if you worked on another branch.
+4. Promote.
+
+A pass belongs to the files, not to the branch name. What that means in practice:
+
+| Situation | Does the pass count? |
+|---|---|
+| You checked, then committed the same files | Yes |
+| You checked a feature branch, then merged it, and the merged files are identical to what was checked | Yes |
+| The merge changed the files, because the other branch had work of its own | No. Run `homenv check` again on the merged branch |
+| Second step of a chain, and `staging` only moved forward to the same commit | Yes. The one pass covers both steps |
+| Second step of a chain, and `staging` has commits of its own, so the step before made a merge | No. Check out the staging branch and run `homenv check`, or decide on `--unchecked` |
+
+`--unchecked` skips the gate and prints a warning. It is your decision. A coding agent must not
+add it by itself: it is part of the command line that you approve with
+[`homenv approve`](approve.md).
+
+### A chain
+
+`homenv promote dev staging prod` is one command with two steps. Each step is gated, merged
+and rebuilt as described here. The chain stops at the first step that fails:
+
+| What fails | What happens |
+|---|---|
+| The check gate refuses | Nothing is changed in that step. Earlier steps stay done |
+| A merge conflict | The merge is undone. Merge by hand |
+| The environment does not come up | `'staging' did not start, so the promotion stops here. See why with: homenv logs staging` |
+
+For a coding agent the whole chain is one command, so it needs one
+[`homenv approve`](approve.md) from you, not one for each step.
+
 When a script or a coding agent starts `homenv promote` without a terminal, `--yes` is not taken as
 your consent. The command stops with `This command waits for a person` and exit status 4 until
 you ran [`homenv approve`](approve.md) in your own terminal. Then the same command is run again.
@@ -61,7 +121,11 @@ setting from `.git/config`. git-lfs is allowed.
 |---|---|
 | `FROM_ENV` | The environment whose code moves forward |
 | `TO_ENV` | The environment that receives it. Must have a branch under `branches` in `homenv.yaml` |
-| `--no-up` | Only update the branch. Do not rebuild `TO_ENV` |
+| More `TO_ENV` names | Continue the chain: each one receives the code of the one before it |
+| `--no-up` | Only update the branches. Do not rebuild |
+| `--unchecked` | Promote without asking whether the files passed `homenv check`. Prints a warning |
+
+Any other option is refused with `unknown option`.
 
 ## Examples
 
@@ -75,6 +139,12 @@ Release what staging runs to prod:
 
 ```bash
 homenv promote staging prod
+```
+
+Release from dev through staging to prod in one command:
+
+```bash
+homenv promote dev staging prod
 ```
 
 Update the branch now, rebuild later:
@@ -95,7 +165,10 @@ homenv up staging
    stops.
 2. It stops if `TO_ENV` has no branch, if both environments use the same branch, or if the
    source branch does not exist.
-3. It brings the source branch into the target branch. The first case that applies is used:
+3. When `homenv.yaml` has a `check` list and `--unchecked` is not given, it looks up the
+   source branch's files (the git tree of the branch's newest commit) in the record of
+   `homenv check` runs. With no pass for them it stops here.
+4. It brings the source branch into the target branch. The first case that applies is used:
 
    | Situation | What homenv runs |
    |---|---|
@@ -105,11 +178,12 @@ homenv up staging
    | The target already holds everything from the source | Nothing |
    | Both branches have their own commits | `git worktree add` in a temporary folder, `git merge --no-edit <source>` there, then the folder is removed |
 
-4. On a merge conflict it runs `git merge --abort`, removes the temporary folder, changes
+5. On a merge conflict it runs `git merge --abort`, removes the temporary folder, changes
    nothing, and tells you to merge by hand.
-5. It prints the commit the target branch is now at.
-6. Unless `--no-up` is given, it runs [`homenv up TO_ENV`](up.md), which exports the branch and
-   rebuilds the environment.
+6. It prints the commit the target branch is now at.
+7. Unless `--no-up` is given, it runs [`homenv up TO_ENV`](up.md), which exports the branch and
+   rebuilds the environment. When that fails, it stops.
+8. With more names it does the same again, from `TO_ENV` to the next one.
 
 The merge in a temporary worktree is why your checkout is never switched and your uncommitted
 work is never touched. The temporary folder is removed even when the command is interrupted.
@@ -129,6 +203,7 @@ repository, such as `post-merge` or `post-checkout`, does not run because of a p
 ## See also
 
 - [Branches and environments](../guides/branching.md)
+- [homenv check](check.md)
 - [homenv env](env.md)
 - [homenv package](package.md)
 

@@ -70,14 +70,28 @@ The repository is also laid out as a Claude Code plugin.
 | [`homenv url --json`](../commands/url.md) | The addresses of the routed services |
 | [`homenv publish list`](../commands/publish.md) | What is published on this machine |
 | [`homenv validate`](../commands/validate.md) | Rule breaks, each with its fix |
-| [`homenv check`](../commands/check.md) | One answer to "is this ready" |
+| [`homenv check`](../commands/check.md) | One answer to "is this ready". `homenv check --last` shows the latest runs and whether the files as they are now passed |
 | [`homenv env`](../commands/env.md) | The settings, and which `.env` files supply variables (no values) |
-| [`homenv audit`](../commands/audit.md) | What was run, where, and whether a person was at a terminal |
+| [`homenv audit`](../commands/audit.md) | What was run, where, whether a person was at a terminal, and how it ended |
 
 Agents have no terminal to answer questions on, so they pass flags and `--yes`. There are two
 exceptions. [`homenv trust`](../commands/trust.md) never takes its answer from an agent. And
 for the commands under [Commands that wait for you](#commands-that-wait-for-you), `--yes` is
 not your consent.
+
+## An agent's shell in a sandbox
+
+Some agents run their shell commands in a sandbox. homenv needs two things that a sandbox
+often blocks: the Docker socket, and its own folder `~/.config/homenv`, where your approvals
+and the record are kept. Blocked from the socket, homenv says so:
+
+```text
+error: cannot reach the Docker daemon: this process is not allowed to use the Docker socket (permission denied). Docker may well be running. A sandboxed shell, such as an agent's, blocks the socket: run homenv outside the sandbox
+```
+
+[`homenv doctor`](../commands/doctor.md) prints the matching `daemon: NOT reachable` line.
+Docker does not need starting then. The agent runs homenv commands outside the sandbox, which
+in most agents means you are asked first.
 
 ## What needs your approval
 
@@ -90,9 +104,10 @@ pre-approved command act on something you have not seen:
 |---|---|
 | Runs `homenv up`, `run`, `exec`, `build`, `check` or `package` in a project that is new to this machine | Refuses: `nobody has approved this project on this machine yet`. You run `homenv trust` first |
 | Edits `.claude/settings.json`, `.mcp.json` or a file under `.claude/hooks`, `.claude/commands`, `.claude/agents` or `.claude/skills` | The same commands refuse with `these changes need a person` until you accepted the change with `homenv trust` |
-| Edits a `seed:` or `check:` line, or a project file such a line names | The approval no longer matches |
-| Runs `homenv up` after that | Starts the environment, skips seeding and warns |
-| Runs `homenv check` or `homenv seed` after that | Refuses, prints the commands and the hint `approve in your own terminal with:  homenv trust` |
+| Edits a `seed:` or `check:` line, or a project file such a line names | The approval of that list no longer matches. The other list stays approved: a new `seed:` line leaves `homenv check` working |
+| Runs `homenv up` after a `seed:` change | Starts the environment, skips seeding and warns |
+| Runs `homenv seed` after a `seed:` change, or `homenv check` after a `check:` change | Refuses, prints the commands and the hint `approve in your own terminal with:  homenv trust` |
+| Works in a git worktree of a project you approved | Uses that approval, with no question, when the agent files there are the same as approved in the main checkout. Otherwise refuses like a project new to this machine. See [Branches and environments](branching.md#parallel-work-with-git-worktrees) |
 | Adds `privileged`, a Docker socket mount, a mount outside the project folder or a similar setting, or sets `protect_repo: false`, `no_new_privileges: false`, `named_volumes: true` or a `pass_env` name | The approval for that environment no longer matches. `homenv validate` prints `needs approval:` |
 | Runs `homenv up`, `run`, `build` or `package` after that | Refuses with `these settings are not approved. A person reads them and approves in their own terminal with:  homenv trust` |
 | Edits a compose file while `homenv up` is running its checks | Nothing changes: homenv starts from the one resolved config it checked |
@@ -137,6 +152,13 @@ It lists the waiting commands and asks about each. Then the agent runs the same 
 An approval lasts 15 minutes, is used once, and is bound to the exact command and folder. See
 [`homenv approve`](../commands/approve.md).
 
+`homenv promote` has a second gate. In a project with a `check:` list it promotes only files
+that passed `homenv check`. So an agent runs `homenv check`, commits, and then promotes. A
+release through staging to prod is one command, `homenv promote dev staging prod`, and needs
+one approval from you, not two. `--unchecked` skips the check gate. An agent must not add it by
+itself: it is your decision, and you see it in the command line that `homenv approve` shows.
+See [`homenv promote`](../commands/promote.md).
+
 For CI and scripts, where nobody is there to answer, switch the step off on that machine. Only
 a person at a terminal can do that:
 
@@ -148,7 +170,8 @@ homenv setup --agent-confirm off
 
 Every command is written to `~/.config/homenv/audit.log`: the time, whether there was a
 terminal, the agent when homenv can tell (such as `claude-code`), the parent process, the
-folder, and the command with `-e` values hidden.
+folder, the command with `-e` values hidden, and how it ended: `ok`, `failed`,
+`waited for a person`, and whether it ran on your approval.
 
 ```bash
 homenv audit --agents
@@ -178,7 +201,7 @@ The agent asks, and waits for your answer.
 | `homenv package` | It builds images and a bundle; `--push` uploads images to a registry |
 | `homenv env add`, `homenv env remove`, `homenv remove` | They add or remove an environment or a service. `env add --commit` commits and moves a branch |
 | `homenv seed` | It runs commands on the machine. It is not pre-approved in Claude Code |
-| `homenv promote` | It changes a branch and what the target environment runs |
+| `homenv promote` | It changes a branch and what the target environment runs. `--unchecked` only when you said so |
 | Any command with `--open`, `-o`, `--all`, `--global`, `-g`, `--from` or `--working-tree` | It opens a browser, reaches other projects, or runs other code than the environment normally does |
 | `homenv run --env ...` and `homenv exec --env ...` for an environment other than dev | Other environments hold other data and secrets |
 | `homenv update`, `homenv setup`, `homenv init`, `homenv new`, `homenv skill`, `homenv proxy`, and `git push` | They reach beyond the project |

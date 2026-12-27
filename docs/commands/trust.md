@@ -26,7 +26,7 @@ One run reviews four things and asks about each part that is not approved yet:
 | Part | What it shows | Asked again when |
 |---|---|---|
 | The project | Whether this project folder has been used on this machine before. One made here with [`homenv new`](new.md) or [`homenv init`](init.md) has | The folder is moved, copied or destroyed |
-| Commands on your machine | The `seed:` and `check:` lines of `homenv.yaml`, and each project file those lines name, as `file:  path hash` | A line changes, or such a file changes |
+| Commands on your machine | The `seed:` lines and the `check:` lines of `homenv.yaml`, each list on its own, and each project file those lines name, as `file:  path hash` | A line of that list changes, or a file it names changes. The other list stays approved |
 | Compose settings | For each environment, the settings that reach outside the project or lift a container's limits. See [`homenv validate`](validate.md) | That environment's list changes. The entries carry their values, so a changed value counts |
 | Agent files | `.claude/settings.json`, `.mcp.json`, and every file under `.claude/hooks`, `.claude/commands`, `.claude/agents` and `.claude/skills` that is new, changed or removed since you approved | One of them changes |
 
@@ -76,8 +76,12 @@ The `seed:` and `check:` lines in `homenv.yaml` are shell commands. They run on 
 you, not in a container. So homenv runs them only after you have seen and approved them, and it
 asks again whenever those lines change.
 
+The two lists are approved apart. `homenv trust` shows and asks for the seed commands, then for
+the check commands. Adding or changing a `seed:` line leaves `homenv check` working, and a new
+`check:` line does not stop seeding.
+
 A line that names a file of the project, such as `./scripts/seed.sh` or `sh tools/check.sh`, is
-approved together with that file as it is now. `homenv trust` lists it as `file:` with its
+approved together with that file as it is now, in the list that names it. `homenv trust` lists it as `file:` with its
 hash. When the file changes, homenv asks again.
 
 The approval does not cover what those lines and files start further down. A package script
@@ -88,7 +92,7 @@ A `seed:` or `check:` line that holds control characters, or Unicode marks that 
 text, is refused, because they can hide what the line does:
 
 ```text
-error: a seed or check line in /home/you/code/myapp/homenv.yaml holds control characters or hidden text marks, which can hide what it does. Remove them.
+error: a seed line in /home/you/code/myapp/homenv.yaml holds control characters or hidden text marks, which can hide what it does. Remove them.
 ```
 
 The lists are printed with control characters removed.
@@ -102,6 +106,27 @@ Four `homenv.yaml` settings count as well: `protect_repo: false`, `no_new_privil
 `named_volumes: true` and each name under `pass_env:`. homenv starts an environment that has
 such settings only after you approved the exact list for that environment.
 
+### Git worktrees
+
+A linked git worktree of a project you approved holds the same project on another branch. It
+is approved too, with no question, when the agent files in it are identical to the ones you
+approved in the main checkout:
+
+```text
+This folder is a git worktree of /home/you/code/myapp, which is approved on this machine: that approval is used here too.
+```
+
+| Part | In a worktree |
+|---|---|
+| The project | Approved, when the main checkout is approved and the agent files (`.claude/settings.json`, `.mcp.json`, `.claude/hooks`, `commands`, `agents`, `skills`) are the same as approved there |
+| `seed:` and `check:` commands | Approved, each list on its own, when its lines and the files they name are the same as approved in the main checkout |
+| Compose settings | Not taken over. Run `homenv trust` in the worktree folder |
+
+When the agent files differ, or the main checkout was never approved, the worktree needs your
+`homenv trust` in its own folder, like any unknown project. Only a real worktree counts, one
+made with `git worktree add` from the approved repository. A copied or moved folder is still
+unknown.
+
 ### What is approved when
 
 | Situation | Approved? |
@@ -110,13 +135,14 @@ such settings only after you approved the exact list for that environment.
 | A project made with `homenv new` from your own templates folder | The project is known. Its commands are not approved: `new` tells you to review them with `homenv trust` |
 | A project set up with [`homenv init`](init.md) | Yes: the project, and the one `check:` line of the starter file, which is homenv's own |
 | A project you cloned or unpacked | No. `up` asks at a terminal and refuses elsewhere |
+| A git worktree of a project approved on this machine | Yes, when its agent files and command lines are the same as approved in the main checkout. Compose settings are not taken over. See [Git worktrees](#git-worktrees) |
 | A project with no `seed:` and no `check:` lines | No commands to approve |
-| You, a teammate or a pulled commit changed a `seed:` or `check:` line, or a file such a line names | No. The approval covered the old text |
+| You, a teammate or a pulled commit changed a `seed:` or `check:` line, or a file such a line names | No, for that list. The approval covered the old text. The other list stays approved |
 | A compose setting that needs approval was added, changed or removed | No, for that environment. The approval covered the old list |
 | An agent file was added, changed or removed, also by a pulled commit | No. The approval covered the old files |
 | The project folder was moved, renamed or copied | No. The approval was for the old path |
 | The project was removed with [`homenv destroy`](destroy.md) | No. `destroy` deletes the approval records, so a folder made there later starts unapproved |
-| You updated from an older homenv | Asked once more. `trust` now also covers the project itself, the files that `seed:` and `check:` lines name, and the values of compose settings |
+| You updated from an older homenv | Asked once more. `trust` now also covers the project itself, the files that `seed:` and `check:` lines name, and the values of compose settings, and it approves the `seed:` and `check:` lists apart |
 
 ### What happens without approval
 
@@ -167,10 +193,13 @@ Did you get it from a source you trust, and do you want to work with it here? [y
 Then the commands:
 
 ```text
-This project wants to run these commands on your machine, as you:
+This project wants to run these seed commands on your machine, as you:
     seed:  ./scripts/seed.sh
-    check: homenv run app npm test
     file:  scripts/seed.sh <SHA-256 of the file>
+The approval covers these lines and the project files listed under 'file:' as they are now.
+Allow them? [y/N]:
+This project wants to run these check commands on your machine, as you:
+    check: homenv run app npm test
 The approval covers these lines and the project files listed under 'file:' as they are now.
 Allow them? [y/N]:
 ```
@@ -204,9 +233,10 @@ homenv trust --revoke
 
 1. It finds the project by looking for `homenv.yaml` in the current folder and above.
 2. It looks in the approval store for a note that this folder was accepted on this machine. If
-   there is none, it asks.
-3. It builds the text to approve: one line `seed:  <command>` for each item of the `seed` list,
-   one line `check: <command>` for each item of the `check` list, then one line
+   there is none and the folder is a linked git worktree, it looks at the main checkout, as
+   described under [Git worktrees](#git-worktrees). If there is still none, it asks.
+3. It builds the text to approve, once for the `seed` list and once for the `check` list: one
+   line `seed:  <command>` or `check: <command>` for each item, then one line
    `file:  <path> <hash>` for each word in those commands that names an existing file of the
    project. A word that starts with `-` or `/`, or holds `..`, is not looked up, and a
    symbolic link is skipped. It stops with an error if a line holds a control character or a
@@ -217,7 +247,7 @@ homenv trust --revoke
    approves without a hash.
 5. The approval store is one small file per project folder,
    `~/.config/homenv/trust/<hash of the path>`. It holds one line per approved thing: `origin`
-   for the project itself, `host` and the hash of the command text, and `compose-<env>` and
+   for the project itself, `seed` and `check`, each with the hash of that list's text, and `compose-<env>` and
    the hash of that environment's list of settings. Something counts as approved when its
    line is there and the hash matches.
 6. When Docker is running, it resolves the compose files of each environment, as

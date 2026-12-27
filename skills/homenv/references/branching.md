@@ -89,18 +89,57 @@ Pushing (`--registry R --push`) uploads to a registry: ask the user first, and n
 ## Promoting code: homenv promote
 
 ```text
-homenv promote FROM_ENV TO_ENV [--no-up]
+homenv promote FROM_ENV TO_ENV [TO_ENV ...] [--no-up] [--unchecked]
 ```
 
 To promote is to move code one step closer to real use: `dev` to `staging`, `staging` to `prod`.
 The command brings FROM's git branch into TO's branch, then runs `homenv up TO_ENV` to rebuild
-it. `--no-up` skips the rebuild.
+it. `--no-up` skips the rebuild. An unknown option is refused.
 
 ```bash
-homenv check                    # lint, tests, production build of the working tree
+homenv check                    # lint, tests, production build of the working tree; the run is recorded
+git commit -am "..."            # only committed work is promoted
 homenv promote dev staging      # committed dev work -> the staging branch, rebuild staging
 homenv promote staging prod     # ask the user first: this changes what prod runs
+homenv promote dev staging prod # both steps as one command: one approval from the user
 ```
+
+### The check gate
+
+In a project that has a `check:` list, `promote` refuses unless the source branch's files
+passed `homenv check`. A project with no `check:` list is not gated.
+
+| Output | Meaning |
+|---|---|
+| `'BRANCH' at <commit> passed 'homenv check' (<when>).` | The gate is open; the promotion goes on |
+| `the 'BRANCH' branch at <commit> has not passed 'homenv check', so it is not promoted. Check out 'BRANCH', run 'homenv check', then promote again. To promote without the checks: homenv promote FROM TO --unchecked` | Nothing was changed. Check out that branch, run `homenv check`, promote again |
+
+A pass is recorded for the exact files checked, not for a branch name (see "The check").
+
+| Situation | Does the pass count? |
+|---|---|
+| Checked, then committed the same files | Yes |
+| Checked on a feature branch, then merged into the dev branch, and the merged files are identical to what was checked | Yes |
+| The merge changed the files, because the dev branch had other work | No. Run `homenv check` again on the dev branch |
+| Second step of a chain, staging was moved forward (fast-forward) to the same commit | Yes. The one pass covers both steps |
+| Second step of a chain, staging has commits of its own, so the first step made a merge | No. Check out the staging branch and run `homenv check`, or the user decides on `--unchecked` |
+
+`homenv check --last` says whether the files as they are now passed.
+
+`--unchecked` skips the gate and prints a warning. Never add it on your own. If the gate
+refuses and the checks cannot be run, tell the user and let them decide. The option is part of
+the command line they see and approve with `homenv approve`.
+
+### A chain
+
+More environment names continue the promotion. `homenv promote dev staging prod` promotes dev
+to staging, rebuilds staging, then promotes staging to prod and rebuilds prod. It stops at the
+first step that fails: a refused gate, a merge conflict, or an environment that does not come
+up (`'staging' did not start, so the promotion stops here. See why with: homenv logs staging`).
+Steps before the failing one stay done.
+
+The whole chain is one command, so it needs one `homenv approve` from the user instead of one
+for each step. Use the chain form for a release through staging to prod.
 
 | Fact | Detail |
 |---|---|
@@ -129,7 +168,41 @@ unverified leaves the machine. Ask the user before pushing.
 
 In a linked git worktree, homenv appends the worktree folder name to the environment:
 `myapp-dev-fix-login`, with URLs `web.myapp-dev-fix-login.localhost` and data in that worktree's
-own `.homenv/data`. Several agents can each run `homenv up dev` in their own worktree without
+own `.homenv/data`.
+
+The name is `<project>-<env>-<worktree folder name>`. The folder name is lowercased, each run
+of characters other than letters and digits becomes one dash, and it is cut to 24 characters.
+A leading `<project>-` in the folder name is dropped.
+
+| Project | Worktree folder | Environment name |
+|---|---|---|
+| `myapp` | `fix-login` | `myapp-dev-fix-login` |
+| `myapp` | `myapp-fix-login` | `myapp-dev-fix-login` |
+| `todo` | `todo-ui` | `todo-dev-ui` |
+
+Read the real name and addresses from `homenv status --json`; do not build them by hand.
+
+Approval in a worktree:
+
+| Case | What happens |
+|---|---|
+| The main checkout is approved on this machine, and the worktree's agent files (`.claude/settings.json`, `.mcp.json`, `.claude/hooks`, `commands`, `agents`, `skills`) are identical to the ones approved there | Approved with no question. homenv prints `This folder is a git worktree of <main>, which is approved on this machine: that approval is used here too.` |
+| The `seed:` or `check:` list is the same lines, naming the same files, as approved in the main checkout | That list is approved in the worktree too |
+| The agent files differ, or the main checkout was never approved | `nobody has approved this project on this machine yet ... Run 'homenv trust' in your own terminal first.` The user runs `homenv trust` in the worktree folder |
+| Risky compose settings (`privileged`, the Docker socket and the like) | Never taken over. The user runs `homenv trust` in the worktree folder |
+| A copied or moved folder | Still unknown. Only a worktree made with `git worktree add` from the approved repository counts |
+
+So do not edit the agent files in a worktree: that ends the inherited approval.
+
+The record of `homenv check` runs is kept per repository and shared by its worktrees. A pass in
+a worktree counts for a promotion from the main checkout when the files are the same.
+
+A `git checkout`, merge or rebase can delete a folder and create it again. A running dev
+service that mounts that folder by itself (per-folder mounts in a monorepo, such as
+`./packages:/repo/packages`) then sees it empty, while `homenv check` passes because it builds
+fresh images. Fix: `homenv restart dev SERVICE`.
+
+Several agents can each run `homenv up dev` in their own worktree without
 colliding. When finished with a worktree, its environment should be removed before the folder is:
 `homenv destroy` there affects only that worktree's environment and removes its containers and
 images. `destroy` is on the "ask first" list: ask the user, then run `homenv destroy --yes`.
@@ -141,8 +214,15 @@ It then waits for the user's `homenv approve`; run it once more after they appro
 lint, tests (`homenv run SERVICE ...`) and `homenv build prod --working-tree`. This replaces a
 cloud pipeline as the gate; a cloud pipeline can still exist as a second opinion.
 
+Every run is recorded per repository: when, pass or fail, commit, branch, and the number of
+steps or the failing line. A pass counts for the exact files checked: all tracked and new,
+not ignored files as they were when the run started, and also the checked-out commit when no
+tracked file is modified. `homenv check --last` prints the last 10 runs and whether the files
+as they are now passed (exit 0) or not (exit 1). It runs nothing and needs no approval.
+
 The `check` commands run on the user's machine, so they run only after the user approved them
-with `homenv trust`. Until then `homenv check`, and a `git push` through the hook, stop with
+with `homenv trust`. The `check:` list is approved on its own: a change to a `seed:` line does
+not cancel it. Until then `homenv check`, and a `git push` through the hook, stop with
 `error: the check commands are not approved`. Show the user the commands; they approve by
 running `homenv trust` in their own terminal. You never approve.
 

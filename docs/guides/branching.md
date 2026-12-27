@@ -66,6 +66,8 @@ homenv up prod
 
 What it is careful about:
 
+- In a project with a `check:` list, it promotes only files that passed
+  [`homenv check`](../commands/check.md). See [Check, then promote](#check-then-promote).
 - Only committed work moves. It warns when you have uncommitted changes.
 - When the two branches conflict, it changes nothing and tells you to merge by hand.
 - It never pushes. `git push` stays your decision.
@@ -111,11 +113,46 @@ A typical flow with three environments:
 | Step | Command |
 |---|---|
 | Work | on `dev`, with `homenv up` |
+| Check | `homenv check`, then commit |
 | Hand over for testing | `homenv promote dev staging` |
 | Release | `homenv promote staging prod` |
 | Ship | [`homenv package prod`](../commands/package.md) |
 
 All three can run at the same time.
+
+One command does both promotions. It promotes dev to staging, rebuilds staging, then promotes
+staging to prod and rebuilds prod, and it stops at the first step that fails:
+
+```bash
+homenv promote dev staging prod
+```
+
+Started by a coding agent, the chain is one command, so it waits for one
+[`homenv approve`](../commands/approve.md) from you.
+
+## Check, then promote
+
+In a project with a `check:` list, `homenv promote` refuses a branch whose files have not
+passed [`homenv check`](../commands/check.md):
+
+```text
+error: the 'dev' branch at 3f2a91c has not passed 'homenv check', so it is not promoted. Check out 'dev', run 'homenv check', then promote again. To promote without the checks: homenv promote dev staging --unchecked
+```
+
+Every `homenv check` run is recorded with the exact files it checked. So the order is: run
+`homenv check`, commit, merge into the dev branch if you worked elsewhere, promote.
+`homenv check --last` shows whether the files as they are now passed.
+
+| Situation | What to do |
+|---|---|
+| You checked, then committed the same files | Promote. The pass counts |
+| You checked a feature branch and merged it, and the merged files are what you checked | Promote. The pass counts |
+| The merge changed the files, because the dev branch had other work | Run `homenv check` again on the dev branch |
+| A chain, and staging only moves forward to the same commit | Nothing. The one pass covers both steps |
+| A chain, and staging has commits of its own | Check out the staging branch after the first step and run `homenv check`, or decide on `--unchecked` |
+
+`--unchecked` promotes without the checks and prints a warning. That is your decision, not an
+agent's. A project with no `check:` list is not gated.
 
 | Kind of environment | Command |
 |---|---|
@@ -144,11 +181,59 @@ removed.
 
 ## Parallel work with git worktrees
 
-In a git worktree, the environment gets its own name, ports, addresses and data. A worktree
-folder `myapp-fix-login` gives `myapp-dev-fix-login`, so two branches run at once, both live.
+In a git worktree, the environment gets its own name, ports, addresses and data, so two
+branches run at once, both live.
+
+The name is `<project>-<env>-<worktree folder name>`. The folder name is put in lower case,
+every run of other characters than letters and digits becomes one dash, and it is cut to 24
+characters. A leading `<project>-` is dropped.
+
+| Project | Worktree folder | Environment name |
+|---|---|---|
+| `myapp` | `fix-login` | `myapp-dev-fix-login` |
+| `myapp` | `myapp-fix-login` | `myapp-dev-fix-login` |
+| `todo` | `todo-ui` | `todo-dev-ui` |
+| `myapp` | `Feature_X.2` | `myapp-dev-feature-x-2` |
+
+A worktree of a project you approved on this machine is approved too, with no question, when
+the files that steer agents are identical to the ones you approved in the main checkout:
+`.claude/settings.json`, `.mcp.json` and the files under `.claude/hooks`, `commands`, `agents`
+and `skills`. homenv says:
+
+```text
+This folder is a git worktree of /home/you/code/myapp, which is approved on this machine: that approval is used here too.
+```
+
+The `seed:` and `check:` lists are approved there when they are the same lines as approved in
+the main checkout. What is not taken over:
+
+- Compose settings that need approval, such as `privileged` or a Docker socket mount. Run
+  [`homenv trust`](../commands/trust.md) in the worktree folder.
+- A worktree whose agent files differ, or whose main checkout was never approved. It needs
+  your `homenv trust` in the worktree folder. An agent gets
+  `nobody has approved this project on this machine yet`.
+- A copied or moved folder. Only a worktree made with `git worktree add` from the approved
+  repository counts.
+
+The record of `homenv check` runs is shared by all worktrees of a repository. A pass in a
+worktree counts for `homenv promote` in the main checkout when the files are the same.
 
 Use a worktree to work on two branches side by side. Use an extra environment for a stage that
 code passes through.
+
+## After a checkout, merge or rebase
+
+`dev` reloads when files change. One case needs a restart. A `git checkout`, merge or rebase
+can delete a folder and create it again. When that folder is mounted into a running service by
+itself, as in a monorepo with a mount such as `./packages:/repo/packages`, the container keeps
+the old, now empty folder: files that exist on your machine are missing inside it. `homenv check`
+still passes, because it builds fresh images.
+
+```bash
+homenv restart dev api
+```
+
+Mounting the whole project folder avoids it.
 
 ## The check before pushing
 

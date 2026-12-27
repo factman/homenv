@@ -44,6 +44,9 @@ same command again.
 | [`homenv publish`](publish.md) | Every form except `publish list` and `publish stop` |
 | [`homenv package`](package.md) | With `--push` |
 
+An approval is for one command line. A promotion through several environments is one command,
+`homenv promote dev staging prod`, so it waits for one approval, not one for each step.
+
 A command you type in a terminal yourself never waits. It asks its own question, or takes
 `--yes`, as before.
 

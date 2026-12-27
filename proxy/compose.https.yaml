@@ -9,7 +9,7 @@ services:
       - --entrypoints.web.http.middlewares=homenv-local@file
       - --entrypoints.websecure.address=:443
       - --entrypoints.websecure.http.middlewares=homenv-local@file
-      - --log.level=WARN
+      - --log.level=ERROR
     ports:
       - "127.0.0.1:${HOMENV_HTTPS_PORT:-443}:443"
     volumes:

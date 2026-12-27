@@ -16,7 +16,8 @@ Do not start services with bare `docker` or `npm run dev` on the host: use the c
 | See the settings and which `.env` files supply variables | `homenv env dev` |
 | List the environments and the branch each is built from | `homenv env list` |
 | Add an environment such as staging (ask first) | `homenv env add staging --commit` |
-| Move committed code from one environment to the next (ask first) | `homenv promote dev staging` |
+| See whether the files as they are passed the checks | `homenv check --last` |
+| Move committed code from one environment to the next (ask first) | `homenv promote dev staging`, or the whole chain on one approval: `homenv promote dev staging prod`. The branch must have passed `homenv check` |
 | Back up the database | `homenv db dump dev` |
 | Save all data of an environment before a risky change | `homenv snapshot save dev NAME` |
 | Fill a running environment with its starting data again (ask first) | `homenv seed dev` |
@@ -54,7 +55,13 @@ it in commands, scripts or `homenv.yaml`, because another program may answer to 
   only after it is merged into that branch.
 - After changing a compose file, a `.env` file or `homenv.yaml`, run `homenv up` again; `restart` does
   not apply such changes.
-- In a git worktree, the environment gets its own name, addresses and data automatically.
+- In a git worktree, the environment gets its own name, addresses and data automatically. A worktree
+  of an approved project is approved too, unless its `.claude` settings or `.mcp.json` differ.
+- After a `git checkout`, merge or rebase, a running dev service can lose sight of a mounted folder
+  that git deleted and created again: files that exist on the host are missing in the container.
+  `homenv restart dev SERVICE` fixes it.
+- `seed:` commands run in every environment on its first start, prod included. A seed script that
+  adds demo data must test `$HOMENV_ENV` and leave prod alone.
 
 ## Rules when editing compose files
 
@@ -106,7 +113,8 @@ another way, and never touch homenv's settings folder (`~/.config/homenv`).
 - `homenv package` (with `--push` it uploads images).
 - `homenv env add`, `homenv env remove` (also `env rm`), `homenv remove` (also `rm`),
   `homenv seed`, `homenv promote`.
-- Any command with `--open`, `-o`, `--all`, `--global`, `-g`, `--from` or `--working-tree`.
+- Any command with `--open`, `-o`, `--all`, `--global`, `-g`, `--from`, `--working-tree` or
+  `--unchecked` (never add `--unchecked` to `homenv promote` yourself: run `homenv check` instead).
 - `homenv run --env ...` and `homenv exec --env ...` for an environment other than dev.
 - `homenv update`, `homenv setup`, `homenv init`, `homenv new`, `homenv skill`, `homenv proxy`.
 - Pushing to a remote.
