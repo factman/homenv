@@ -8,9 +8,10 @@ choose to.
 
 - **One environment per project, per branch.** `dev` and a local `prod` run side by side, `homenv env add staging` adds more, and `homenv promote dev staging` moves code from one to the next.
 - **Isolated.** Each project has its own containers, private network, addresses and memory caps.
-- **Careful by default.** Nothing listens on your network, projects share no network, and commands a project wants to run on your machine wait for your approval. See [Security](#security).
+- **Several repositories, one system.** `group: shop` in each project gives `web.shop.localhost` and `api.shop.localhost`. `links:` and `allow:` decide which project's containers may call which, and `private:` keeps a service off the browser. Databases stay private.
+- **Careful by default.** Nothing listens on your network, projects share no network unless one links to the other inside a group you approved, and commands a project wants to run on your machine wait for your approval. See [Security](#security).
 - **Nothing hidden.** All data lives in the project's `.homenv/` folder. Delete the folder and it is gone.
-- **Ports, names, or both.** `http://localhost:3000` as usual, and `http://myapp-dev.localhost` on top.
+- **Ports, names, or both.** `http://localhost:3000` as usual, and `http://myapp-dev.localhost` on top. Prod answers at the plain name, `http://myapp.localhost`.
 - **Settings and variables kept apart.** Memory and CPU limits per environment live in `homenv.yaml`. Your `.env` files reach the containers with no dotenv package.
 - **Services on tap.** `homenv add postgres` (or redis, storage, mailpit, ...) adds a working service in one command.
 - **Starting data and undo points.** `seed:` commands fill a new environment on its first start. `homenv snapshot` saves all its data and restores it.
@@ -75,7 +76,7 @@ homenv new myapp ~/code/myapp --template react  # ...or say it all at once
 cd ~/code/myapp
 homenv up dev          # http://localhost:3000  and  http://myapp-dev.localhost
 git checkout main && git merge dev && git checkout dev
-homenv up prod         # built from the main branch, on the next free port and myapp-prod.localhost
+homenv up prod         # built from the main branch, on the next free port and myapp.localhost
 homenv list            # everything running, with memory use
 homenv stop dev        # release the memory
 ```
@@ -123,7 +124,7 @@ project: myapp
 routes:                # service:port inside the container
   - web:3000
   - api:4000:4100      # optional third part: the localhost port to ask for
-main: web              # also answers on the bare name myapp-dev.localhost
+main: web              # also answers on the bare name: myapp.localhost (prod), myapp-dev.localhost (dev)
 
 routing: both          # ports | domains | both
 domain: localhost
@@ -157,7 +158,7 @@ A service listed under `routes` is reachable in up to two ways. `routing` picks 
 | `routing` | Address | Needs the proxy |
 |---|---|---|
 | `ports` | `http://localhost:3000` | no |
-| `domains` | `http://myapp-dev.localhost`, `http://api.myapp-dev.localhost` | yes |
+| `domains` | `http://myapp-dev.localhost`, `http://api.myapp-dev.localhost` (dev), `http://myapp.localhost` (prod) | yes |
 | `both` (default) | both of the above | yes |
 
 **Ports.** homenv publishes each routed service on `127.0.0.1`. It asks for the port you declared
@@ -171,15 +172,71 @@ access to Docker: it routes from files that homenv writes in its own folder, and
 requests that come in through your machine's own `127.0.0.1` port. A request from a container
 that reaches the proxy directly gets `403 Forbidden`. It stops by itself when the last routed environment is stopped.
 
-- `<service>.<project>-<env>.<domain>` for every routed service, and
-- `<project>-<env>.<domain>` for the `main` service. A project with a single route needs no
-  `main`: that service gets the bare name automatically.
+Prod answers at the project's plain name. Every other environment carries its name:
+
+| | `prod` | `dev` | `staging` |
+|---|---|---|---|
+| The `main` service | `myapp.localhost` | `myapp-dev.localhost` | `myapp-staging.localhost` |
+| Another routed service | `api.myapp.localhost` | `api.myapp-dev.localhost` | `api.myapp-staging.localhost` |
+| A project in the group `shop` | `web.shop.localhost` | `web-dev.shop.localhost` | `web-staging.shop.localhost` |
+
+A project with a single route needs no `main`: that service gets the bare name automatically.
+A git worktree keeps the environment in its name, prod included
+(`myapp-prod-fix-login.localhost`). Only the address drops the environment for prod: the
+Compose project and the containers are still `myapp-prod`. See
+[How addresses are named](docs/reference/address-names.md).
 
 `*.localhost` resolves to your own machine with no DNS setup.
 
 Inside compose files, use `HOMENV_URL_<SERVICE>` for a service's address and
 `HOMENV_ORIGINS_<SERVICE>` for every address it answers on (handy for CORS). Containers in the
 same project reach each other by service name (`http://api:4000`).
+
+### Several repositories
+
+A system spread over several repositories is several projects. Four settings in `homenv.yaml`
+connect them, wherever the folders are on your machine:
+
+```yaml
+# api/homenv.yaml
+project: api
+group: shop            # the same word in every project of the system
+links:                 # projects this one calls, or whose addresses it needs
+  - upload
+```
+
+```yaml
+# upload/homenv.yaml
+project: upload
+group: shop
+private:               # offered to the group only: no address for browsers
+  - app:3000
+allow:                 # the only projects that may call this one
+  - api
+```
+
+| Setting | Gives |
+|---|---|
+| `group:` | One base name: `web.shop.localhost`, `api.shop.localhost` (prod), `web-dev.shop.localhost` (dev). By itself it opens no network path |
+| `links:` | The other projects' addresses as variables: `HOMENV_LINK_API_URL` for a browser. Inside one group, when the other project lets this one in, also a network path between the two and `HOMENV_LINK_API_INTERNAL_URL` for a container, such as `http://api.shop:4000` |
+| `allow:` | The projects of the group that may call this one. Without it, every project of the group that links to this one may |
+| `private:` | Services (`service:port`) that the projects let in reach at `http://<service>.<project>.<group>:<port>`, and that have no address for browsers |
+
+Here the browser reaches `web` and `api`. The containers of `api` reach
+`http://upload.shop:3000`. `web` cannot reach `upload` at all: it has no public address, and the
+two share no network, even if `web` adds `links: - upload`.
+
+Each pair of projects, one of which calls the other, has its own closed network per
+environment. Two projects that call the same third one do not meet. A service from
+`homenv add`, such as a database, is never on such a network. In a group, `group`, `allow`,
+`links` and `private` need your approval with `homenv trust`. Without a group, `links:` needs
+none and opens no path. A link is a network path, not a login: see
+[Security](docs/guides/security.md).
+
+A group is for separate repositories what a monorepo is for one. A monorepo with one product
+is one project with several services, and needs none of these settings. See
+[Several repositories, one system](docs/reference/polyrepo.md), [A monorepo](docs/reference/monorepo.md)
+and [Groups and links](docs/guides/groups-and-links.md).
 
 ### HTTPS
 
@@ -359,8 +416,9 @@ Rules, enforced by `homenv validate`:
 4. No secrets in `homenv.yaml`.
 
 A project is any folder with a `homenv.yaml`, so standalone repos, monorepos with one product,
-monorepos with several products (one file each) and multi-repo systems all work. See
-[skills/homenv/references/layouts.md](skills/homenv/references/layouts.md).
+monorepos with several products (one file each) and multi-repo systems all work. Projects in
+separate repositories that form one system name a common `group:` and link to the ones they call. See
+[Project layouts](docs/guides/layouts.md).
 
 ## Branches
 
@@ -440,7 +498,7 @@ homenv narrows what a project can reach on your machine:
 
 | | |
 |---|---|
-| Network | Everything listens on `127.0.0.1` only. Databases publish no port. Projects share no network |
+| Network | Everything listens on `127.0.0.1` only. Databases publish no port. Projects share no network, except two projects of one group of which one links to the other and the other lets it in, after your approval. Databases never join |
 | Secrets | They live in git-ignored `.env` files, never in `homenv.yaml`, images or bundles |
 | Secrets in your shell | Compose runs without your shell's variables, so a compose file cannot copy `GITHUB_TOKEN` into a container. `pass_env:` in `homenv.yaml` lets named ones through, after your approval |
 | Host commands | `seed:` and `check:` run on your machine only after you approved them with `homenv trust`, together with the project files they name. Git commands that homenv runs have hooks switched off, and homenv does not run git in a repository whose own settings name a program |

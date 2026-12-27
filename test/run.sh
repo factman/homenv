@@ -180,6 +180,73 @@ t_env() {
   mkdir -p "$d/.homenv/run"; echo "app 3007" > "$d/.homenv/run/$(cd "$d" && fn eval 'load_project dev; printf %s "$NAME"').ports"
   has "url prints the port the environment was given" "http://localhost:3007" "$(cd "$d" && "$HOMENV" url 2>&1)"
   rm -f "$d"/.homenv/run/*.ports
+  # names: prod is the project's plain name, every other environment carries its own
+  H() { ( cd "$d" && fn eval "load_project $1; printf %s \"\$HOST\"" ); }
+  sed -i.bak '/^routing:/d' "$d/homenv.yaml"; printf 'routing: both\n' >> "$d/homenv.yaml"
+  is "prod answers at the project's plain name" "envp.localhost" "$(H prod)"
+  is "dev carries its environment" "envp-dev.localhost" "$(H dev)"
+  has "url prod shows the plain name" "//envp.localhost" "$(cd "$d" && "$HOMENV" url prod 2>/dev/null)"
+  has "env list shows both names" "envp.localhost" "$(cd "$d" && "$HOMENV" env list 2>&1)"
+  # a group: one base name for several projects
+  printf 'group: shop\nlinks:\n  - api\n  - pay\n' >> "$d/homenv.yaml"
+  is "in a group, prod is project.group" "envp.shop.localhost" "$(H prod)"
+  is "in a group, dev is project-dev.group" "envp-dev.shop.localhost" "$(H dev)"
+  has "joining a group needs approval" "joins the group 'shop'" "$(cd "$d" && fn eval 'load_project dev; GROUP=shop; SCANCFG=x; BASECFG=x; compose_scan' 2>&1)"
+  # links: a project that was started is read from its record, another follows the naming rule
+  local st; st="$(dirname "$HOMENV_CONFIG")"; mkdir -p "$st/links"
+  printf 'group shop\nallow *\nsvc app 4000 http://api-dev.shop.localhost main\nsvc admin 4001 http://admin.api-dev.shop.localhost -\nsvc files 5000 - -\n' > "$st/links/api-dev"
+  out="$(cd "$d" && fn eval 'load_project dev; link_vars; printf "%s\n" "$LINK_NOTES"')"
+  has "a link gives the public address" "HOMENV_LINK_API_URL=http://api-dev.shop.localhost" "$out"
+  has "and the address for containers of the group" "HOMENV_LINK_API_INTERNAL_URL=http://api.shop:4000" "$out"
+  has "each routed service of the linked project is named" "HOMENV_LINK_API_ADMIN_INTERNAL_URL=http://admin.api.shop:4001" "$out"
+  has "a private service has an address for containers" "HOMENV_LINK_API_FILES_INTERNAL_URL=http://files.api.shop:5000" "$out"
+  lacks "and none for browsers" "HOMENV_LINK_API_FILES_URL" "$out"
+  printf 'group shop\nallow web\nsvc app 4000 http://api-dev.shop.localhost main\n' > "$st/links/api-dev"
+  out="$(cd "$d" && fn eval 'load_project dev; link_vars; printf "%s\n" "$LINK_NOTES"')"
+  lacks "a project that is not let in gets no address for containers" "INTERNAL" "$out"
+  has "it still gets the public address" "HOMENV_LINK_API_URL=http://api-dev.shop.localhost" "$out"
+  has "and is told why" "does not let this project call it" "$out"
+  printf 'group shop\nallow web envp\nsvc app 4000 http://api-dev.shop.localhost main\n' > "$st/links/api-dev"
+  has "a project named under allow is let in" "HOMENV_LINK_API_INTERNAL_URL" "$(cd "$d" && fn eval 'load_project dev; link_vars')"
+  printf 'group shop\nallow *\nsvc app 4000 http://api-dev.shop.localhost main\n' > "$st/links/api-dev"
+  out="$(cd "$d" && fn eval 'load_project dev; link_vars; printf "%s\n" "$LINK_NOTES"')"
+  has "a project not started yet gets its address by rule" "HOMENV_LINK_PAY_URL=http://pay-dev.shop.localhost" "$out"
+  lacks "but no address for containers" "HOMENV_LINK_PAY_INTERNAL_URL" "$out"
+  has "and a note says to start it" "'pay' has no 'dev' environment running" "$out"
+  has "the rule gives prod its plain name" "HOMENV_LINK_PAY_URL=http://pay.shop.localhost" "$(cd "$d" && fn eval 'load_project prod; link_vars')"
+  printf 'group other\nallow *\nsvc app 4000 http://api-dev.other.localhost main\n' > "$st/links/api-dev"
+  out="$(cd "$d" && fn eval 'load_project dev; link_vars; printf "%s\n" "$LINK_NOTES"')"
+  lacks "a project of another group gives no address for containers" "INTERNAL" "$out"
+  has "and says why" "is not in the group 'shop'" "$out"
+  printf 'group shop\nallow *\nsvc app 4000 http://x/$(id) main\n' > "$st/links/api-dev"
+  lacks "a record with a strange address is not passed on" "id" "$(cd "$d" && fn eval 'load_project dev; link_vars')"
+  has "homenv env shows the links" "HOMENV_LINK_PAY_URL" "$(cd "$d" && "$HOMENV" env dev 2>&1)"
+  rm -f "$st/links/"*
+  printf 'links:\n  - envp\n' > "$WORK/self.yaml"; cat "$d/homenv.yaml" | sed '/^links:/,$d' > "$d/h.tmp"; cat "$WORK/self.yaml" >> "$d/h.tmp"; cp "$d/homenv.yaml" "$WORK/keep.yaml"; mv "$d/h.tmp" "$d/homenv.yaml"
+  refuses "a project cannot link to itself" sh -c "cd '$d' && '$HOMENV' url"
+  cp "$WORK/keep.yaml" "$d/homenv.yaml"; sed -i.bak 's/^group: shop/group: Bad_Name/' "$d/homenv.yaml"
+  refuses "a group name must be a plain name" sh -c "cd '$d' && '$HOMENV' url"
+  cp "$WORK/keep.yaml" "$d/homenv.yaml"; printf 'private:\n  - files:5000\nallow:\n  - api\n' >> "$d/homenv.yaml"
+  out="$(cd "$d" && fn eval 'load_project dev; SCANCFG=x; BASECFG=x; compose_scan' 2>&1)"
+  has "the approval names who may call" "only api" "$out"
+  has "and the private services" "files:5000" "$out"
+  has "and what it links to" "api, pay" "$out"
+  cp "$WORK/keep.yaml" "$d/homenv.yaml"; printf 'private:\n  - app:3000\n' >> "$d/homenv.yaml"
+  refuses "a service cannot be routed and private" sh -c "cd '$d' && '$HOMENV' url"
+  sed '/^group:/d; /^allow:/,$d' "$WORK/keep.yaml" > "$d/homenv.yaml"; printf 'private:\n  - files:5000\n' >> "$d/homenv.yaml"
+  refuses "private services need a group" sh -c "cd '$d' && '$HOMENV' url"
+  sed '/^group:/d; /^links:/,$d' "$WORK/keep.yaml" > "$d/homenv.yaml"
+  # what a person needs to connect to a service: the settings and their defaults, never a value they set
+  mkdir -p "$d/compose.d"; printf 'services:\n  postgres:\n    image: postgres:17\n    environment:\n      POSTGRES_USER: ${POSTGRES_USER:-app}\n      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-localdev}\n      API_KEY: ${API_KEY:?set it}\n' > "$d/compose.d/postgres.yaml"
+  sed -i.bak '/^env_files:/d' "$d/homenv.yaml"
+  printf 'POSTGRES_PASSWORD=s3cr3t-value\n' > "$d/.env.local"
+  out="$(cd "$d" && "$HOMENV" env dev 2>&1)"
+  has "env shows a service's settings" 'POSTGRES_USER = ${POSTGRES_USER:-app}' "$out"
+  has "and the default behind a variable" "the default 'app' is used" "$out"
+  has "a value the person set is named by its file" "POSTGRES_PASSWORD        set in .env.local" "$out"
+  lacks "and never shown" "s3cr3t-value" "$out"
+  has "a variable with no default is named" "API_KEY                  not set, and it has no default" "$out"
+  rm -rf "$d/compose.d" "$d/.env.local"
 }
 
 t_envs() {
@@ -1014,6 +1081,52 @@ t_docker() {
   has "pages of added services stay on the server itself" "127.0.0.1:" "$(awk '/^  adminer:/ { on = 1 } /^  app:/ { on = 0 } on' .homenv/package/dev/compose.yaml)"
   check "remove adminer" "$HOMENV" remove adminer
   lacks "the dev bundle does not mount the project" "source: ." "$(cat .homenv/package/dev/compose.yaml)"
+  # a group: two projects in their own folders that form one system
+  local g1="$WORK/gweb" g2="$WORK/gapi" gout
+  if "$HOMENV" new gweb "$g1" --template express --yes >/dev/null 2>&1 && "$HOMENV" new gapi "$g2" --template express --with postgres --yes >/dev/null 2>&1; then
+    printf 'group: shop\nlinks:\n  - gapi\n  - gup\n' >> "$g1/homenv.yaml"; printf 'group: shop\nlinks:\n  - gweb\n  - gup\n' >> "$g2/homenv.yaml"
+    # a third project that only the API may call, with no address for browsers
+    local g3="$WORK/gup"
+    "$HOMENV" new gup "$g3" --template express --yes >/dev/null 2>&1
+    sed -i.bak '/^routes:/,/^$/d; /^main:/d' "$g3/homenv.yaml"; printf 'group: shop\nprivate:\n  - app:3000\nallow:\n  - gapi\n' >> "$g3/homenv.yaml"
+    ( cd "$g2" && "$HOMENV" add adminer >/dev/null 2>&1 )
+    refuses "a group is not joined without approval" sh -c "cd '$g1' && '$HOMENV' up dev --timeout 300"
+    approve "$g1" >/dev/null 2>&1; approve "$g2" >/dev/null 2>&1
+    gout="$(cd "$g1" && "$HOMENV" up dev --timeout 300 2>&1)" && pass "up the first project of a group" || fail "up the first project of a group" "$(printf '%s' "$gout" | tail -8)"
+    has "it says the other project is not known yet" "'gapi' has no 'dev' environment running" "$gout"
+    gout="$(cd "$g2" && "$HOMENV" up dev --timeout 300 2>&1)" && pass "up the second project" || fail "up the second project" "$(printf '%s' "$gout" | tail -8)"
+    has "up prints the address inside the group" "http://gapi.shop:3000" "$gout"
+    has "the group's name is in the public address" "gapi-dev.shop.localhost" "$gout"
+    has "the public address answers" '"service":"gapi"' "$(curl -s -m 5 -H 'Host: gapi-dev.shop.localhost' "http://127.0.0.1:$(docker port homenv-proxy-traefik-1 80 | head -1 | sed 's/.*://')/")"
+    has "a container reaches the other project by its group name" '"service":"gapi"' "$(docker exec gweb-dev-app-1 sh -c 'wget -q -T 5 -O- http://gapi.shop:3000/ 2>&1' || true)"
+    has "and the other way round" '"service":"gweb"' "$(docker exec gapi-dev-app-1 sh -c 'wget -q -T 5 -O- http://app.gweb.shop:3000/ 2>&1' || true)"
+    has "a short service name stays inside its own project" '"service":"gweb"' "$(docker exec gweb-dev-app-1 sh -c 'wget -q -T 5 -O- http://app:3000/ 2>&1' || true)"
+    lacks "the other project's database is not on the group's network" "homenv-group-" "$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' gapi-dev-postgres-1 2>&1)"
+    lacks "an added service with a page of its own stays off the group's network too" "homenv-group-" "$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' gapi-dev-adminer-1 2>&1)"
+    lacks "and is not offered to other projects" "ADMINER" "$(cat "$(dirname "$HOMENV_CONFIG")/links/gapi-dev" 2>&1 | tr a-z A-Z)"
+    lacks "nor reachable by name" "open" "$(docker exec gweb-dev-app-1 sh -c 'nc -z -w 3 postgres 5432 && echo open; nc -z -w 3 gapi-dev-postgres-1 5432 && echo open' 2>&1 || true)"
+    lacks "a project outside the group cannot use the group's names" "service" "$(docker exec live-dev-app-1 sh -c 'wget -q -T 4 -O- http://gapi.shop:3000/ 2>&1' || true)"
+    approve "$g3" >/dev/null 2>&1
+    gout="$(cd "$g3" && "$HOMENV" up dev --timeout 300 2>&1)" && pass "up a project with only a private service" || fail "up a project with only a private service" "$(printf '%s' "$gout" | tail -8)"
+    has "up says it has no address for browsers" "private: no address for browsers" "$gout"
+    has "and who may call it" "containers of gapi reach it" "$gout"
+    lacks "the private service has no public address" '"service":"gup"' "$(curl -s -m 5 -H 'Host: gup-dev.shop.localhost' "http://127.0.0.1:$(docker port homenv-proxy-traefik-1 80 | head -1 | sed 's/.*://')/")"
+    has "the project it allows reaches it" '"service":"gup"' "$(docker exec gapi-dev-app-1 sh -c 'n=0; until wget -q -T 5 -O- http://gup.shop:3000/ 2>/dev/null; do n=$((n+1)); [ $n -lt 40 ] || break; sleep 2; done' 2>&1 || true)"
+    lacks "a project it does not allow cannot, even with a link" '"service":"gup"' "$(docker exec gweb-dev-app-1 sh -c 'wget -q -T 4 -O- http://gup.shop:3000/ 2>&1; wget -q -T 4 -O- http://gup-dev-app-1:3000/ 2>&1' || true)"
+    gout="$(cd "$g1" && "$HOMENV" up dev --timeout 300 2>&1)"
+    has "that project is told it is not let in" "does not let this project call it" "$gout"
+    lacks "and gets no variable for it" "gup" "$(docker exec gweb-dev-app-1 sh -c 'env | grep HOMENV_LINK' 2>&1)"
+    has "after the second start the link variable for containers is set" "http://gapi.shop:3000" "$(docker exec gweb-dev-app-1 sh -c 'echo $HOMENV_LINK_GAPI_INTERNAL_URL' 2>&1)"
+    has "and the public one" "gapi-dev.shop.localhost" "$(docker exec gweb-dev-app-1 sh -c 'echo $HOMENV_LINK_GAPI_URL' 2>&1)"
+    has "the restarted container is back on the group's network" '"service":"gapi"' "$(docker exec gweb-dev-app-1 sh -c 'wget -q -T 5 -O- $HOMENV_LINK_GAPI_INTERNAL_URL/ 2>&1' || true)"
+    # taking a link away takes the path away
+    sed -i.bak '/^  - gweb$/d' "$g2/homenv.yaml"; approve "$g2" >/dev/null 2>&1; ( cd "$g2" && "$HOMENV" up dev --timeout 300 >/dev/null 2>&1 )
+    has "a project still reaches the one it links to" '"service":"gapi"' "$(docker exec gweb-dev-app-1 sh -c 'wget -q -T 5 -O- http://gapi.shop:3000/ 2>&1' || true)"
+    lacks "but the other no longer reaches back by name" '"service":"gweb"' "$(docker exec gapi-dev-app-1 sh -c 'wget -q -T 4 -O- http://gweb.shop:3000/ 2>&1' || true)"
+    ( cd "$g1" && "$HOMENV" destroy --yes --data >/dev/null 2>&1 ); ( cd "$g2" && "$HOMENV" destroy --yes --data >/dev/null 2>&1 ); ( cd "$g3" && "$HOMENV" destroy --yes --data >/dev/null 2>&1 )
+    is "the group's network goes with its last project" "0" "$(docker network ls --format '{{.Name}}' | grep -c '^homenv-group-')"
+    is "no link record is left" "0" "$(ls "$(dirname "$HOMENV_CONFIG")/links" 2>/dev/null | grep -c '^g')"
+  else fail "scaffold the group projects"; fi
   check "stop" "$HOMENV" stop dev
   check "stop removes the empty files the masks left" sh -c "[ ! -e .mcp.json ] && [ ! -e CLAUDE.local.md ]"
   trust_before="$(ls "$(dirname "$HOMENV_CONFIG")/trust" 2>/dev/null | wc -l | tr -d ' ')"

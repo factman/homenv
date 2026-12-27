@@ -13,12 +13,16 @@ yourself.
 | `HOMENV_DATA` | `/…/myapp/.homenv/data/dev` | Root for every bind-mounted data folder. Its `cache` folder is for build caches only: snapshots leave it out |
 | `HOMENV_ENV` | `dev` | Environment name |
 | `HOMENV_PROJECT` | `myapp` | Project name |
-| `HOMENV_NAME` | `myapp-dev` | Compose project name (has a suffix in a git worktree) |
-| `HOMENV_HOST` | `myapp-dev.localhost` | Host suffix |
+| `HOMENV_NAME` | `myapp-dev`, `myapp-prod` | Compose project name (has a suffix in a git worktree) |
+| `HOMENV_HOST` | `myapp-dev.localhost`, `myapp.localhost` for prod, `web-dev.shop.localhost` in a group | The environment's address without the scheme (`routing.md`, "Address names") |
 | `HOMENV_DOMAIN` | `localhost` | Domain suffix |
 | `HOMENV_URL_<SVC>` | `http://api.myapp-dev.localhost` | Address of each routed service (the localhost port in `ports` mode) |
 | `HOMENV_ORIGINS_<SVC>` | `http://myapp-dev.localhost,http://localhost:3000` | Every address it answers on, for CORS |
 | `HOMENV_PORT_<SVC>` | `3000` | Its localhost port |
+| `HOMENV_GROUP` | `shop` | The project's group. Only with `group:` in `homenv.yaml` |
+| `HOMENV_LINK_<PROJECT>_URL` | `https://api-dev.shop.localhost` | Public address of the main service of a project under `links:`: what a browser uses |
+| `HOMENV_LINK_<PROJECT>_INTERNAL_URL` | `http://api.shop:4000` | The address a container uses for that project. Only inside one group, when that project lets this one in (`allow:`) |
+| `HOMENV_LINK_<PROJECT>_<SVC>_URL`, `..._<SVC>_INTERNAL_URL` | `http://admin.api.shop:4001` | The same two for each service the linked project offers. A `private:` service has the internal one only. When and how they are filled: `layouts.md`, "Links" |
 | `HOMENV_CAROOT` | mkcert's folder, empty when HTTPS is off | Mount `rootCA.pem` from it if a container must trust homenv certificates |
 
 Settings and variables are separate:
@@ -29,7 +33,8 @@ Settings and variables are separate:
 - **Variables** come from dotenv files in the project folder, later ones winning: `.env`,
   `.env.<env>`, `.env.local`, `.env.<env>.local`. They are available for `${VAR}` substitution in
   compose files **and are passed into the container of every service that has not opted out**,
-  along with `HOMENV_ENV`, `HOMENV_PROJECT` and each `HOMENV_URL_<SVC>`. They are git-ignored and
+  along with `HOMENV_ENV`, `HOMENV_PROJECT`, each `HOMENV_URL_<SVC>`, and `HOMENV_GROUP` and the
+  `HOMENV_LINK_*` addresses when the project has a group or links. They are git-ignored and
   may hold secrets.
 
 ### Which services receive the variables
@@ -47,7 +52,7 @@ services:
 |---|---|
 | Add-ons | Every service from `homenv add` carries the label, so databases, caches and the like do not receive the app's `.env` variables |
 | Your own services | Receive them. Put the label on one to opt it out, for example a third-party image that must not see the app's keys |
-| An opted-out service | Gets no `env_file` and none of `HOMENV_ENV`, `HOMENV_PROJECT`, `HOMENV_URL_<SVC>`. Give it what it needs under `environment:` |
+| An opted-out service | Gets no `env_file` and none of `HOMENV_ENV`, `HOMENV_PROJECT`, `HOMENV_URL_<SVC>`, `HOMENV_GROUP`, `HOMENV_LINK_*`. Give it what it needs under `environment:` |
 | `${NAME}` in compose files | Still sees every variable, label or not. `POSTGRES_PASSWORD` in `.env.local` still configures the database, because `compose.d/postgres.yaml` reads `${POSTGRES_PASSWORD:-localdev}` |
 | `inject_env: false` in `homenv.yaml` | Turns the passing off for every service at once |
 
@@ -74,7 +79,7 @@ homenv remove mailpit
 without it the main service is used. Each add-on works with built-in local credentials
 (`app` / `localdev`, for local use only; a packaged bundle has no default passwords); override them in `.env.local` (for example `POSTGRES_PASSWORD=...`), and sizes such as
 `POSTGRES_MEM` under `config:` in `homenv.yaml`. Data is in `.homenv/data/<env>/<name>/`. After adding, run
-`homenv validate`, then `homenv up dev`. Every add-on's variables, credentials and settings are in `addons.md`.
+`homenv validate`, then `homenv up dev`. Every add-on's variables, credentials and settings are in `addons.md`. `homenv env ENV` shows them for this project under `Service settings`: the defaults, and where a set value lives, never the value.
 
 ## Adding a service
 

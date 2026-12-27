@@ -27,6 +27,12 @@ They are acceptable locally because an add-on publishes no port. In the bundle f
 `homenv package` they have no default: each password and key is listed under `REQUIRED` in the
 bundle's `.env` and must be set on the server.
 
+`homenv env ENV` prints, under `Service settings`, each of these settings as the compose files
+write it, the default in use, and the file a set value is in (never the value). Use it when the
+user asks for a database's user or password. An added service is never offered to another
+project, in a group or not: it is reached only by its own project's services, by its name
+(`postgres:5432`).
+
 Images: `adminer:6.3.2`, `axllent/mailpit:v1.35.1`, `getmeili/meilisearch:v1.60.2` and
 `versity/versitygw:v1.12.0` are pinned to an exact version. The others follow a major or minor
 line (`postgres:17-alpine`, `mysql:8.4`, `mariadb:11`, `mongo:8`, `redis:7-alpine`,

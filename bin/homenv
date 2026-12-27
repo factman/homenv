@@ -755,7 +755,37 @@ EOF
   WT="$(worktree_suffix "$ROOT")"
   WT="${WT#"$PROJECT"-}"   # a worktree folder named myapp-fix-login becomes just fix-login
   NAME="$PROJECT-$ENV_NAME${WT:+-$WT}"
-  HOST="$NAME.$DOMAIN"
+  # group: projects that form one system (several repositories, one product). They share a base
+  # name, and their routed services can call each other on a network of the group's own.
+  GROUP="$(y_get "$cfg" group)"
+  [ -z "$GROUP" ] || valid_name "$GROUP" || die "'group' in $cfg must be lowercase letters, digits and dashes (got '$(printf '%s' "$GROUP" | tr -d '\000-\037\177' | cut -c1-40)')"
+  [ "$GROUP" != "homenv" ] || die "'group' in $cfg cannot be 'homenv': that name is homenv's own"
+  # links: other projects on this machine whose addresses this one is given as variables.
+  LINKS="$(y_list "$cfg" links | tr '\n' ' ')"
+  for _rt in $LINKS; do
+    valid_name "$_rt" || die "an entry under 'links' in $cfg must be a project name (got '$(printf '%s' "$_rt" | tr -d '\000-\037\177' | cut -c1-40)')"
+    [ "$_rt" != "$PROJECT" ] || die "'links' in $cfg names this project itself"
+  done
+  # The address: prod is the project's plain name; every other environment carries its name
+  # (web.localhost, web-dev.localhost, web-staging.localhost). In a group the group's name
+  # follows (web.shop.localhost, web-dev.shop.localhost). A git worktree keeps the full name.
+  HOSTLABEL="$NAME"
+  if [ "$ENV_NAME" = "prod" ] && [ -z "$WT" ]; then HOSTLABEL="$PROJECT"; fi
+  HOST="$HOSTLABEL${GROUP:+.$GROUP}.$DOMAIN"
+  # private: services other projects of the group may call, with no address for browsers.
+  PRIVATE="$(y_list "$cfg" private | tr '\n' ' ')"
+  for _rt in $PRIVATE; do
+    matches "$_rt" '^[a-z0-9][a-z0-9_-]*:[0-9]{1,5}$' || die "an entry under 'private' in $cfg must look like service:port (got '$(printf '%s' "$_rt" | tr -d '\000-\037\177' | cut -c1-60)')"
+    [ -n "$GROUP" ] || die "'private' in $cfg needs a 'group': a private service is one that other projects of a group call"
+    ! routed "${_rt%%:*}" >/dev/null || die "'${_rt%%:*}' is under both 'routes' and 'private' in $cfg. A routed service has an address for browsers; a private one has none."
+  done
+  # allow: the projects of the group that may call this one. Without it, every project of the
+  # group that links to this one may.
+  ALLOW="$(y_list "$cfg" allow | tr '\n' ' ')"
+  for _rt in $ALLOW; do
+    valid_name "$_rt" || die "an entry under 'allow' in $cfg must be a project name"
+    [ -n "$GROUP" ] || die "'allow' in $cfg needs a 'group'"
+  done
   if global_https; then
     HTTPS=1; SCHEME="https"; PORT_SUFFIX=""
     [ "$(global_https_port)" = "443" ] || PORT_SUFFIX=":$(global_https_port)"
@@ -989,6 +1019,228 @@ no_inject_services() {
 # Files and folders of a project that run on this machine or steer tools on it: git's own
 # files, agent settings and instructions, editor and hook configuration, homenv's and Compose's
 # files. A container that has the project mounted sees them read-only.
+# --- groups and links ---------------------------------------------------------------------
+# Every started environment leaves a small record in homenv's own folder: its group, who may call
+# it, whom it calls, and each service it offers with its port and address. Other projects read it
+# for 'links:', and it is what decides who is joined to whose network. It is written only by
+# 'homenv up', after the project's settings were approved.
+link_file() { printf '%s/links/%s-%s' "$STATE_DIR" "$1" "$2"; }
+# The services this project offers to others: "service:port:public|private", one per line.
+offers() {
+  local r
+  for r in $ROUTES; do
+    case " ${NOINJECT:-} " in *" $(route_svc "$r") "*) continue ;; esac   # added services stay private to the project
+    printf '%s:%s:public\n' "$(route_svc "$r")" "$(route_cport "$r")"
+  done
+  for r in $PRIVATE; do printf '%s:private\n' "$r"; done
+}
+offer_main() { # the service that answers at the project's own name
+  if [ -n "$MAIN" ]; then printf '%s' "$MAIN"; return; fi
+  local o; o="$(offers)"
+  [ "$(printf '%s\n' "$o" | grep -c .)" -ne 1 ] || printf '%s' "${o%%:*}"
+}
+own_services() { # the project's own services (built or offered), never the added ones
+  local svc o; o="$(offers)"
+  for svc in $SERVICES; do
+    case " ${NOINJECT:-} " in *" $svc "*) continue ;; esac
+    case " $BUILT " in *" $svc "*) printf '%s ' "$svc"; continue ;; esac
+    ! printf '%s\n' "$o" | grep -q "^$svc:" || printf '%s ' "$svc"
+  done
+}
+link_record() {
+  local f o svc cport kind m
+  [ -z "$WT" ] || return 0          # a git worktree is a copy at work, not the project's address
+  f="$(link_file "$PROJECT" "$ENV_NAME")"
+  mkdir -p "$STATE_DIR/links"; chmod 700 "$STATE_DIR/links" 2>/dev/null || true
+  [ ! -L "$f" ] || rm -f "$f"
+  m="$(offer_main)"
+  { printf 'group %s\n' "${GROUP:--}"
+    printf 'allow %s\n' "${ALLOW:-*}"
+    printf 'links %s\n' "$LINKS"
+    printf 'own %s\n' "$(own_services)"
+    offers | while IFS=: read -r svc cport kind; do
+      [ -n "$svc" ] || continue
+      printf 'svc %s %s %s %s\n' "$svc" "$cport" "$( [ "$kind" = "public" ] && svc_url "$svc" || echo - )" "$( [ "$svc" = "$m" ] && echo main || echo - )"
+    done
+  } > "$f.tmp" && mv -f "$f.tmp" "$f"
+}
+rec_get() { sed -n "s/^$2 //p" "$1" 2>/dev/null | head -1; }   # rec_get FILE KEY
+# may_call RECORD: is this project one the recorded project lets in?
+may_call() {
+  local a; a="$(rec_get "$1" allow)"
+  [ -n "$GROUP" ] && [ "$(rec_get "$1" group)" = "$GROUP" ] || return 1
+  case " $a " in *" * "*|*" $PROJECT "*) return 0 ;; esac
+  return 1
+}
+# link_vars: one NAME=VALUE line per variable this environment gets for its 'links:'.
+#   HOMENV_LINK_<PROJECT>_URL            the address a browser uses (the linked project's main service)
+#   HOMENV_LINK_<PROJECT>_INTERNAL_URL   the address a container of this project uses; only inside one group
+#   HOMENV_LINK_<PROJECT>_<SERVICE>_URL and ..._INTERNAL_URL for each service it offers
+# A private service has no address for browsers. LINK_NOTES collects what could not be filled in.
+link_vars() {
+  local l f lg kind svc cport url ismain L label
+  LINK_NOTES=""
+  for l in $LINKS; do
+    L="$(upper "$l")"; f="$(link_file "$l" "$ENV_NAME")"
+    if [ -f "$f" ] && [ ! -L "$f" ]; then
+      lg="$(rec_get "$f" group)"
+      while read -r kind svc cport url ismain; do
+        [ "$kind" = "svc" ] || continue
+        matches "$svc" '^[a-z0-9][a-z0-9_-]*$' && matches "$cport" '^[0-9]{1,5}$' || continue
+        [ "$url" = "-" ] || matches "$url" '^https?://[A-Za-z0-9.:-]+$' || continue
+        if [ "$url" != "-" ]; then
+          printf 'HOMENV_LINK_%s_%s_URL=%s\n' "$L" "$(upper "$svc")" "$url"
+          [ "$ismain" != "main" ] || printf 'HOMENV_LINK_%s_URL=%s\n' "$L" "$url"
+        fi
+        if may_call "$f"; then
+          printf 'HOMENV_LINK_%s_%s_INTERNAL_URL=http://%s.%s.%s:%s\n' "$L" "$(upper "$svc")" "$svc" "$l" "$GROUP" "$cport"
+          [ "$ismain" != "main" ] || printf 'HOMENV_LINK_%s_INTERNAL_URL=http://%s.%s:%s\n' "$L" "$l" "$GROUP" "$cport"
+        fi
+      done < "$f"
+      if [ -n "$GROUP" ] && [ "$lg" != "$GROUP" ]; then LINK_NOTES="$LINK_NOTES
+'$l' is not in the group '$GROUP', so this project gets its public address only (no address for calls between containers)."
+      elif [ -n "$GROUP" ] && ! may_call "$f"; then LINK_NOTES="$LINK_NOTES
+'$l' does not let this project call it ('allow:' in its $PCONF does not name '$PROJECT'), so this project gets its public address only."; fi
+    else
+      # Not running on this machine: the address follows from the naming rule, the port does not.
+      if [ "$USE_DOMAINS" -eq 1 ]; then
+        label="$l-$ENV_NAME"; [ "$ENV_NAME" != "prod" ] || label="$l"
+        printf 'HOMENV_LINK_%s_URL=%s://%s%s.%s%s\n' "$L" "$SCHEME" "$label" "${GROUP:+.$GROUP}" "$DOMAIN" "$PORT_SUFFIX"
+      fi
+      LINK_NOTES="$LINK_NOTES
+'$l' has no '$ENV_NAME' environment running on this machine, so its services and ports are not known. Start it ('homenv up $ENV_NAME' in that project), then run 'homenv up $ENV_NAME' here again."
+    fi
+  done
+}
+# Calls between the projects of a group. Every pair of projects, one of which calls the other,
+# has a network of its own for each environment, closed to the outside. On it are, of the project
+# that is called, the services it offers, under the names <service>.<project>.<group> (and
+# <project>.<group> for the main one); and of the project that calls, its own services. Nothing
+# else: no added service such as a database, no third project, and no project that did not ask
+# ('links') or was not let in ('allow'). So two projects that call the same third one do not
+# meet. Containers are joined one by one, not through the compose files, so a short service name
+# ('app', 'api') never reaches into another project.
+# A Docker network has no direction: the project that is called can also open connections to
+# the containers that call it.
+pair_net() { # pair_net OTHER_PROJECT
+  if [ "$PROJECT" \< "$1" ]; then printf 'homenv-group-%s.%s.%s.%s' "$GROUP" "$PROJECT" "$1" "$ENV_NAME"
+  else printf 'homenv-group-%s.%s.%s.%s' "$GROUP" "$1" "$PROJECT" "$ENV_NAME"; fi
+}
+own_ids() { # own_ids COMPOSE_NAME "SERVICE ..." -> "id service" lines of the running containers of those services
+  local id svc
+  for id in $(docker ps -q --no-trunc --filter "label=com.docker.compose.project=$1" --filter "label=com.docker.compose.oneoff=False" 2>/dev/null); do
+    svc="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$id" 2>/dev/null || true)"
+    case " $2 " in *" $svc "*) printf '%s %s\n' "$id" "$svc" ;; esac
+  done
+}
+# net_put NETWORK CONTAINER [ALIAS...]: on the network with exactly these names (none: a caller).
+net_put() {
+  local net="$1" id="$2" cur a al=(); shift 2
+  cur="$(docker inspect -f "{{with index .NetworkSettings.Networks \"$net\"}}on {{range .Aliases}}{{.}} {{end}}{{end}}" "$id" 2>/dev/null || true)"
+  if [ -n "$cur" ]; then
+    case "$cur" in *".$GROUP "*) [ $# -eq 0 ] || return 0 ;; *) [ $# -gt 0 ] || return 0 ;; esac
+    docker network disconnect -f "$net" "$id" >/dev/null 2>&1 || true
+  fi
+  for a in "$@"; do al+=(--alias "$a"); done
+  docker network connect ${al[@]+"${al[@]}"} "$net" "$id" >/dev/null 2>&1 || true
+}
+net_drop() { # remove a group network, whoever is on it
+  local id
+  docker network inspect "$1" >/dev/null 2>&1 || return 0
+  for id in $(docker network inspect -f '{{range $k, $v := .Containers}}{{$k}} {{end}}' "$1" 2>/dev/null); do
+    docker network disconnect -f "$1" "$id" >/dev/null 2>&1 || true
+  done
+  docker network rm "$1" >/dev/null 2>&1 || true
+}
+group_attach() {
+  local mine id svc n c f net in out o m want keep csvc cmain cp wtp
+  mine="$(own_ids "$NAME" "$(own_services)")"
+  # Networks of a group this project has left.
+  while read -r id svc; do
+    [ -n "$id" ] || continue
+    for n in $(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$id" 2>/dev/null); do
+      case "$n" in homenv-group-*) case "$n" in "homenv-group-$GROUP."*".$ENV_NAME") [ -n "$GROUP" ] ;; *) false ;; esac || docker network disconnect -f "$n" "$id" >/dev/null 2>&1 || true ;; esac
+    done
+  done <<EOF
+$mine
+EOF
+  [ -n "$GROUP" ] || return 0
+  if [ -n "$WT" ]; then
+    # A git worktree only calls: its containers join where the project itself is let in.
+    for c in $LINKS; do
+      f="$(link_file "$c" "$ENV_NAME")"
+      [ -f "$f" ] && [ ! -L "$f" ] && may_call "$f" || continue
+      net="$(pair_net "$c")"; docker network inspect "$net" >/dev/null 2>&1 || continue
+      while read -r id svc; do [ -z "$id" ] || net_put "$net" "$id" || true; done <<EOF
+$mine
+EOF
+    done
+    return 0
+  fi
+  o="$(offers)"; m="$(offer_main)"
+  for f in "$STATE_DIR"/links/*-"$ENV_NAME"; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    c="$(basename "$f")"; c="${c%-"$ENV_NAME"}"
+    [ "$c" != "$PROJECT" ] && valid_name "$c" || continue
+    net="$(pair_net "$c")"
+    in=0; out=0
+    if [ "$(rec_get "$f" group)" = "$GROUP" ]; then
+      # in: the other project calls this one. out: this one calls the other.
+      case " $(rec_get "$f" links) " in *" $PROJECT "*) case " ${ALLOW:-*} " in *" * "*|*" $c "*) in=1 ;; esac ;; esac
+      case " $LINKS " in *" $c "*) ! may_call "$f" || out=1 ;; esac
+    fi
+    if [ $in -eq 0 ] && [ $out -eq 0 ]; then net_drop "$net"; continue; fi
+    docker network inspect "$net" >/dev/null 2>&1 \
+      || docker network create --internal --label "homenv.group=$GROUP" --label "homenv.a=$PROJECT" --label "homenv.b=$c" --label "homenv.env=$ENV_NAME" "$net" >/dev/null 2>&1 \
+      || { warn "could not create the network between this project and '$c' (Docker may be out of network addresses: 'docker network prune' frees unused ones). Calls between them will not work."; continue; }
+    want=" "
+    # This project's containers.
+    while read -r id svc; do
+      [ -n "$id" ] || continue
+      if [ $in -eq 1 ] && printf '%s\n' "$o" | grep -q "^$svc:"; then
+        if [ "$svc" = "$m" ]; then net_put "$net" "$id" "$svc.$PROJECT.$GROUP" "$PROJECT.$GROUP"; else net_put "$net" "$id" "$svc.$PROJECT.$GROUP"; fi
+      elif [ $out -eq 1 ]; then net_put "$net" "$id"
+      else continue; fi
+      want="$want$id "
+    done <<EOF
+$mine
+EOF
+    # The other project's containers, by what it recorded at its own start.
+    csvc=" $(sed -n 's/^svc \([a-z0-9][a-z0-9_-]*\) .*/\1/p' "$f" | tr '\n' ' ')"
+    cmain="$(sed -n 's/^svc \([a-z0-9][a-z0-9_-]*\) .* main$/\1/p' "$f" | head -1)"
+    while read -r id svc; do
+      [ -n "$id" ] || continue
+      if [ $out -eq 1 ] && case "$csvc" in *" $svc "*) true ;; *) false ;; esac; then
+        if [ "$svc" = "$cmain" ]; then net_put "$net" "$id" "$svc.$c.$GROUP" "$c.$GROUP"; else net_put "$net" "$id" "$svc.$c.$GROUP"; fi
+      elif [ $in -eq 1 ]; then net_put "$net" "$id"
+      else continue; fi
+      want="$want$id "
+    done <<EOF
+$(own_ids "$c-$ENV_NAME" "$(rec_get "$f" own) $csvc")
+EOF
+    # Whoever else is on it leaves, except the git worktrees of a project that calls.
+    for id in $(docker network inspect -f '{{range $k, $v := .Containers}}{{$k}} {{end}}' "$net" 2>/dev/null); do
+      case "$want" in *" $id "*) continue ;; esac
+      cp="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$id" 2>/dev/null || true)"
+      case "$cp" in "$PROJECT-$ENV_NAME-"*) [ $out -eq 0 ] || continue ;; "$c-$ENV_NAME-"*) [ $in -eq 0 ] || continue ;; esac
+      docker network disconnect -f "$net" "$id" >/dev/null 2>&1 || true
+    done
+  done
+}
+# Remove the group networks of which one project is gone.
+group_sweep() {
+  local n a b e
+  for n in $(docker network ls -q --filter label=homenv.group 2>/dev/null); do
+    a="$(docker network inspect -f '{{index .Labels "homenv.a"}}' "$n" 2>/dev/null || true)"
+    b="$(docker network inspect -f '{{index .Labels "homenv.b"}}' "$n" 2>/dev/null || true)"
+    e="$(docker network inspect -f '{{index .Labels "homenv.env"}}' "$n" 2>/dev/null || true)"
+    if [ -n "$a" ] && [ -n "$b" ] && [ -n "$e" ] \
+      && [ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$a-$e" 2>/dev/null)" ] \
+      && [ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$b-$e" 2>/dev/null)" ]; then continue; fi
+    net_drop "$n"
+  done
+}
+
 PROTECTED_PATHS=".git .claude .homenv AGENTS.md CLAUDE.md CLAUDE.local.md .mcp.json .cursor .husky .vscode .idea .devcontainer .github .envrc .pre-commit-config.yaml lefthook.yml homenv.yaml compose.yaml compose.d .dockerignore"
 # Agent files that do not exist yet are masked, so a container cannot create them.
 MASKED_PATHS=".claude .mcp.json CLAUDE.md CLAUDE.local.md AGENTS.md"
@@ -1100,6 +1352,11 @@ prepare_compose() {
     fi
     export "HOMENV_ORIGINS_$(upper "$svc")=$origins"   # every address the service answers on (for CORS)
   done
+  export HOMENV_GROUP="$GROUP"
+  LINKVARS="$(link_vars)"; link_vars >/dev/null   # the second call keeps LINK_NOTES in this shell
+  while IFS= read -r r; do [ -z "$r" ] || export "$r"; done <<EOF
+$LINKVARS
+EOF
 
   FILES=()
   env_files
@@ -1157,6 +1414,8 @@ prepare_compose() {
         for r in $ROUTES; do
           echo "      HOMENV_URL_$(upper "$(route_svc "$r")"): \"$(svc_url "$(route_svc "$r")")\""
         done
+        [ -z "$GROUP" ] || echo "      HOMENV_GROUP: \"$GROUP\""
+        printf '%s\n' "$LINKVARS" | while IFS= read -r r; do [ -z "$r" ] || echo "      ${r%%=*}: \"${r#*=}\""; done
       fi
       if [ "$NO_NEW_PRIVS" -eq 1 ]; then
         # A process in the container cannot gain more rights than it started with (no setuid tricks).
@@ -1233,10 +1492,11 @@ PROXY_CONTAINER="homenv-proxy-traefik-1"
 # use it to reach another project.
 proxy_attach() { # proxy_attach COMPOSE_PROJECT_NAME
   docker network connect "${1}_default" "$PROXY_CONTAINER" >/dev/null 2>&1 || true
+  write_local_guard || true
 }
 route_file() { printf '%s/dynamic/routes-%s.yaml' "$STATE_DIR" "$1"; }
 proxy_detach() { # the environment is going away: drop its addresses and let go of its network
-  rm -f "$(route_file "${1:?}")" "${STATE_DIR:?}/run/${1:?}.yaml"
+  rm -f "$(route_file "${1:?}")" "${STATE_DIR:?}/run/${1:?}.yaml" "${STATE_DIR:?}/links/${1:?}"
   docker network disconnect -f "${1}_default" "$PROXY_CONTAINER" >/dev/null 2>&1 || true
   proxy_idle_stop
 }
@@ -1320,12 +1580,19 @@ proxy_attach_all() {
 }
 # The proxy answers only requests that come in through this machine's own 127.0.0.1 port. Those
 # arrive from the proxy's own network; a container calling the proxy arrives from a project's.
+# The proxy is also on every environment's network, and Docker may hand the machine's requests
+# to it through any of those (it picks by the networks' names). They then come from that
+# network's gateway address, which no container can use, so each gateway is let in as well.
 write_local_guard() {
-  local net
+  local net gw list
   net="$(docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' homenv-proxy 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9.]+/[0-9]+$' | head -1 || true)"
   [ -n "$net" ] || return 1
+  list="\"$net\""
+  for gw in $(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}} {{end}}' "$PROXY_CONTAINER" 2>/dev/null || true); do
+    matches "$gw" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' && list="$list, \"$gw/32\""
+  done
   mkdir -p "$STATE_DIR/dynamic"
-  printf 'http:\n  middlewares:\n    homenv-local:\n      ipAllowList:\n        sourceRange: ["%s"]\n' "$net" > "$STATE_DIR/dynamic/_local.yaml.tmp" \
+  printf 'http:\n  middlewares:\n    homenv-local:\n      ipAllowList:\n        sourceRange: [%s]\n' "$list" > "$STATE_DIR/dynamic/_local.yaml.tmp" \
     && mv -f "$STATE_DIR/dynamic/_local.yaml.tmp" "$STATE_DIR/dynamic/_local.yaml"
 }
 proxy_running() { [ -n "$(docker ps -q --filter name='^homenv-proxy-traefik' --filter status=running)" ]; }
@@ -1482,6 +1749,9 @@ EOF
   [ "${NO_NEW_PRIVS:-1}" -eq 1 ] || echo "risk homenv.yaml sets no_new_privileges: false, so a process in a container can gain more rights than it started with"
   [ "${NAMED_VOLUMES:-0}" -eq 0 ] || echo "risk homenv.yaml sets named_volumes: true, so data can live outside the project folder"
   for p in ${PASS_ENV:-}; do echo "risk homenv.yaml passes your shell's variable $p into this project (pass_env)"; done
+  if [ -n "${GROUP:-}" ]; then
+    echo "risk homenv.yaml joins the group '$GROUP'. Who may call this project's services from their containers: $(if [ -n "${ALLOW:-}" ]; then printf 'only %s' "$(printf '%s' "$ALLOW" | sed 's/ *$//; s/ /, /g')"; else printf 'every project of that group that links to it'; fi). Projects it links to, and calls when they are in that group and let it in: $(if [ -n "${LINKS:-}" ]; then printf '%s' "$(printf '%s' "$LINKS" | sed 's/ *$//; s/ /, /g')"; else printf 'none'; fi)$( [ -z "${PRIVATE:-}" ] || printf '. Services offered to the group only, with no address for browsers: %s' "$(printf '%s' "$PRIVATE" | sed 's/ *$//; s/ /, /g')")"
+  fi
 }
 risky_compose() { compose_scan | sed -n 's/^risk //p' | LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C sort -u; }
 denied_compose() { compose_scan | sed -n 's/^deny //p' | LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C sort -u; }
@@ -1694,14 +1964,26 @@ cmd_up() {
     if [ "$routed_env" -eq 1 ]; then
       dc up --no-start --build --remove-orphans && proxy_attach "$NAME"
       # the containers get their addresses once they start: write the routes shortly after
-      ( n=0; while [ $n -lt 20 ]; do sleep 3; [ -n "$(docker ps -q --filter "label=com.docker.compose.project=$NAME" 2>/dev/null)" ] || { [ $n -lt 5 ] || exit 0; }; write_routes; n=$((n+1)); done ) >/dev/null 2>&1 &
+      ( n=0; while [ $n -lt 20 ]; do sleep 3; [ -n "$(docker ps -q --filter "label=com.docker.compose.project=$NAME" 2>/dev/null)" ] || { [ $n -lt 5 ] || exit 0; }; write_routes; group_attach; n=$((n+1)); done ) >/dev/null 2>&1 &
+    elif [ -n "$GROUP" ]; then
+      ( n=0; while [ $n -lt 20 ]; do sleep 3; group_attach; n=$((n+1)); done ) >/dev/null 2>&1 &
     fi
+    link_record
     dc up --build --remove-orphans
   else
     dc up -d --build --remove-orphans
     if [ "$routed_env" -eq 1 ]; then proxy_attach "$NAME"; write_routes; fi
+    link_record; group_attach
     ok "$NAME is up (memory limits: $MEM_SUMMARY)."
     print_urls
+    if [ -n "$GROUP" ] && [ -z "$WT" ] && [ -n "$(offers)" ]; then
+      info "Inside the group '$GROUP', containers of $(if [ -n "$ALLOW" ]; then printf '%s' "$(printf '%s' "$ALLOW" | sed 's/ *$//; s/ /, /g')"; else printf 'the projects that link to this one'; fi) reach it at:"
+      offers | while IFS=: read -r r _p _k; do
+        if [ "$r" = "$(offer_main)" ]; then info "  $r  ->  http://$PROJECT.$GROUP:$_p$( [ "$_k" = "public" ] || printf '   (private: no address for browsers)')"
+        else info "  $r  ->  http://$r.$PROJECT.$GROUP:$_p$( [ "$_k" = "public" ] || printf '   (private: no address for browsers)')"; fi
+      done
+    fi
+    [ -z "$LINK_NOTES" ] || printf '%s\n' "$LINK_NOTES" | sed '/^$/d' | while IFS= read -r r; do warn "$r"; done
     local ready=1
     if [ "$WAIT" -eq 1 ]; then
       if [ -n "$ROUTES" ]; then wait_ready || ready=0; else sleep 2; services_ok || ready=0; fi
@@ -1831,6 +2113,7 @@ cmd_simple() { # stop | down | restart
       info "  $p"; n=$((n+1))
     done
     rm -f "$STATE_DIR"/dynamic/routes-*.yaml
+    [ "$action" = "stop" ] || { rm -f "${STATE_DIR:?}/links/"* 2>/dev/null || true; group_sweep; }
     if proxy_running && ! proxy_foreign; then proxy_dc down >/dev/null 2>&1 || true; info "  shared proxy"; fi
     if [ "$action" = "stop" ]; then ok "Stopped $n environment(s) on this machine. Their memory is released; data and containers are kept."
     else ok "Removed the containers of $n environment(s) on this machine. Data in each project's .homenv/data is kept."; fi
@@ -1840,7 +2123,8 @@ cmd_simple() { # stop | down | restart
   # Address the running project by name, so this works even if files changed since 'up'.
   case "$action" in
     stop) unpublish "$NAME"; compose -p "$NAME" stop; mask_tidy; ok "$NAME stopped (containers kept, memory released)." ;;
-    down) unpublish "$NAME"; compose -p "$NAME" down --remove-orphans; mask_tidy; ok "$NAME removed (data in .homenv/data/$ENV_NAME kept)." ;;
+    down) unpublish "$NAME"; compose -p "$NAME" down --remove-orphans; mask_tidy
+          [ -n "$WT" ] || rm -f "$(link_file "$PROJECT" "$ENV_NAME")"; group_sweep; ok "$NAME removed (data in .homenv/data/$ENV_NAME kept)." ;;
     restart) compose -p "$NAME" restart ${REST[@]+"${REST[@]}"}
              if [ -f "$(route_file "$NAME")" ]; then write_routes; fi ;;
   esac
@@ -2291,6 +2575,7 @@ cmd_destroy() {
   rm -rf "${ROOT:?}/.homenv/build" "${ROOT:?}/.homenv/run" "${ROOT:?}/.homenv/package"
   if [ "$WITH_DATA" -eq 1 ]; then rm -rf "${ROOT:?}/.homenv/data"; fi
   rm -f "$(trust_file "$ROOT")" "$(owned_file "$ROOT")" "$(agent_store "$ROOT")"   # a folder made here later starts unapproved
+  group_sweep
   ok "Destroyed. The folder $ROOT can now be deleted."
 }
 
@@ -2312,6 +2597,62 @@ cmd_url() {
   done
   if [ "$JSON" -eq 1 ]; then [ $first -eq 0 ] || printf '['; printf ']\n'; fi
   [ "$unknown" -eq 0 ] || info "'$NAME' has not been started yet, so it has no localhost port: one is chosen at its first start, and it is not always the one in $PCONF. 'homenv up $ENV_NAME' prints it."
+}
+
+# The settings of the project's services that are read from variables (a database's user and
+# password, a connection address), as the compose files write them: "service<TAB>setting<TAB>text".
+service_settings() {
+  local f
+  for f in "$ROOT/compose.yaml" "$ROOT"/compose.d/*.yaml "$ROOT/compose.$ENV_NAME.yaml"; do
+    [ -f "$f" ] || continue
+    awk '
+      /^[A-Za-z]/ { on = ($0 ~ /^services:/); svc = ""; inenv = 0; next }
+      !on { next }
+      /^  [A-Za-z0-9._-]+:[[:space:]]*$/ { svc = $1; sub(/:$/, "", svc); inenv = 0; next }
+      /^    [A-Za-z_]/ { inenv = ($0 ~ /^    environment:[[:space:]]*$/); next }
+      inenv && /^      / && index($0, "${") {
+        line = $0; sub(/^ +(- )?/, "", line)
+        if (line ~ /^[A-Za-z_][A-Za-z0-9_]*: /) { k = line; sub(/:.*/, "", k); v = line; sub(/^[^:]*: */, "", v) }
+        else if (line ~ /^"?[A-Za-z_][A-Za-z0-9_]*=/) { gsub(/^"|"$/, "", line); k = line; sub(/=.*/, "", k); v = line; sub(/^[^=]*=/, "", v) }
+        else next
+        gsub(/^"|"$/, "", v); gsub(/[[:cntrl:]]/, "", v)
+        printf "%s\t%s\t%s\n", svc, k, v
+      }' "$f"
+  done | awk -F'\t' '{ t = $3; gsub(/\$\{HOMENV_[A-Z0-9_]*\}/, "", t) } index(t, "${") && !seen[$1 FS $2]++'
+}
+# What a person needs to connect to the project's services: each setting as the compose files
+# write it, the default it falls back to, and where to change it. A default is public (it is in
+# the compose file, in git). A value you set yourself is never shown: only where it is set.
+show_service_settings() {
+  local rows svc last="" k v vars var def src i
+  rows="$(service_settings)"
+  [ -n "$rows" ] || return 0
+  info "Service settings (from the compose files). In \${NAME:-value}, 'value' is the default, used until you set NAME:"
+  while IFS="$(printf '\t')" read -r svc k v; do
+    [ -n "$svc" ] || continue
+    [ "$svc" = "$last" ] || { printf '  %s\n' "$svc"; last="$svc"; }
+    printf '      %s = %s\n' "$k" "$v"
+  done <<EOF
+$rows
+EOF
+  vars="$(printf '%s\n' "$rows" | grep -Eo '\$\{[A-Za-z_][A-Za-z0-9_]*(:?[-?][^}]*)?\}' | sed 's/^\${//; s/}$//' | awk '{ n = $0; sub(/:?[-?].*/, "", n); if (!(n in d)) { order[++c] = n; d[n] = $0 } } END { for (i = 1; i <= c; i++) print d[order[i]] }')"
+  [ -n "$vars" ] || return 0
+  info "The variables behind them:"
+  printf '%s\n' "$vars" | while IFS= read -r v; do
+    var="${v%%[:?-]*}"; def=""; src=""
+    case "$v" in *:-*) def="${v#*:-}" ;; *-*) def="${v#*-}" ;; esac
+    case "$var" in HOMENV_*) continue ;; esac
+    i=0
+    while [ $i -lt ${#ENVFILES[@]} ]; do
+      if grep -Eq "^[[:space:]]*(export[[:space:]]+)?$var=" "${ENVFILES[$i]}" 2>/dev/null; then src="${ENVSOURCES[$i]%% *}"; fi
+      i=$((i+1))
+    done
+    if [ -n "$src" ]; then printf '      %-24s set in %s (the value is not shown)\n' "$var" "$src"
+    elif [ -n "$def" ]; then printf "      %-24s not set: the default '%s' is used\n" "$var" "$def"
+    else printf '      %-24s not set, and it has no default\n' "$var"; fi
+  done
+  info "To change one, set it in .env.local (this machine only, never committed) or .env.$ENV_NAME. Inside the project a service is reached by its name, such as postgres:5432."
+  info "The defaults are public and meant for this machine. Set every password yourself before anything is reachable from outside."
 }
 
 # Show an environment's settings (from homenv.yaml) and where its variables come from
@@ -2339,6 +2680,18 @@ cmd_env() {
   if [ "$INJECT_ENV" -eq 1 ]; then info "The variables are passed into the containers of your own services (not the added ones, such as a database), and also work as \${VAR} in compose files."
   else info "inject_env is false: the variables work as \${VAR} in compose files only."; fi
   info "A value set under 'environment:' in a compose file wins."
+  show_service_settings
+  if [ -n "$GROUP" ] || [ -n "$LINKS" ]; then
+    local lv; lv="$(link_vars)"; link_vars >/dev/null
+    [ -z "$GROUP" ] || info "Group: $GROUP$( [ -z "$ROUTES" ] || printf '  (address %s)' "$HOST")"
+    [ -z "$GROUP" ] || info "  May call this project from their containers: $(if [ -n "$ALLOW" ]; then printf 'only %s' "$ALLOW"; else printf 'every project of the group that links to it'; fi)"
+    [ -z "$PRIVATE" ] || info "  Private services (no address for browsers): $PRIVATE"
+    if [ -n "$LINKS" ]; then
+      info "Links (addresses of other projects, passed in like the variables above):"
+      if [ -n "$lv" ]; then printf '%s\n' "$lv" | sed 's/^/  /; s/=/ = /'; else info "  (none known yet)"; fi
+      [ -z "$LINK_NOTES" ] || printf '%s\n' "$LINK_NOTES" | sed '/^$/d; s/^/  note: /' >&2
+    fi
+  fi
 }
 
 # --- machine-wide commands ----------------------------------------------------

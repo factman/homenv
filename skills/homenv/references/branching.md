@@ -168,17 +168,23 @@ unverified leaves the machine. Ask the user before pushing.
 
 In a linked git worktree, homenv appends the worktree folder name to the environment:
 `myapp-dev-fix-login`, with URLs `web.myapp-dev-fix-login.localhost` and data in that worktree's
-own `.homenv/data`.
+own `.homenv/data`. A worktree keeps the environment in its address for prod too
+(`myapp-prod-fix-login.localhost`); the plain prod name belongs to the main checkout.
 
 The name is `<project>-<env>-<worktree folder name>`. The folder name is lowercased, each run
 of characters other than letters and digits becomes one dash, and it is cut to 24 characters.
 A leading `<project>-` in the folder name is dropped.
 
-| Project | Worktree folder | Environment name |
-|---|---|---|
-| `myapp` | `fix-login` | `myapp-dev-fix-login` |
-| `myapp` | `myapp-fix-login` | `myapp-dev-fix-login` |
-| `todo` | `todo-ui` | `todo-dev-ui` |
+| Project | Worktree folder | Environment name | Address |
+|---|---|---|---|
+| `myapp` | `fix-login` | `myapp-dev-fix-login` | `myapp-dev-fix-login.localhost` |
+| `myapp` | `myapp-fix-login` | `myapp-dev-fix-login` | `myapp-dev-fix-login.localhost` |
+| `todo` | `todo-ui` | `todo-dev-ui` | `todo-dev-ui.localhost` |
+| `myapp`, `prod` | `fix-login` | `myapp-prod-fix-login` | `myapp-prod-fix-login.localhost` |
+| `web` in the group `shop` | `fix-login` | `web-dev-fix-login` | `web-dev-fix-login.shop.localhost` |
+
+In a group, a worktree only calls: its services join where the project itself is let in, and
+it offers nothing. Other projects' links point at the main checkout.
 
 Read the real name and addresses from `homenv status --json`; do not build them by hand.
 
@@ -189,7 +195,7 @@ Approval in a worktree:
 | The main checkout is approved on this machine, and the worktree's agent files (`.claude/settings.json`, `.mcp.json`, `.claude/hooks`, `commands`, `agents`, `skills`) are identical to the ones approved there | Approved with no question. homenv prints `This folder is a git worktree of <main>, which is approved on this machine: that approval is used here too.` |
 | The `seed:` or `check:` list is the same lines, naming the same files, as approved in the main checkout | That list is approved in the worktree too |
 | The agent files differ, or the main checkout was never approved | `nobody has approved this project on this machine yet ... Run 'homenv trust' in your own terminal first.` The user runs `homenv trust` in the worktree folder |
-| Risky compose settings (`privileged`, the Docker socket and the like) | Never taken over. The user runs `homenv trust` in the worktree folder |
+| Risky compose settings (`privileged`, the Docker socket and the like), and `group:`, `allow:`, `links:` (in a group) and `private:` in `homenv.yaml` | Never taken over. The user runs `homenv trust` in the worktree folder |
 | A copied or moved folder | Still unknown. Only a worktree made with `git worktree add` from the approved repository counts |
 
 So do not edit the agent files in a worktree: that ends the inherited approval.

@@ -5,8 +5,14 @@ while homenv is below 1.0, a minor version may change behaviour.
 
 ## Unreleased
 
-Two changes to know first:
+Three changes to know first:
 
+- **Prod addresses lost the environment.** `myapp-prod.localhost` is now `myapp.localhost`.
+  Every other environment keeps its name: `myapp-dev.localhost`, `myapp-staging.localhost`. The
+  change happens at the next `homenv up prod`, and a new certificate is made by itself. Update
+  what stored the old prod address: an `.env.prod` file, an OAuth callback, a bookmark.
+  Container names, the Compose project (`myapp-prod`), data folders and commands did not
+  change.
 - **`homenv promote` needs a `homenv check` pass.** In a project with a `check:` list it refuses
   a branch whose files have not passed. Run `homenv check`, commit, then promote, or decide on
   `--unchecked`.
@@ -15,6 +21,56 @@ Two changes to know first:
   start, which could put demo rows into prod.
 
 ### Added
+- **`group:` in `homenv.yaml`: several repositories, one system.** Projects in separate folders
+  that name the same group share a base name: `web.shop.localhost` and `api.shop.localhost` for
+  prod, `web-dev.shop.localhost` for dev. A group by itself opens no network path. A project in
+  a group also gets `HOMENV_GROUP`.
+- **`links:` in `homenv.yaml`: another project's addresses, and inside a group the path to call
+  it.** Each entry is the name of another homenv project on this machine. For the same
+  environment, the project's own services and its compose files get
+  `HOMENV_LINK_<PROJECT>_URL` (the address a browser uses) and
+  `HOMENV_LINK_<PROJECT>_<SERVICE>_URL` for each routed service. When both projects are in one
+  group and the linked project lets this one in, the two get a network of their own for that
+  environment, closed to the outside: `homenv-group-<group>.<a>.<b>.<env>`, the two project
+  names in alphabetical order. On it the called project's offered services answer as
+  `<service>.<project>.<group>`, and the main one also as `<project>.<group>`, on the container
+  port: `http://api.shop:4000`. The caller gets these as
+  `HOMENV_LINK_<PROJECT>_INTERNAL_URL` and `HOMENV_LINK_<PROJECT>_<SERVICE>_INTERNAL_URL`. The
+  caller's own services are on the network with no name. Two projects that call the same third
+  one do not meet. A service from `homenv add` (a database, a cache, a queue, a mail catcher, a
+  database browser) is never offered and never on such a network, and a short service name
+  never reaches into another project. Either project's `homenv up` sets up both sides.
+  Removing the link and running `homenv up` takes the path away, and `homenv down` and
+  `homenv destroy` remove the networks of a project that is gone. A git worktree only calls:
+  it joins where its project is let in and offers nothing. The values come from a record that
+  every `homenv up` leaves in homenv's settings folder. When the linked project is not
+  running, only `HOMENV_LINK_<PROJECT>_URL` is set, with domain names on, and `homenv up` says
+  to start it and run `homenv up` again. Without a group, links need no approval and open no
+  network path.
+- **`allow:` in `homenv.yaml`: who may call this project.** A list of project names; it needs
+  `group`. Without it, every project of the same group that links to this one is let in. With
+  it, only the projects named. A project that links to one that does not let it in gets the
+  public address only, and `homenv up` says so.
+- **`private:` in `homenv.yaml`: a service with no address for browsers.** Entries are
+  `service:port`, the port inside the container; it needs `group`. A private service is not in
+  the proxy. Projects that link to this one and are let in reach it at
+  `http://<service>.<project>.<group>:<port>` and get
+  `HOMENV_LINK_<PROJECT>_<SERVICE>_INTERNAL_URL`, with no `..._URL`. A project with no routes
+  and one private service also answers as `<project>.<group>`. A service under both `routes`
+  and `private` is an error. `homenv up` prints the addresses, marked
+  `(private: no address for browsers)`.
+- **One approval line for the group settings.** `homenv trust` shows the group, who may call
+  the project, the projects it links to and its private services. A change to `group`,
+  `allow`, `links` (in a group) or `private` needs a new `homenv trust`, per environment. A git
+  worktree does not take that approval over.
+- **`homenv env [ENV]` shows the service settings.** For every service, each `environment:`
+  entry in the compose files that reads a variable, such as a database's user and password or
+  a connection address, as the file writes it: `POSTGRES_PASSWORD = ${POSTGRES_PASSWORD:-localdev}`.
+  Then each variable behind them: the default in use, or the file it is set in. A value you set
+  is never shown. The defaults are public placeholders for this machine; change one in
+  `.env.local`.
+- **`homenv env [ENV]`** shows the group, who may call the project, its private services and
+  the link variables with their values.
 - **`homenv check` keeps a record.** Every run is recorded per repository, outside the project
   and shared by all its git worktrees: when, pass or fail, commit, branch, and the number of
   steps or the failing line. The last 200 runs are kept. A pass counts for the exact files
@@ -37,6 +93,14 @@ Two changes to know first:
   waiting command ran on a `homenv approve`.
 
 ### Changed
+- **Prod answers at the project's plain name.** The address of `prod` is `<project>.<domain>`,
+  and `<service>.<project>.<domain>` for another routed service. Every other environment is
+  `<project>-<env>.<domain>` as before. A git worktree keeps the full form, prod included:
+  `myapp-prod-fix-login.localhost`. `HOMENV_HOST` holds the new address. `HOMENV_NAME`, the
+  Compose project, container names and data folders are unchanged.
+- **A project named like a group is refused.** The prod address of a project `shop`
+  (`shop.localhost`) and the addresses of a group `shop` (`web.shop.localhost`) overlap. The
+  second to start stops with the existing `overlaps` error.
 - **`homenv promote` has a check gate.** In a project with a `check:` list, the source branch's
   files must have a recorded `homenv check` pass. A pass on a feature branch still counts after
   a merge when the merged files are identical to what was checked. A project with no `check:`
@@ -77,6 +141,9 @@ Two changes to know first:
 - Snapshot and memory sizes under one megabyte are shown in kilobytes (`512k`), not as `0m`.
 
 ### Fixed
+- **On Linux, a project whose name sorts before `homenv-proxy` could get `403 Forbidden` at its
+  own address.** Docker handed the machine's requests to the proxy through that project's
+  network. The local-only rule now accepts the machine on each of the proxy's networks.
 - **`homenv package` no longer stops without a message.** It ended with exit status 1 and an
   incomplete bundle when no service in the bundle needed a password: a project with no add-on,
   or with only Redis, Valkey, Memcached, Mailpit, NATS or Adminer.
@@ -114,6 +181,16 @@ Two changes to know first:
   until the routed services answer. `--no-wait` skips the wait.
 
 ### Documentation
+- **The docs are reorganised to be quick to read.** The home page starts with the requirements
+  and the install commands. A new **Quick starts** menu has one short recipe per kind of
+  project: one app, a project you already have, a monorepo, several repositories,
+  microservices (both ways, side by side), and working with a coding agent. The **Guides** are
+  short pages. The full detail moved to a new **Reference** menu: address names, groups and
+  links, the security model, branches, deploying, add-on settings and more. The command and
+  configuration pages are unchanged in place.
+- The docs and the agent skill describe the new address names, groups, links, private services,
+  allowed callers and service settings. The advice that services which call each other from
+  containers belong in one project now reads: one project, or one group.
 - New in the guides and the agent skill: check, then promote; seeding and prod; approval and
   names in git worktrees; an agent's shell in a sandbox; a mounted folder that is empty in a
   running container after a `git checkout`, merge or rebase (`homenv restart dev SERVICE`).

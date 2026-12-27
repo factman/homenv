@@ -165,6 +165,35 @@
       "type": "boolean",
       "default": true
     },
+    "group": {
+      "description": "Projects that form one system, each in its own repository, name the same group. Their addresses share the group's name (web.shop.localhost, api.shop.localhost; web-dev.shop.localhost for dev), and the services they build or route can call each other on a network of the group's own, as <project>.<group> and <service>.<project>.<group>. Databases stay private to their project. Joining a group needs your approval (homenv trust).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "links": {
+      "description": "Other homenv projects on this machine whose addresses this project is given as variables, for the same environment: HOMENV_LINK_<PROJECT>_URL (the address a browser uses) and, inside one group, HOMENV_LINK_<PROJECT>_INTERNAL_URL (the address a container uses).",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]*$"
+      }
+    },
+    "private": {
+      "description": "Services of this project that other projects of its group may call, with no address for browsers: service:port, the port being the one the service listens on inside its container. Needs 'group'. A service cannot be under both 'routes' and 'private'.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]*:[0-9]{1,5}$"
+      }
+    },
+    "allow": {
+      "description": "The projects of the group whose containers may call this project's services. Without it, every project of the group that names this one under 'links' may. Needs 'group'.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]*$"
+      }
+    },
     "pass_env": {
       "description": "Names of variables from your shell that compose files may read. Compose otherwise runs without your shell's variables, so a compose file cannot copy your tokens into a container. Each name needs your approval (homenv trust).",
       "type": "array",

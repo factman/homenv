@@ -13,7 +13,7 @@ Do not start services with bare `docker` or `npm run dev` on the host: use the c
 | Read recent logs (returns at once for an agent) | `homenv logs dev [service] --tail 200` |
 | Run a one-off command in a service | `homenv run SERVICE CMD...` |
 | Add a database, cache, storage, mail catcher... | `homenv add` (lists them), `homenv add NAME` |
-| See the settings and which `.env` files supply variables | `homenv env dev` |
+| See the settings, which `.env` files supply variables, and each service's user, password and connection settings | `homenv env dev` |
 | List the environments and the branch each is built from | `homenv env list` |
 | Add an environment such as staging (ask first) | `homenv env add staging --commit` |
 | See whether the files as they are passed the checks | `homenv check --last` |
@@ -35,13 +35,31 @@ it in commands, scripts or `homenv.yaml`, because another program may answer to 
 - Project name: `__PROJECT__`. Settings live in `homenv.yaml` at the project root (tracked in git, never secrets).
 - Environments are the `compose.<env>.yaml` files present (libraries have `dev` only).
 - Each service listed under `routes` in `homenv.yaml` is reachable at a localhost port (`http://localhost:3000`),
-  at a domain name (`http://<service>.__PROJECT__-<env>.localhost`), or both, depending on the `routing` setting.
-  The `main` service (or the only routed one) also answers on `http://__PROJECT__-<env>.localhost`.
+  at a domain name, or both, depending on the `routing` setting. Prod answers at the project's plain
+  name (`http://__PROJECT__.localhost`); every other environment carries its name
+  (`http://__PROJECT__-dev.localhost`, `http://__PROJECT__-staging.localhost`). The `main` service
+  (or the only routed one) answers at that name, and every routed service at `<service>.` in front of it.
 - Ports can shift when another environment holds them. Never hardcode addresses: run `homenv url`,
   or read `HOMENV_URL_<SERVICE>` / `HOMENV_ORIGINS_<SERVICE>` inside compose files.
 - Inside the project network, services reach each other by service name (`http://api:4000`).
 - Projects share no network, and the shared proxy answers the machine's own browser only: a
   request from a container that reaches the proxy directly over a project network gets 403.
+- Four settings in `homenv.yaml` connect this project to others on the machine. `links:` (a list
+  of project names) gives it their addresses as `HOMENV_LINK_<PROJECT>_URL`; that needs no
+  approval and opens no network path. `group:` puts it in a group of projects that form one
+  system: the address gets the group's name (`__PROJECT__.<group>.localhost`,
+  `__PROJECT__-dev.<group>.localhost`). A group alone opens no path either. Inside one group, a
+  project that links to another, and that the other lets in (`allow:`; without it, every project
+  of the group that links to it), reaches the other's offered services at
+  `http://<project>.<group>:<port>` (`HOMENV_LINK_<PROJECT>_INTERNAL_URL`). `private:` lists
+  services (`service:port`) offered that way with no address for browsers. A service from
+  `homenv add`, such as a database, is never offered. Add or change `group:`, `allow:`,
+  `private:` or, in a group, `links:` only when the user asks for it, then tell them to run
+  `homenv trust`: `homenv up` refuses until they did. Never connect projects with
+  `extra_hosts`, an external network or `host.docker.internal`.
+- Read a service's user, password and connection settings with `homenv env dev` ("Service
+  settings"). It shows the public defaults and the file a set value is in. Never print a value
+  from `.env.local`.
 - All runtime data (databases, uploads) is in `.homenv/data/<env>/` and is not in git.
 - Inside a container that has the project mounted, the files that run or steer tools on the
   machine are read-only: `.git`, `.claude`, `.homenv`, `AGENTS.md`, `CLAUDE.md`, `.mcp.json`,

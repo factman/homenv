@@ -20,16 +20,37 @@ The process must listen on `0.0.0.0`, not `127.0.0.1`. After changing routes, ru
 | `routing` | Addresses | Proxy |
 |---|---|---|
 | `ports` | `http://localhost:<port>` | not used |
-| `domains` | `http://<service>.<project>-<env>.<domain>` and the bare name for `main` | used |
+| `domains` | The names under "Address names" below | used |
 | `both` (default) | both | used |
+
+## Address names
+
+The rule, stated here once: **prod is the project's plain name; every other environment
+carries its name.** Only the address follows it. The Compose project, containers, data folder,
+commands and `HOMENV_NAME` are `<project>-<env>` for every environment (`myapp-prod`,
+`myapp-prod-app-1`, `.homenv/data/prod`, `homenv up prod`).
+
+| Case | `prod` | Any other environment (`dev`) |
+|---|---|---|
+| Main service (`main:`, or the only route) | `myapp.localhost` | `myapp-dev.localhost` |
+| Another routed service | `api.myapp.localhost` | `api.myapp-dev.localhost` |
+| Project in the group `shop`, main service | `web.shop.localhost` | `web-dev.shop.localhost` |
+| Project in the group `shop`, another routed service | `admin.api.shop.localhost` | `admin.api-dev.shop.localhost` |
+| Git worktree `fix-login` (full form, prod included) | `myapp-prod-fix-login.localhost` | `myapp-dev-fix-login.localhost` |
+| `domain: test` | `myapp.test` | `myapp-dev.test` |
 
 ```
 http://localhost:3000                       ports
-http://myapp-dev.localhost                  main service (or the only routed one)
-http://api.myapp-dev.localhost              any routed service
-http://myapp-dev-fix-login.localhost        git worktree "fix-login"
+http://myapp-dev.localhost                  dev, main service
+http://myapp.localhost                      prod, main service
+http://myapp-staging.localhost              staging, main service
 https://myapp-dev.localhost                 when HTTPS is on (domain names only)
 ```
+
+`HOMENV_HOST` holds the address (`myapp.localhost` for prod). Never build an address from the
+project and environment names: read `homenv url ENV` or `HOMENV_URL_<SERVICE>`. A project made
+before this rule had `myapp-prod.localhost` for prod; that name stops answering at the next
+`homenv up prod` (see `troubleshooting.md`).
 
 ## Ports
 
@@ -43,14 +64,15 @@ https://myapp-dev.localhost                 when HTTPS is on (domain names only)
   `HOMENV_PORT_<SERVICE>`.
 - A port is chosen at the environment's first `homenv up`. Before that, `homenv url ENV` prints
   `-` for the localhost address (`"local_url": null` with `--json`). The domain name is known
-  before the first start and never shifts. So to link two projects, prefer the domain name. If
-  a port is needed, read it after the other environment's first start, never before.
+  before the first start and never shifts. To give one project another's address, use `links:`
+  (see `layouts.md`), not a copied port.
 
 ## Domain names
 
 1. On `homenv up`, homenv writes a generated compose override (`.homenv/run/<name>.yaml`). It
    holds no proxy labels. Every service, routed or not, stays on the environment's own network,
-   `<project>-<env>_default`. Projects share no network.
+   `<project>-<env>_default`. Projects share no network, except two projects of one group where one links to the other
+   and is let in (see `layouts.md`, "A group").
 2. It starts the proxy if needed: one Traefik container (`traefik:v3.8.3`), bound to
    `127.0.0.1`. Then it connects the proxy container to the environment's network
    (`docker network connect`) and writes `~/.config/homenv/dynamic/routes-<project>-<env>.yaml`.
@@ -64,7 +86,10 @@ Network facts to rely on:
 
 - Routing comes only from `routes:` in `homenv.yaml`. Never write `traefik.*` labels or network
   aliases to get an address: the proxy does not read them.
-- Containers of different projects cannot reach each other, directly or through the proxy.
+- Containers of different projects cannot reach each other, directly or through the proxy. The
+  one exception is inside a group the user approved: a project that links to another, and that
+  the other lets in (`allow:`), reaches the services the other offers, on a network of that
+  pair alone. A group by itself opens no path.
 - The proxy answers only requests that come in through the machine's own `127.0.0.1` port. A
   request from a container that reaches the proxy directly over a project network gets
   `403 Forbidden`. A request for a name the proxy does not serve gets `404`. Inside a project, call a service by its
@@ -86,7 +111,8 @@ Network facts to rely on:
   service, and never attach a service to the `homenv-proxy` network: an external network named
   `homenv-*` is refused.
 
-The `main` service answers on both `myapp-dev.localhost` and `<service>.myapp-dev.localhost`.
+The `main` service answers on both the base name and `<service>.<base name>`
+(`myapp-dev.localhost` and `web.myapp-dev.localhost`).
 With a single route, that service is `main` automatically.
 
 `homenv proxy up|down|status|logs` manages the proxy. If port 80 is taken, the user can run
@@ -99,7 +125,8 @@ With a single route, that service is `main` automatically.
 | `HOMENV_URL_<SVC>` | The service's address: the domain name when names are on, else the localhost port |
 | `HOMENV_ORIGINS_<SVC>` | Every address it answers on, comma-separated. Use for CORS allow-lists |
 | `HOMENV_PORT_<SVC>` | Its localhost port (ports and both modes) |
-| `HOMENV_DOMAIN`, `HOMENV_HOST` | `localhost`, `myapp-dev.localhost` |
+| `HOMENV_DOMAIN`, `HOMENV_HOST` | `localhost`, `myapp-dev.localhost` (`myapp.localhost` for prod) |
+| `HOMENV_GROUP`, `HOMENV_LINK_<PROJECT>_URL`, `HOMENV_LINK_<PROJECT>_INTERNAL_URL` | The group, and the addresses of projects under `links:`. The internal one only inside one group, when the linked project lets this one in (see `layouts.md`, "Links") |
 
 Dev servers that check the Host header (Vite, Angular) must allow the project's names. The
 templates pass `ALLOWED_HOST=.${HOMENV_DOMAIN}` and use it in their config.
@@ -114,7 +141,8 @@ verified, kept in `~/.config/homenv/bin`); nobody installs it separately:
   store. It changes security settings and asks for the user's password. **Never run it
   yourself; the user does it through `homenv setup`.**
 - On `homenv up`, homenv creates one certificate per environment (`myapp-dev.localhost` and
-  `*.myapp-dev.localhost`), stored in `~/.config/homenv/certs`.
+  `*.myapp-dev.localhost`; for prod `myapp.localhost` and `*.myapp.localhost`), stored in
+  `~/.config/homenv/certs`. It makes a new one when the address changes.
 - Routed services are then served on `https://`, and `http://` names redirect to it.
 
 A container that must call an `https://` homenv address needs the authority. Mount the one file
@@ -145,7 +173,9 @@ name resolution the user sets up (see "Custom domains" in the homenv README). Do
 |---|---|
 | Browser, curl on the host | `HOMENV_URL_<SERVICE>` or the localhost port |
 | Another service in the same project | `http://<service>:<port>` |
-| A service in another project | No path from a container: the proxy answers `403 Forbidden` to a container that reaches it directly (see `layouts.md`) |
+| An offered service (routed or `private:`) of a project in the same group that this project links to and that lets it in | `HOMENV_LINK_<PROJECT>_INTERNAL_URL`: `http://<project>.<group>:<container port>`, for example `http://api.shop:4000` (see `layouts.md`) |
+| A service in another project with no shared group, no link, or no `allow` | No path from a container: the proxy answers `403 Forbidden` to a container that reaches it directly. The browser uses `HOMENV_LINK_<PROJECT>_URL` |
+| Another project's database, or any service it added with `homenv add` | No path, in a group or not |
 
 Server-side code in a frontend framework runs inside the container, so it uses the internal
 address; code that runs in the browser uses the public one.

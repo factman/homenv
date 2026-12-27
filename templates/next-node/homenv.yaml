@@ -6,7 +6,7 @@ project: __PROJECT__
 
 # service:port the service listens on inside its container. Add a third part to ask for
 # a different localhost port (web:3000:8000). The single routed service, or 'main', also
-# answers on the bare project name: __PROJECT__-dev.localhost
+# answers on the bare project name: __PROJECT__-dev.localhost in dev, __PROJECT__.localhost in prod
 routes:
   - web:3000
   - api:4000

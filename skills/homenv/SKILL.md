@@ -1,6 +1,6 @@
 ---
 name: homenv
-description: Create, run and modify local development environments with the homenv CLI (Docker Compose, per-project isolation, dev and prod side by side, reachable at localhost ports and at names like myapp-dev.localhost). Use when the user wants to scaffold a project, start or stop a local environment, add a service or database, add an environment such as staging, promote code from dev to staging or prod, edit compose files in a project that has a homenv.yaml file, package the project into Docker images and a bundle for a server, get a temporary public link for webhooks, seed an environment with starting data, snapshot or back up local data, set up a monorepo or multi-repo system locally, or debug a local environment.
+description: Create, run and modify local development environments with the homenv CLI (Docker Compose, per-project isolation, dev and prod side by side, reachable at localhost ports and at names like myapp-dev.localhost for dev and myapp.localhost for prod). Use when the user wants to scaffold a project, start or stop a local environment, add a service or database, add an environment such as staging, promote code from dev to staging or prod, edit compose files in a project that has a homenv.yaml file, package the project into Docker images and a bundle for a server, get a temporary public link for webhooks, seed an environment with starting data, snapshot or back up local data, set up a monorepo or multi-repo system locally, or debug a local environment.
 ---
 
 # homenv
@@ -103,6 +103,7 @@ The everyday commands. Every command with every flag is in `references/commands.
 | Add a ready-made service (database, cache, storage, mail, queue, search) | `homenv add` lists them; `homenv add NAME [--to SERVICE]` |
 | Remove an added service | `homenv remove NAME` |
 | Settings, and which `.env` files supply variables (names only) | `homenv env [ENV]` |
+| A service's user, password or connection settings (defaults, and where a set value lives; never the value) | `homenv env [ENV]`, under `Service settings` |
 | Environments and their branches | `homenv env list --json` |
 | Add an environment (staging, testing) | `homenv env add NAME [--like ENV] [--branch B \| --live] --commit` |
 | Remove an environment (ask first; waits for the user's `homenv approve`) | `homenv env remove NAME --yes` |
@@ -214,7 +215,7 @@ project: myapp
 routes:            # service:container-port[:preferred-localhost-port]
   - web:3000
   - api:4000
-main: web          # also answers on myapp-dev.localhost
+main: web          # also answers on the bare name (see "Addresses, groups and links")
 config:            # settings per environment, used in compose files as ${APP_MEM}; never secrets
   default:
     APP_CPUS: 1
@@ -231,7 +232,7 @@ seed:              # starting data; run once per environment after its first suc
   - homenv exec api npm run db:seed
 ```
 
-It is a small YAML subset: top-level `key: value` pairs, simple lists (`routes`, `check`, `seed`, `pass_env`), the `branches:` map (one
+It is a small YAML subset: top-level `key: value` pairs, simple lists (`routes`, `check`, `seed`, `pass_env`, `links`), the `branches:` map (one
 level) and the `config:` section (two levels: a section per environment, then `NAME: value`).
 Nothing else may be nested. Only `project` is required.
 
@@ -240,7 +241,11 @@ Nothing else may be nested. Only `project` is required.
 | `version` | number | `1` | Format of the file |
 | `project` | lowercase letters, digits, dashes | required | Name used in containers, host names, paths. `homenv` itself is reserved |
 | `routes` | list of `service:port[:localhost-port]` | none | Services reachable from the machine. The port is the one inside the container |
-| `main` | a routed service | the only route | Also answers on the bare name `myapp-dev.localhost` |
+| `main` | a routed service | the only route | Also answers on the bare name: `myapp-dev.localhost` for dev, `myapp.localhost` for prod |
+| `group` | lowercase letters, digits, dashes; not `homenv` | none | Makes this project a member of a group of projects that form one system. Changes its addresses. By itself it opens no network path. Needs the user's approval (`homenv trust`). See "Addresses, groups and links" |
+| `links` | list of project names | none | Other homenv projects on the machine whose addresses this project gets as `HOMENV_LINK_*` variables. Inside one group, when the other project lets this one in, also a network path to call it. Without a group: no path, no approval. In a group: part of the approval |
+| `allow` | list of project names; needs `group` | every project of the group that links to this one | The projects of the group that may call this project from their containers |
+| `private` | list of `service:port` (container port); needs `group` | none | Services offered to the projects let in, at `http://<service>.<project>.<group>:<port>`, with no address for browsers. A service cannot be under both `routes` and `private` |
 | `config` | sections `default`, `<env>` | none | Settings per environment for compose files |
 | `branches` | `env: branch` | `prod: main` in new projects | The branch each environment is built from. Not listed means the working tree |
 | `routing` | `ports`, `domains`, `both` | machine setting | How services are reached |
@@ -268,6 +273,43 @@ and are not passed into containers. Variables the app reads, and every secret, g
 at the project root: `.env`, `.env.<env>`, `.env.local`, `.env.<env>.local` (later ones win). They
 are git-ignored; never commit them and never print their values. Keep `.env.example` up to date
 with the names the app needs.
+
+### Addresses, groups and links
+
+**The address rule.** Prod is the project's plain name: `myapp.localhost`. Every other
+environment carries its name: `myapp-dev.localhost`, `myapp-staging.localhost`. A routed service
+that is not `main` is a subdomain: `api.myapp.localhost`, `api.myapp-dev.localhost`. A git
+worktree keeps the full form, prod included: `myapp-prod-fix-login.localhost`. Only the address
+follows this rule: the Compose project, containers, data folders and commands are
+`<project>-<env>` for every environment (`myapp-prod`, `homenv up prod`). Read addresses from
+`homenv url ENV --json`; never build them yourself. Every form is in `references/routing.md`.
+
+**Which layout to set up.** Ask how the code is split, then choose:
+
+| The system is | Set up | Addresses (prod / dev) |
+|---|---|---|
+| One repo, one product, several apps | One project, each app a service. Calls between them use the service name (`http://api:4000`) | `web.shop.localhost` / `web.shop-dev.localhost` |
+| Several repos or product folders that form one system | One project each, with the same `group:`, and `links:` to each project it calls. The caller's containers call `http://api.shop:4000`. `private:` and `allow:` keep a service off the browser and limit who calls it | `web.shop.localhost` / `web-dev.shop.localhost` |
+| Independent projects where only the browser calls the other | One project each, with `links:` alone | `web.localhost` / `web-dev.localhost` |
+
+Services that must call each other from inside containers belong in one project or in one
+group. The steps, the `HOMENV_LINK_*` variables, the start order and the limits are in
+`references/layouts.md`.
+
+A group alone gives the shared address base only. A network path exists between two projects
+only when one names the other under `links:` and the other lets it in (`allow:`; without it,
+every project of the group that links to it). Each such pair has its own closed network. A
+service from `homenv add` (a database, a cache, a mail catcher, a database browser) is never
+offered to another project. A link is a network path, not a login: the caller's containers can
+open any port the offered container listens on, and the called project's offered containers
+can open connections back. Services should still check who calls.
+
+**The group rule.** You may add `group:`, `allow:`, `private:` or, in a group, `links:` when the
+user asked for it. Each of them changes the approval line, so the user runs `homenv trust` in
+that project, for each environment: until then `homenv up` refuses with
+`these settings are not approved`. Tell the user to run it, and wait. Never connect projects
+any other way: no `extra_hosts`, no external network, no `network_mode: host`, no
+`host.docker.internal`, no `docker network connect`.
 
 ### Seeding
 
@@ -318,7 +360,7 @@ container's limits. `homenv validate` lists them as `needs approval`: `privilege
 shared namespaces, `cap_add`, `devices`, a weakened `security_opt`, the Docker socket, a mount
 or build folder or `env_file` outside the project (also through a link), a network or volume
 that is not the project's own, and in `homenv.yaml` `protect_repo: false`,
-`no_new_privileges: false`, `named_volumes: true` and each `pass_env` name. `homenv up`, `run`,
+`no_new_privileges: false`, `named_volumes: true`, each `pass_env` name, and `group:` with its `allow:`, `links:` and `private:`. `homenv up`, `run`,
 `build` and `package` stop until the user approved that exact list. An entry carries its value
 (which capability, which mount target), so changing a value needs a new approval. Some settings
 are refused always (`error`): mounts of the home folder, `~/.ssh`, `~/.claude`,
@@ -371,7 +413,12 @@ their own terminal, where homenv shows them each item and asks. If you edited a 
    variables into every service of the project except add-ons, so do not add a dotenv package or loading code, and do not
    copy them into `environment:` unless a service needs a different value.
 5. **Never hardcode addresses or ports.** Ports shift when taken. Use `HOMENV_URL_<SERVICE>`,
-   `homenv url`, and the service name (`http://api:4000`) for calls inside the project.
+   `homenv url`, and the service name (`http://api:4000`) for calls inside the project. For
+   another project's address use `links:` and its `HOMENV_LINK_*` variables.
+   For a database's user, password or address, read `homenv env ENV` ("Service settings"): it
+   shows each setting as the compose files write it, the public default, and the file a set
+   value is in. Never print a value from `.env.local`. To change one, the user sets it in
+   `.env.local`, never in `homenv.yaml`.
 6. **Nothing that gives a container power over the machine.** `validate` prints
    `needs approval:` for `privileged: true`, `network_mode: host`, `pid: host`, `cap_add`, a
    mounted Docker socket, a mount outside the project folder, and a network or volume that is
@@ -453,7 +500,8 @@ user".
   `named_volumes: true`, `egress: open`, a new `pass_env` name, removing the `.env` lines from
   `.dockerignore`, `privileged`, host networking, `cap_add`, a network or volume that is not
   the project's own, mounting the Docker socket or a folder outside the project. If the task
-  needs one, explain it to the user and let them make the change.
+  needs one, explain it to the user and let them make the change. Working around the isolation
+  between projects counts too: see the group rule under "Addresses, groups and links".
 - **Never write to `.git/`, `.claude/settings.json`, `.claude/settings.local.json`,
   `.claude/hooks` or `.mcp.json`**, from the host or from a container. Inside a container they
   are read-only on purpose.
@@ -486,8 +534,8 @@ Read the one that matches the task:
   project or adding homenv to one, writing your own template.
 - `references/addons.md` - each add-on service: image, connection variables, credentials, settings, data folder.
 - `references/compose.md` - editing services by hand, the `HOMENV_*` values, settings versus variables, `pass_env`, `egress`, what is read-only in a container, which services receive the variables, sizing and budgets, seed commands.
-- `references/layouts.md` - standalone repo, monorepo (one or many products), multi-repo systems.
-- `references/routing.md` - localhost ports, domain names, the root name, how the proxy routes, the network of each environment, HTTPS and the certificate authority's key.
+- `references/layouts.md` - standalone repo, monorepo (one or many products), several repos as one system: `group:`, `links:`, `allow:`, `private:`, the `HOMENV_LINK_*` variables, what a group opens and what it does not, start order, a browser front end that calls another project's API.
+- `references/routing.md` - localhost ports, domain names, every form of an address (prod, other environments, groups, worktrees), the root name, how the proxy routes, the network of each environment, HTTPS and the certificate authority's key.
 - `references/branching.md` - environments and branches, adding and removing environments, promoting code (the check gate, chains, `--unchecked`), worktrees and their approval and names, the check before push.
 - `references/package-publish.md` - packaging images and a bundle for a server (required passwords, local-only admin pages, the `.dockerignore` check), registries; public links, expiry, listing and closing them, ngrok.
 - `references/troubleshooting.md` - common failures and what to do.
