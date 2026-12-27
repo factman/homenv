@@ -146,6 +146,14 @@ Three changes to know first:
   `go.sum` change, so the running app picks up `homenv run --no-deps app go mod tidy`.
 - Snapshot and memory sizes under one megabyte are shown in kilobytes (`512k`), not as `0m`.
 
+### Security
+- **Three templates start from dependency versions with no known vulnerability.**
+  `astro` moves from Astro 5 to 7 (`^7.4.5`). `sveltekit` moves from SvelteKit 2 to 3, with
+  Vite 8; its settings are now in `vite.config.js`, because SvelteKit 3 no longer reads
+  `svelte.config.js`. `go-gin` moves `golang.org/x/crypto` to 0.52.0, `golang.org/x/net` to
+  0.55.0 and `quic-go` to 0.59.1. Projects made from the old templates keep their versions:
+  update them in the project.
+
 ### Fixed
 - **A stopped project could find a withdrawn path again.** When a project was stopped, the
   other side took it out of `allow:` or dropped the link, and the stopped one came back with
