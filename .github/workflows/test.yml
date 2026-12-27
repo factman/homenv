@@ -24,6 +24,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0   # the release tests read the old release tags
+      # On a pull request the checkout is a commit with no branch; the update tests need 'main'.
+      - name: Have a local main branch
+        run: git show-ref -q refs/heads/main || git branch main
       - name: Run the full test suite
         run: test/run.sh --docker
   macos:
@@ -35,5 +38,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0   # the release tests read the old release tags
+      # On a pull request the checkout is a commit with no branch; the update tests need 'main'.
+      - name: Have a local main branch
+        run: git show-ref -q refs/heads/main || git branch main
       - name: Run the fast tests
         run: test/run.sh
