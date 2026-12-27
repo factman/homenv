@@ -106,7 +106,7 @@ Pick the recipe for your project: [Quick starts](quick-start/index.md).
 
 ### [Getting started](getting-started/index.md)
 
-[Install](getting-started/install.md) · [Concepts](getting-started/concepts.md)
+[Install](getting-started/install.md) · [Concepts](getting-started/concepts.md) · [Compare the workflows](getting-started/comparison.md)
 
 ### [Quick starts](quick-start/index.md)
 

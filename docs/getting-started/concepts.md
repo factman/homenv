@@ -85,4 +85,4 @@ ports, default memory limits and env files. You never edit it, and the whole
 
 ---
 
-[← Install](install.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Quick starts →](../quick-start/index.md)
+[← Install](install.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [Compare the workflows →](comparison.md)

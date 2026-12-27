@@ -33,4 +33,4 @@ app. You need homenv installed first: see [Install](../getting-started/install.m
 
 ---
 
-[← Concepts](../getting-started/concepts.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [One app →](standalone.md)
+[← Compare the workflows](../getting-started/comparison.md) &nbsp;·&nbsp; [Home](../index.md) &nbsp;·&nbsp; [One app →](standalone.md)
