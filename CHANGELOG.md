@@ -3,7 +3,10 @@
 All notable changes to homenv. Versions follow [semantic versioning](https://semver.org);
 while homenv is below 1.0, a minor version may change behaviour.
 
-## Unreleased
+## 0.9.0-beta.3 - 2026-12-28
+
+One change to know first: names between containers of a group now end in `.internal`. Run
+`homenv up` once in each project of a group after updating.
 
 ### Changed
 
