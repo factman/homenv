@@ -76,7 +76,8 @@ open "$(homenv url dev | head -1 | cut -f2)"
 
 ## How it works
 
-It reads `homenv.yaml` and the machine-wide settings, and never asks Docker.
+It works out the addresses from `homenv.yaml` and the machine-wide settings, so Docker does
+not need to be running.
 
 - The domain name is `<project>.<domain>` for the main service of `prod` and
   `<project>-<env>.<domain>` for the main service of any other environment. Another routed
@@ -97,7 +98,7 @@ It reads `homenv.yaml` and the machine-wide settings, and never asks Docker.
   then passes the address in as `HOMENV_LINK_<PROJECT>_URL`, so nothing is copied by hand. See
   [Groups and links](../guides/groups-and-links.md).
 - `homenv url` prints public addresses only. A service under `private:` has none. The address
-  that a container of a linking project uses, such as `http://api.shop:4000`, is printed by
+  that a container of a linking project uses, such as `http://api.shop.internal:4000`, is printed by
   `homenv up` of the called project and shown by `homenv env` in the project that links to it.
 
 ---

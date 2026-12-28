@@ -147,7 +147,7 @@ homenv is installed as a git checkout, and a release is a git tag named `v<versi
 7. With `--check` it prints `Release vX is available` and stops.
 8. It stops if `git status` shows any local change in the install folder.
 9. It verifies the tag's signature if it has one. A failed check stops the update with
-   `the signature on vX could not be verified, so nothing was changed`.
+   the reason, for example `vX is not signed by a release key, so nothing was changed. If you trust it anyway, check it out with git yourself.`
 10. It runs `git checkout` on the tag. The install folder is then on no branch.
 11. After a change of version, in this form and with `--to` and `--main`, the new copy of
     homenv copies its skill again into each folder listed in `~/.config/homenv/skill-targets`

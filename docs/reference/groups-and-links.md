@@ -73,8 +73,8 @@ allow:
 |---|---|---|
 | Your browser | `web`, `api` | Yes: `http://web-dev.shop.localhost`, `http://api-dev.shop.localhost` |
 | Your browser | `upload` | No. It has no address and is not in the proxy |
-| A container of `web` | `api` | Yes: `http://api.shop:4000` |
-| A container of `api` | `upload` | Yes: `http://upload.shop:3000` |
+| A container of `web` | `api` | Yes: `http://api.shop.internal:4000` |
+| A container of `api` | `upload` | Yes: `http://upload.shop.internal:3000` |
 | A container of `web` | `upload` | No. They share no network, and `upload` has no public address |
 | A container of `web`, after `web` adds `links: - upload` | `upload` | Still no. `upload` does not name `web` under `allow:` |
 
@@ -99,7 +99,7 @@ group: shop
 | | |
 |---|---|
 | Form | One name: lowercase letters, digits and dashes, starting with a letter |
-| Not allowed | `homenv`. A name that a project on the machine already uses, because the addresses would overlap |
+| Not allowed | `homenv` and `docker`. A name that a project on the machine already uses, because the addresses would overlap |
 | Members | Every project on this machine whose `homenv.yaml` names the same group. There is no list to keep |
 | Applies to | Every environment of the project |
 | Gives | The shared base name for addresses. It opens no network path by itself |
@@ -133,12 +133,23 @@ An offered service has these names for the projects that are let in:
 
 | Service | Name | Example, for the project `api` with `routes: app:4000, admin:4001` |
 |---|---|---|
-| Any offered service | `<service>.<project>.<group>` | `http://app.api.shop:4000`, `http://admin.api.shop:4001` |
-| The main service | Also `<project>.<group>` | `http://api.shop:4000` |
+| Any offered service | `<service>.<project>.<group>.internal` | `http://app.api.shop.internal:4000`, `http://admin.api.shop.internal:4001` |
+| The main service | Also `<project>.<group>.internal` | `http://api.shop.internal:4000` |
 
-The main service is the one under `main:`, or the only route. A project with no `routes` and
+Every such name ends in `.internal`. That ending is reserved for private use and never exists
+on the internet. So a name that no network carries (the link is missing, the project is not let
+in, the other project is stopped, the name is mistyped) fails to resolve inside the container.
+Without the ending, the lookup would go out to the internet, where `shop` and many other words
+are real endings that somebody else owns. Only these names between containers have the ending.
+The address in your browser stays `api.shop.localhost`.
+
+The main service is the one under `main:`, or the only route, when the project offers it. An
+added service is never offered. So in a project whose app is private and whose only route is
+an added page, such as a search console, the app is the one that answers at the project's
+name between containers, and `HOMENV_LINK_<PROJECT>_INTERNAL_URL` points at it. In the browser
+the project's plain address is still that added page, because it is the only routed service. A project with no `routes` and
 no `main` that offers exactly one service answers with that one, as `upload` does at
-`http://upload.shop:3000`.
+`http://upload.shop.internal:3000`.
 
 | Rule | |
 |---|---|
@@ -153,7 +164,7 @@ no `main` that offers exactly one service answers with that one, as `upload` doe
 api-dev is up (memory limits: 768m of 4.0g).
   app  ->  http://localhost:4000   and   http://api-dev.shop.localhost
 Inside the group 'shop', containers of the projects that link to this one reach it at:
-  app  ->  http://api.shop:4000
+  app  ->  http://api.shop.internal:4000
 ```
 
 For `upload`:
@@ -161,7 +172,7 @@ For `upload`:
 ```text
 upload-dev is up (memory limits: 512m of 4.0g).
 Inside the group 'shop', containers of api reach it at:
-  app  ->  http://upload.shop:3000   (private: no address for browsers)
+  app  ->  http://upload.shop.internal:3000   (private: no address for browsers)
 ```
 
 ### One network for each pair
@@ -215,7 +226,7 @@ private:
 | Needs | `group:`. Without it homenv stops with `'private' in ... needs a 'group'` |
 | Not allowed | A service that is also under `routes:`. homenv stops with `'app' is under both 'routes' and 'private'` |
 | Address for browsers | None. The service is not in the proxy |
-| Address for the projects that are let in | `http://<service>.<project>.<group>:<port>`, and `http://<project>.<group>:<port>` when it is the main one |
+| Address for the projects that are let in | `http://<service>.<project>.<group>.internal:<port>`, and `http://<project>.<group>.internal:<port>` when it is the main one |
 | Variables in a project that links to it | `HOMENV_LINK_<PROJECT>_<SERVICE>_INTERNAL_URL`, and `HOMENV_LINK_<PROJECT>_INTERNAL_URL` for the main one. No `..._URL`, because there is no public address |
 
 Private means "no address", not "invisible". The project and service names show in
@@ -255,7 +266,7 @@ A coding agent may edit these settings when you ask for it. It then tells you to
 | Limit | What it means |
 |---|---|
 | A git worktree only calls | Its containers join where the project itself is let in. It offers nothing, so the main checkout keeps the names |
-| A one-off container is not joined | `homenv run` cannot reach `api.shop`. Use `homenv exec` in a running service |
+| A one-off container is not joined | `homenv run` cannot reach `api.shop.internal`. Use `homenv exec` in a running service |
 | Containers are joined at `homenv up` | After `docker compose up` or a recreate by hand, the new containers have no path. Run `homenv up` again, in either project of the pair |
 | Same machine only | A group connects projects on this machine |
 | Same environment only | `dev` of one project cannot call `prod` of another |
@@ -285,18 +296,18 @@ For a link to `api`, where `api` routes `app:4000` (main) and `admin:4001`, in `
 
 | Variable | Example | Meaning | Set when |
 |---|---|---|---|
-| `HOMENV_LINK_API_URL` | `http://api-dev.shop.localhost` | The public address of the linked project's main service. What a browser uses | Always with domain names. With `routing: ports`, once `api` is running. Never for a private main service |
-| `HOMENV_LINK_API_INTERNAL_URL` | `http://api.shop:4000` | The address a container of this project uses | Same group, `api` lets this project in, and `api` is running |
-| `HOMENV_LINK_API_APP_URL`, `HOMENV_LINK_API_ADMIN_URL` | `http://admin.api-dev.shop.localhost` | The public address of each routed service | `api` is running |
-| `HOMENV_LINK_API_APP_INTERNAL_URL`, `HOMENV_LINK_API_ADMIN_INTERNAL_URL` | `http://admin.api.shop:4001` | The container address of each offered service, routed or private | Same group, let in, and `api` is running |
+| `HOMENV_LINK_API_URL` | `http://api-dev.shop.localhost` | The public address of the linked project's main service. What a browser uses | `api` is running, or was started on this machine before (then with the address of its last start). Never for a private main service |
+| `HOMENV_LINK_API_INTERNAL_URL` | `http://api.shop.internal:4000` | The address a container of this project uses | Same group, `api` lets this project in, and `api` is running |
+| `HOMENV_LINK_API_APP_URL`, `HOMENV_LINK_API_ADMIN_URL` | `http://admin.api-dev.shop.localhost` | The public address of each routed service | The same |
+| `HOMENV_LINK_API_APP_INTERNAL_URL`, `HOMENV_LINK_API_ADMIN_INTERNAL_URL` | `http://admin.api.shop.internal:4001` | The container address of each offered service, routed or private | Same group, let in, and `api` is running |
 | `HOMENV_GROUP` | `shop` | The project's group | The project is in a group |
 
 For the link from `api` to `upload`, whose only service is private:
 
 | Variable | Value |
 |---|---|
-| `HOMENV_LINK_UPLOAD_INTERNAL_URL` | `http://upload.shop:3000` |
-| `HOMENV_LINK_UPLOAD_APP_INTERNAL_URL` | `http://app.upload.shop:3000` |
+| `HOMENV_LINK_UPLOAD_INTERNAL_URL` | `http://upload.shop.internal:3000` |
+| `HOMENV_LINK_UPLOAD_APP_INTERNAL_URL` | `http://app.upload.shop.internal:3000` |
 | `HOMENV_LINK_UPLOAD_URL`, `HOMENV_LINK_UPLOAD_APP_URL` | Not set. A private service has no public address |
 
 In the names, letters are upper case and a dash becomes an underscore: the project `my-api`
@@ -326,13 +337,13 @@ reads the records of its links at its own `homenv up`.
 | Running, same group, lets this project in | Every variable in the table above |
 | Running, same group, does not let this project in | The public addresses only. `homenv up` prints a warning |
 | Running, in another group or in none | The public addresses only. When this project is in a group, `homenv up` prints a warning |
-| Not running, and domain names are on | `HOMENV_LINK_<PROJECT>_URL` only, worked out from the naming rule with this project's own group and domain. `homenv up` prints a warning |
-| Not running, with `routing: ports` | Nothing. A localhost port is known only once the other project started |
+| Not running, started on this machine before | The public addresses it had at its last start (`..._URL`), and no `..._INTERNAL_URL`. `homenv up` prints a warning |
+| Not running, never started on this machine | Nothing. homenv does not guess an address: the other project may be in another group, or have no public address at all. `homenv up` prints a warning |
 
 The warnings:
 
 ```text
-warning: 'api' has no 'dev' environment running on this machine, so its services and ports are not known. Start it ('homenv up dev' in that project), then run 'homenv up dev' here again.
+warning: 'api' has no 'dev' environment running on this machine, so its services and ports are not known. Start it ('homenv up dev' in that project), then run 'homenv up dev' here again. Until then this project gets the public addresses 'api' had at its last start, and no address for calls between containers.
 ```
 
 ```text
@@ -364,8 +375,8 @@ In `api`:
 Group: shop  (address api-dev.shop.localhost)
   May call this project from their containers: every project of the group that links to it
 Links (addresses of other projects, passed in like the variables above):
-  HOMENV_LINK_UPLOAD_APP_INTERNAL_URL = http://app.upload.shop:3000
-  HOMENV_LINK_UPLOAD_INTERNAL_URL = http://upload.shop:3000
+  HOMENV_LINK_UPLOAD_APP_INTERNAL_URL = http://app.upload.shop.internal:3000
+  HOMENV_LINK_UPLOAD_INTERNAL_URL = http://upload.shop.internal:3000
 ```
 
 In `upload`:
@@ -385,7 +396,7 @@ A project with routes also shows its address in the `Group:` line.
 | Your browser, or a tool on your machine | A routed service of any project | Its public address: `HOMENV_LINK_<PROJECT>_URL`, or [`homenv url`](../commands/url.md) in that project |
 | Your browser | A private service | No address |
 | A container | A service of its own project | The service name: `http://api:4000` |
-| A container | An offered service of a project it links to, in the same group, that lets it in | `HOMENV_LINK_<PROJECT>_INTERNAL_URL`, for example `http://api.shop:4000` |
+| A container | An offered service of a project it links to, in the same group, that lets it in | `HOMENV_LINK_<PROJECT>_INTERNAL_URL`, for example `http://api.shop.internal:4000` |
 | A container | A project of the same group it does not link to, or that does not let it in | No path |
 | A container | A project outside its group | No path. The proxy answers `403 Forbidden` to a container |
 | A container | Another project's database or other added service | No path, in a group or not |
@@ -423,7 +434,7 @@ A project with routes also shows its address in the `Group:` line.
 
 | Symptom | Cause | What to do |
 |---|---|---|
-| `http://api.shop:4000` does not resolve in a container | This project does not name the other under `links:`, the other does not let it in, the other is not up in this environment, or the two name different groups | Check `links:` here and `allow:` there. Run `homenv up ENV` in both projects. Read `homenv env ENV` |
+| `http://api.shop.internal:4000` does not resolve in a container | This project does not name the other under `links:`, the other does not let it in, the other is not up in this environment, or the two name different groups | Check `links:` here and `allow:` there. Run `homenv up ENV` in both projects. Read `homenv env ENV` |
 | The name resolves, the connection is refused | Wrong port, or the process listens on `127.0.0.1` | Use the container port from `routes` or `private`. Listen on `0.0.0.0` |
 | `'upload' does not let this project call it` | The other project's `allow:` list does not name this one | Add this project under `allow:` in the other one, approve there with `homenv trust`, and run `homenv up` in both |
 | A `HOMENV_LINK_*` variable is empty or missing | The linked project was not running at this project's last `homenv up`, or the name under `links:` is not that project's `project:` | Start the other project, run `homenv up` here again, and read `homenv env ENV` |
@@ -434,10 +445,12 @@ A project with routes also shows its address in the `Group:` line.
 | `'app' is under both 'routes' and 'private'` | A routed service has an address for browsers. A private one has none | Keep the service in one list |
 | `the address ... overlaps ...` | A project on the machine has the group's name, so its prod address contains the group's addresses | Rename the group or the project |
 | `'group' in ... cannot be 'homenv'` | The name is homenv's own | Pick another name |
+| `'group' in ... cannot be 'docker'` | Names under `docker.internal`, such as `host.docker.internal`, are Docker's own | Pick another name |
+| Code calls `http://api.shop:4000` and gets no answer, or an answer from the internet | Up to 0.9.0-beta.2 the names had no `.internal` ending | Read the address from `HOMENV_LINK_*_INTERNAL_URL`, or add `.internal` to the name. Then run `homenv up` in both projects |
 | `'links' in ... names this project itself` | A project cannot link to itself | Remove the entry. Use `HOMENV_URL_<SERVICE>` for the project's own addresses |
 | Calls stopped after `docker compose up` or a recreate by hand | Containers are joined at `homenv up` | Run `homenv up` again |
 | `homenv run` cannot reach the group | One-off containers are not joined | Use `homenv exec` in a running service |
-| A worktree's service is not reachable as `api.shop` | A worktree only calls | Call the main checkout's environment, or test through the worktree's public address from your machine |
+| A worktree's service is not reachable as `api.shop.internal` | A worktree only calls | Call the main checkout's environment, or test through the worktree's public address from your machine |
 | `could not create the network between this project and 'api'` from `homenv up` | Docker is out of network addresses, or refused for another reason | Run `docker network prune` to free unused networks, then `homenv up` again |
 
 ---

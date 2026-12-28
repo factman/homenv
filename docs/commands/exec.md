@@ -22,7 +22,7 @@ Docker options are not passed through. Only `-T`, `-e NAME=VALUE` and `-w DIR` m
 the service name. Any other option there, such as `--privileged`, `-u` or `-d`, is refused:
 
 ```text
-error: homenv exec does not pass '--privileged' on to Docker. Allowed before the service name: -T, --no-deps, -e NAME=VALUE, -w DIR. Anything else belongs in the compose files, where 'homenv validate' sees it.
+error: homenv exec does not pass '--privileged' on to Docker. Allowed before the service name: -T, -e NAME=VALUE, -w DIR. Anything else belongs in the compose files, where 'homenv validate' sees it.
 ```
 
 `-e` needs a value: a bare `-e NAME`, which would copy the value from your shell, is refused
@@ -43,7 +43,7 @@ since you approved them. See [`homenv trust`](trust.md).
 
 | Name | Meaning |
 |---|---|
-| `--env ENV` | Environment to use. Default `dev`; inside a [`seed`](seed.md) command, the environment being seeded. Must come before `SERVICE` |
+| `--env ENV` | Environment to use. Default `dev`; inside a [`seed`](seed.md) command, the environment being seeded. Must be the first argument, before any other option |
 | `-T`, `--no-TTY` | Do not allocate a terminal. For scripts and pipes |
 | `-e NAME=VALUE`, `--env-var NAME=VALUE` | Set one variable for this command. Can be repeated |
 | `-w DIR`, `--workdir DIR` | Folder inside the container to run in |

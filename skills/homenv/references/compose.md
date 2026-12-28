@@ -21,8 +21,8 @@ yourself.
 | `HOMENV_PORT_<SVC>` | `3000` | Its localhost port |
 | `HOMENV_GROUP` | `shop` | The project's group. Only with `group:` in `homenv.yaml` |
 | `HOMENV_LINK_<PROJECT>_URL` | `https://api-dev.shop.localhost` | Public address of the main service of a project under `links:`: what a browser uses |
-| `HOMENV_LINK_<PROJECT>_INTERNAL_URL` | `http://api.shop:4000` | The address a container uses for that project. Only inside one group, when that project lets this one in (`allow:`) |
-| `HOMENV_LINK_<PROJECT>_<SVC>_URL`, `..._<SVC>_INTERNAL_URL` | `http://admin.api.shop:4001` | The same two for each service the linked project offers. A `private:` service has the internal one only. When and how they are filled: `layouts.md`, "Links" |
+| `HOMENV_LINK_<PROJECT>_INTERNAL_URL` | `http://api.shop.internal:4000` | The address a container uses for that project. Only inside one group, when that project lets this one in (`allow:`) |
+| `HOMENV_LINK_<PROJECT>_<SVC>_URL`, `..._<SVC>_INTERNAL_URL` | `http://admin.api.shop.internal:4001` | The same two for each service the linked project offers. A `private:` service has the internal one only. When and how they are filled: `layouts.md`, "Links" |
 | `HOMENV_CAROOT` | mkcert's folder, empty when HTTPS is off | Mount `rootCA.pem` from it if a container must trust homenv certificates |
 
 Settings and variables are separate:

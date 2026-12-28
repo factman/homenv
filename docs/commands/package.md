@@ -219,7 +219,7 @@ Data is written to `./data` beside the compose file.
    into the container instead of copying it into the image. An image like that would be empty
    on a server. So for each built service that mounts the project folder, homenv adds one more
    layer that copies the folder to the mount point (`COPY . /app`). This copy uses its own
-   ignore file: your `.dockerignore`, plus `.homenv`, `.git`, the six `.env` lines above, and
+   ignore file: your `.dockerignore`, plus `.homenv`, `.git`, the five `.env` lines above, and
    `.claude`, `**/.npmrc`, `**/.netrc`, `**/.pypirc`, `**/*.pem`, `**/*.key`, `**/id_rsa*`,
    `**/id_ed25519*`, `**/.aws` and `**/.ssh`. So the variable files and key files are left out
    here whatever your `.dockerignore` says.

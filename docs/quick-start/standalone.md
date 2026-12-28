@@ -29,8 +29,8 @@ Created myapp at /Users/you/myapp (template: express)
 Next:  cd /Users/you/myapp && homenv up dev
 ```
 
-`homenv templates` lists the templates. Plain `homenv new` asks for the name, the template and
-the folder. Without `--template` you get `blank`, an open workspace.
+`homenv templates` lists the templates. Plain `homenv new` asks for the name, the template, a
+database when the template supports one, and the folder. Without `--template` you get `blank`, an open workspace.
 
 ## 2. Start dev
 

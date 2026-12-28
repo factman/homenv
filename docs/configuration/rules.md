@@ -20,13 +20,12 @@ homenv keeps projects isolated and tidy by enforcing a few rules.
 | `domain`, `main`, `memory` and `default_memory` have the right form | They end up in routing rules and container settings | Correct the value in `homenv.yaml` |
 | `branches` values are plain branch names: letters, digits, dots, dashes, underscores and slashes, not starting with `-` | The name is handed to git | Correct the value in `homenv.yaml` |
 | No value that is checked as a name holds a line break | A second line could smuggle in something else | Put the value on one line |
-| No `env:` section in `homenv.yaml` | Settings go under `config:`; variables for the app go in `.env` files | Rename the section, or move the variables |
-| `.homenv` and its folders, `compose.d`, `homenv.yaml`, `.gitignore`, `.dockerignore`, the compose files, the `.env*` files and the files under `.homenv` and `compose.d` are real files and folders, not symbolic links | homenv reads, writes and deletes there, and must not do so elsewhere. `.claude` and `AGENTS.md` may be links | Replace the link with a real file or folder. See [Project layout](project-layout.md) |
+| `.homenv` and its folders, `compose.d`, `homenv.yaml`, `.gitignore`, `.dockerignore`, the compose files, the `.env*` files and the files under `.homenv` and `compose.d` are real files and folders, not symbolic links | homenv reads, writes and deletes there, and must not do so elsewhere. `.claude` and `AGENTS.md` may be links, except for `homenv init`, which refuses to write through them | Replace the link with a real file or folder. See [Project layout](project-layout.md) |
 | The project folder's path holds no quote, backtick, dollar sign, backslash or colon | The path is written into compose files and mounts | Move or rename the folder |
 | homenv's settings folder is not inside the project | A project could approve itself | Unset `HOMENV_CONFIG` |
 | One project name, one folder | Two folders with the same `project:` name would start, stop and delete each other's containers. A Compose project of that name that homenv did not start is refused too | Change `project:` in one of them, or run `homenv destroy` in the other |
 | The project is not named `homenv` | That name is homenv's own | Change `project:` |
-| An environment's address does not equal, contain or lie inside the address of another running environment | One project could take over another one's name | Change `project:` or `domain:` |
+| An environment's address does not equal, contain or lie inside the address of another environment on this machine, running or stopped | One project could take over another one's name | Change `project:` or `domain:` |
 | `egress` is `open` or `none`, and `none` goes with `routing: domains` or `both` | A closed network cannot publish localhost ports | Change `routing` or `egress` |
 | `pass_env` holds variable names only, and not `PATH`, `HOME` or a `HOMENV_*` name | homenv sets those itself | Correct the list |
 

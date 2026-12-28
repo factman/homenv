@@ -58,6 +58,13 @@ line (`postgres:17-alpine`, `mysql:8.4`, `mariadb:11`, `mongo:8`, `redis:7-alpin
 
 With `--as NAME`, the host in each address and the data folder use that name.
 
+MySQL 8.4 signs users in with `caching_sha2_password`. Some clients refuse that over a plain
+connection: the Node `mysql2` package stops with `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`, the app
+exits, and `homenv up` waits out its timeout with `no answer yet from: app`. Connect with TLS
+to the project's own database container (it has a self-signed certificate, so do not verify
+it), or use the `mariadb` add-on, which takes the same `mysql://` address without this step.
+`homenv logs` shows the error at once.
+
 ## Add-ons with a web page
 
 These add a route to `homenv.yaml`, so they get an address like any routed service

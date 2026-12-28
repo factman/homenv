@@ -143,7 +143,7 @@ environment's data into another.
   command stops with `... is a symbolic link` instead of following it. The same goes for
   `compose.d`, `homenv.yaml`, `.gitignore`, `.dockerignore`, the compose files, the `.env*`
   files at the project root, and any file under `.homenv` or `compose.d`. `.claude` and
-  `AGENTS.md` may be links. To keep data on another disk, move the whole project folder there.
+  `AGENTS.md` may be links (`homenv init` alone refuses them). To keep data on another disk, move the whole project folder there.
 - **A dump goes inside the project.** `homenv db dump --out FILE` writes only to a new file
   inside the project folder, and never over an existing one. Copy it elsewhere yourself.
 

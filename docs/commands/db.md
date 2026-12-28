@@ -16,6 +16,8 @@ homenv db restore [ENV] FILE [--service NAME] [--yes]
 homenv db copy FROM_ENV TO_ENV [--service NAME] [--yes]
 ```
 
+`homenv db backup` is another name for `homenv db dump`.
+
 ## Description
 
 Works with PostgreSQL, MySQL, MariaDB and MongoDB services, whether they came from
@@ -53,7 +55,7 @@ you ran [`homenv approve`](approve.md) in your own terminal. Then the same comma
 
 | Name | Meaning |
 |---|---|
-| `ENV` | Environment name. Defaults to `dev` |
+| `ENV` | Environment name. Defaults to `dev`. `homenv db restore FILE` with one word that is a file restores into `dev` |
 | `FILE` | The dump file to load |
 | `FROM_ENV, TO_ENV` | Source and target environments for `copy` |
 | `--service NAME` | Which database service, when the environment has more than one |

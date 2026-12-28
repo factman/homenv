@@ -454,7 +454,8 @@ agent_warnings() {
     grep -Eq 'bypassPermissions|"Bash"|"Bash\(\*\)"|"Bash\(:\*\)"' "$f" && echo ".claude/settings.json lets an agent run any command without asking"
     if [ -f "$t" ] && ! cmp -s "$f" "$t"; then echo ".claude/settings.json is not the one homenv ships (compare it with $t)"; fi
   fi
-  [ ! -e "$root/.mcp.json" ] || echo ".mcp.json names MCP servers: programs an agent may start on this machine"
+  # An empty file names no server: Docker leaves one behind where homenv covered the path in a container.
+  [ ! -s "$root/.mcp.json" ] || echo ".mcp.json names MCP servers: programs an agent may start on this machine"
   if [ -d "$root/.claude/hooks" ] && [ -n "$(ls -A "$root/.claude/hooks" 2>/dev/null)" ]; then echo ".claude/hooks holds programs for an agent to run"; fi
   if command -v git >/dev/null 2>&1 && command git -C "$root" ls-files --error-unmatch .claude/settings.local.json >/dev/null 2>&1; then
     echo ".claude/settings.local.json is in git: it holds one person's own permissions and should not be shared"
@@ -766,6 +767,8 @@ EOF
   GROUP="$(y_get "$cfg" group)"
   [ -z "$GROUP" ] || valid_name "$GROUP" || die "'group' in $cfg must be lowercase letters, digits and dashes (got '$(printf '%s' "$GROUP" | tr -d '\000-\037\177' | cut -c1-40)')"
   [ "$GROUP" != "homenv" ] || die "'group' in $cfg cannot be 'homenv': that name is homenv's own"
+  # Names between containers end in <group>.internal: "docker" would shadow host.docker.internal.
+  [ "$GROUP" != "docker" ] || die "'group' in $cfg cannot be 'docker': names under 'docker.internal' are Docker's own"
   # links: other projects on this machine whose addresses this one is given as variables.
   LINKS="$(y_list "$cfg" links | tr '\n' ' ')"
   for _rt in $LINKS; do
@@ -1033,6 +1036,10 @@ no_inject_services() {
 # for 'links:', and it is what decides who is joined to whose network. It is written only by
 # 'homenv up', after the project's settings were approved.
 link_file() { printf '%s/links/%s-%s' "$STATE_DIR" "$1" "$2"; }
+# The public addresses a project had at its last start. Unlike the record above, this one stays
+# when the project stops, so a project that links to it still gets addresses that are real. It
+# holds addresses for browsers only and decides nothing about networks.
+known_file() { printf '%s/known/%s/%s' "$STATE_DIR" "$1" "$2"; }
 # The services this project offers to others: "service:port:public|private", one per line.
 offers() {
   local r
@@ -1042,9 +1049,13 @@ offers() {
   done
   for r in $PRIVATE; do printf '%s:private\n' "$r"; done
 }
-offer_main() { # the service that answers at the project's own name
-  if [ -n "$MAIN" ]; then printf '%s' "$MAIN"; return; fi
+# The service that answers at the project's own name for other projects: the main service when
+# it is one the project offers, else the only offered one. The main service of the public
+# addresses can be an added service (the only route of a project whose app is private); that
+# one is never offered, so it does not take the project's name here.
+offer_main() {
   local o; o="$(offers)"
+  if [ -n "$MAIN" ] && printf '%s\n' "$o" | grep -q "^$MAIN:"; then printf '%s' "$MAIN"; return; fi
   [ "$(printf '%s\n' "$o" | grep -c .)" -ne 1 ] || printf '%s' "${o%%:*}"
 }
 own_services() { # the project's own services (built or offered), never the added ones
@@ -1071,6 +1082,11 @@ link_record() {
       printf 'svc %s %s %s %s\n' "$svc" "$cport" "$( [ "$kind" = "public" ] && svc_url "$svc" || echo - )" "$( [ "$svc" = "$m" ] && echo main || echo - )"
     done
   } > "$f.tmp" && mv -f "$f.tmp" "$f"
+  local k; k="$(known_file "$PROJECT" "$ENV_NAME")"
+  [ ! -L "$STATE_DIR/known" ] && [ ! -L "$STATE_DIR/known/$PROJECT" ] || return 0
+  mkdir -p "$STATE_DIR/known/$PROJECT"; chmod 700 "$STATE_DIR/known" 2>/dev/null || true
+  [ ! -L "$k" ] || rm -f "$k"
+  { grep '^svc ' "$f" | grep -v '^svc [^ ]* [^ ]* - ' || true; } > "$k.tmp" && mv -f "$k.tmp" "$k"
 }
 rec_get() { sed -n "s/^$2 //p" "$1" 2>/dev/null | head -1; }   # rec_get FILE KEY
 # may_call RECORD: is this project one the recorded project lets in?
@@ -1086,7 +1102,7 @@ may_call() {
 #   HOMENV_LINK_<PROJECT>_<SERVICE>_URL and ..._INTERNAL_URL for each service it offers
 # A private service has no address for browsers. LINK_NOTES collects what could not be filled in.
 link_vars() {
-  local l f lg kind svc cport url ismain L label
+  local l f lg kind svc cport url ismain L
   LINK_NOTES=""
   for l in $LINKS; do
     L="$(upper "$l")"; f="$(link_file "$l" "$ENV_NAME")"
@@ -1101,8 +1117,8 @@ link_vars() {
           [ "$ismain" != "main" ] || printf 'HOMENV_LINK_%s_URL=%s\n' "$L" "$url"
         fi
         if may_call "$f"; then
-          printf 'HOMENV_LINK_%s_%s_INTERNAL_URL=http://%s.%s.%s:%s\n' "$L" "$(upper "$svc")" "$svc" "$l" "$GROUP" "$cport"
-          [ "$ismain" != "main" ] || printf 'HOMENV_LINK_%s_INTERNAL_URL=http://%s.%s:%s\n' "$L" "$l" "$GROUP" "$cport"
+          printf 'HOMENV_LINK_%s_%s_INTERNAL_URL=http://%s.%s.%s.internal:%s\n' "$L" "$(upper "$svc")" "$svc" "$l" "$GROUP" "$cport"
+          [ "$ismain" != "main" ] || printf 'HOMENV_LINK_%s_INTERNAL_URL=http://%s.%s.internal:%s\n' "$L" "$l" "$GROUP" "$cport"
         fi
       done < "$f"
       if [ -n "$GROUP" ] && [ "$lg" != "$GROUP" ]; then LINK_NOTES="$LINK_NOTES
@@ -1110,20 +1126,34 @@ link_vars() {
       elif [ -n "$GROUP" ] && ! may_call "$f"; then LINK_NOTES="$LINK_NOTES
 '$l' does not let this project call it ('allow:' in its $PCONF does not name '$PROJECT'), so this project gets its public address only."; fi
     else
-      # Not running on this machine: the address follows from the naming rule, the port does not.
-      if [ "$USE_DOMAINS" -eq 1 ]; then
-        label="$l-$ENV_NAME"; [ "$ENV_NAME" != "prod" ] || label="$l"
-        printf 'HOMENV_LINK_%s_URL=%s://%s%s.%s%s\n' "$L" "$SCHEME" "$label" "${GROUP:+.$GROUP}" "$DOMAIN" "$PORT_SUFFIX"
+      # Not running on this machine. Nothing is guessed: a name worked out from this project's
+      # own settings can be wrong (the other may be in another group, or have no public address
+      # at all). What it had at its last start is real, so that is passed on; else nothing is.
+      f="$(known_file "$l" "$ENV_NAME")"
+      if [ -f "$f" ] && [ ! -L "$f" ]; then
+        while read -r kind svc cport url ismain; do
+          [ "$kind" = "svc" ] || continue
+          matches "$svc" '^[a-z0-9][a-z0-9_-]*$' && matches "$url" '^https?://[A-Za-z0-9.:-]+$' || continue
+          printf 'HOMENV_LINK_%s_%s_URL=%s\n' "$L" "$(upper "$svc")" "$url"
+          [ "$ismain" != "main" ] || printf 'HOMENV_LINK_%s_URL=%s\n' "$L" "$url"
+        done < "$f"
+        LINK_NOTES="$LINK_NOTES
+'$l' has no '$ENV_NAME' environment running on this machine, so its services and ports are not known. Start it ('homenv up $ENV_NAME' in that project), then run 'homenv up $ENV_NAME' here again. Until then this project gets the public addresses '$l' had at its last start, and no address for calls between containers."
+      else
+        LINK_NOTES="$LINK_NOTES
+'$l' has no '$ENV_NAME' environment running on this machine, so its services and ports are not known. Start it ('homenv up $ENV_NAME' in that project), then run 'homenv up $ENV_NAME' here again. Until then no HOMENV_LINK_${L}_* variable is set: '$l' has not been started on this machine, so its addresses are not known."
       fi
-      LINK_NOTES="$LINK_NOTES
-'$l' has no '$ENV_NAME' environment running on this machine, so its services and ports are not known. Start it ('homenv up $ENV_NAME' in that project), then run 'homenv up $ENV_NAME' here again."
     fi
   done
 }
 # Calls between the projects of a group. Every pair of projects, one of which calls the other,
 # has a network of its own for each environment, closed to the outside. On it are, of the project
-# that is called, the services it offers, under the names <service>.<project>.<group> (and
-# <project>.<group> for the main one); and of the project that calls, its own services. Nothing
+# that is called, the services it offers, under the names <service>.<project>.<group>.internal
+# (and <project>.<group>.internal for the main one); and of the project that calls, its own
+# services. The names end in ".internal", which is reserved for private use and never exists on
+# the internet: a name that no network carries (no link, not let in, mistyped) fails to resolve,
+# where a bare "<project>.<group>" would be looked up outside, and "shop" or "market" are real
+# top-level domains. Nothing
 # else: no added service such as a database, no third project, and no project that did not ask
 # ('links') or was not let in ('allow'). So two projects that call the same third one do not
 # meet. Containers are joined one by one, not through the compose files, so a short service name
@@ -1148,8 +1178,9 @@ net_put() {
   cur="$(docker inspect -f "{{with index .NetworkSettings.Networks \"$net\"}}on{{range .Aliases}} {{.}}{{end}}{{end}}" "$id" 2>/dev/null || true)"
   if [ -n "$cur" ]; then
     # Already on it under exactly these names: leave it. Otherwise join again, so a name it no
-    # longer has (the main service changed, a service is no longer offered) does not stay behind.
-    have="$(printf '%s\n' ${cur#on} | grep "\.$GROUP\$" | LC_ALL=C sort | tr '\n' ' ' || true)"
+    # longer has (the main service changed, a service is no longer offered, a name from before
+    # the ".internal" ending) does not stay behind.
+    have="$(printf '%s\n' ${cur#on} | grep -E "\.$GROUP(\.internal)?\$" | LC_ALL=C sort | tr '\n' ' ' || true)"
     [ "$have" != "$want" ] || return 0
     docker network disconnect -f "$net" "$id" >/dev/null 2>&1 || true
   fi
@@ -1213,7 +1244,7 @@ EOF
     while read -r id svc; do
       [ -n "$id" ] || continue
       if [ $in -eq 1 ] && printf '%s\n' "$o" | grep -q "^$svc:"; then
-        if [ "$svc" = "$m" ]; then net_put "$net" "$id" "$svc.$PROJECT.$GROUP" "$PROJECT.$GROUP"; else net_put "$net" "$id" "$svc.$PROJECT.$GROUP"; fi
+        if [ "$svc" = "$m" ]; then net_put "$net" "$id" "$svc.$PROJECT.$GROUP.internal" "$PROJECT.$GROUP.internal"; else net_put "$net" "$id" "$svc.$PROJECT.$GROUP.internal"; fi
       elif [ $out -eq 1 ]; then net_put "$net" "$id"
       else continue; fi
       want="$want$id "
@@ -1226,7 +1257,7 @@ EOF
     while read -r id svc; do
       [ -n "$id" ] || continue
       if [ $out -eq 1 ] && case "$csvc" in *" $svc "*) true ;; *) false ;; esac; then
-        if [ "$svc" = "$cmain" ]; then net_put "$net" "$id" "$svc.$c.$GROUP" "$c.$GROUP"; else net_put "$net" "$id" "$svc.$c.$GROUP"; fi
+        if [ "$svc" = "$cmain" ]; then net_put "$net" "$id" "$svc.$c.$GROUP.internal" "$c.$GROUP.internal"; else net_put "$net" "$id" "$svc.$c.$GROUP.internal"; fi
       elif [ $in -eq 1 ]; then net_put "$net" "$id"
       else continue; fi
       want="$want$id "
@@ -2027,8 +2058,8 @@ cmd_up() {
     if [ -n "$GROUP" ] && [ -z "$WT" ] && [ -n "$(offers)" ]; then
       info "Inside the group '$GROUP', containers of $(if [ -n "$ALLOW" ]; then printf '%s' "$(printf '%s' "$ALLOW" | sed 's/ *$//; s/ /, /g')"; else printf 'the projects that link to this one'; fi) reach it at:"
       offers | while IFS=: read -r r _p _k; do
-        if [ "$r" = "$(offer_main)" ]; then info "  $r  ->  http://$PROJECT.$GROUP:$_p$( [ "$_k" = "public" ] || printf '   (private: no address for browsers)')"
-        else info "  $r  ->  http://$r.$PROJECT.$GROUP:$_p$( [ "$_k" = "public" ] || printf '   (private: no address for browsers)')"; fi
+        if [ "$r" = "$(offer_main)" ]; then info "  $r  ->  http://$PROJECT.$GROUP.internal:$_p$( [ "$_k" = "public" ] || printf '   (private: no address for browsers)')"
+        else info "  $r  ->  http://$r.$PROJECT.$GROUP.internal:$_p$( [ "$_k" = "public" ] || printf '   (private: no address for browsers)')"; fi
       done
     fi
     [ -z "$LINK_NOTES" ] || printf '%s\n' "$LINK_NOTES" | sed '/^$/d' | while IFS= read -r r; do warn "$r"; done
@@ -2161,7 +2192,8 @@ cmd_simple() { # stop | down | restart
       info "  $p"; n=$((n+1))
     done
     rm -f "$STATE_DIR"/dynamic/routes-*.yaml
-    [ "$action" = "stop" ] || { rm -f "${STATE_DIR:?}/links/"* 2>/dev/null || true; group_sweep; }
+    if [ "$action" = "stop" ]; then for p in $(docker network ls -q --filter label=homenv.group 2>/dev/null); do net_drop "$p"; done
+    else rm -f "${STATE_DIR:?}/links/"* 2>/dev/null || true; group_sweep; fi
     if proxy_running && ! proxy_foreign; then proxy_dc down >/dev/null 2>&1 || true; info "  shared proxy"; fi
     if [ "$action" = "stop" ]; then ok "Stopped $n environment(s) on this machine. Their memory is released; data and containers are kept."
     else ok "Removed the containers of $n environment(s) on this machine. Data in each project's .homenv/data is kept."; fi
@@ -2170,7 +2202,11 @@ cmd_simple() { # stop | down | restart
   load_project "${ENV_ARG:-dev}"
   # Address the running project by name, so this works even if files changed since 'up'.
   case "$action" in
-    stop) unpublish "$NAME"; compose -p "$NAME" stop; mask_tidy; ok "$NAME stopped (containers kept, memory released)." ;;
+    stop) unpublish "$NAME"; compose -p "$NAME" stop; mask_tidy
+          # Its networks with other projects of the group go too: nothing answers on them, and
+          # each one holds a piece of Docker's address space. 'homenv up' makes them again.
+          [ -n "$WT" ] || group_leave_rest " "
+          ok "$NAME stopped (containers kept, memory released)." ;;
     down) unpublish "$NAME"; compose -p "$NAME" down --remove-orphans; mask_tidy
           [ -n "$WT" ] || rm -f "$(link_file "$PROJECT" "$ENV_NAME")"; group_sweep; ok "$NAME removed (data in .homenv/data/$ENV_NAME kept)." ;;
     restart) compose -p "$NAME" restart ${REST[@]+"${REST[@]}"}
@@ -2211,12 +2247,14 @@ service_first() { # service_first run|exec ARGS... -> SVC_OPTS (allowed options)
   SVC_OPTS=(); SVC_FIRST=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      -T|--no-TTY|--no-deps) SVC_OPTS+=("$1") ;;
+      -T|--no-TTY) SVC_OPTS+=("$1") ;;
+      --no-deps) [ "$what" = "run" ] || die "--no-deps belongs to 'homenv run': 'homenv exec' starts nothing"
+        SVC_OPTS+=("$1") ;;
       -e|--env-var) [ $# -ge 2 ] || die "$1 needs NAME=VALUE"
         matches "$2" '^[A-Za-z_][A-Za-z0-9_]*=' || die "$1 needs NAME=VALUE (a bare name would copy the value from your shell)"
         SVC_OPTS+=(-e "$2"); shift ;;
       -w|--workdir) [ $# -ge 2 ] || die "$1 needs a folder"; SVC_OPTS+=(-w "$2"); shift ;;
-      -*) die "homenv $what does not pass '$1' on to Docker. Allowed before the service name: -T, --no-deps, -e NAME=VALUE, -w DIR. Anything else belongs in the compose files, where 'homenv validate' sees it." ;;
+      -*) die "homenv $what does not pass '$1' on to Docker. Allowed before the service name: -T, $( [ "$what" = "run" ] && printf '%s' '--no-deps, ' )-e NAME=VALUE, -w DIR. Anything else belongs in the compose files, where 'homenv validate' sees it." ;;
       *) SVC_FIRST="$1"; break ;;
     esac; shift
   done
@@ -2648,6 +2686,7 @@ cmd_destroy() {
   rm -rf "${ROOT:?}/.homenv/build" "${ROOT:?}/.homenv/run" "${ROOT:?}/.homenv/package"
   if [ "$WITH_DATA" -eq 1 ]; then rm_tree "$ROOT/.homenv/data"; fi
   rm -f "$(trust_file "$ROOT")" "$(owned_file "$ROOT")" "$(agent_store "$ROOT")"   # a folder made here later starts unapproved
+  [ -L "$STATE_DIR/known" ] || rm -rf "${STATE_DIR:?}/known/${PROJECT:?}"
   group_sweep
   ok "Destroyed. The folder $ROOT can now be deleted."
 }
@@ -2734,6 +2773,11 @@ cmd_env() {
   parse_env_args "$@"
   load_project "${ENV_ARG:-dev}"
   env_files
+  # The whole report goes to standard output, headings and notes included, so a pipe or a
+  # filter sees each heading with its values. Errors above still go to the error stream.
+  env_report 2>&1
+}
+env_report() {
   local i=0
   info "${C_B}$NAME${C_0}  runs $(env_source)"
   info "Settings (config in $PCONF; for compose files as \${NAME}, not passed into containers):"
@@ -2818,7 +2862,7 @@ cmd_setup() {
       --completion) comp="on" ;;
       --no-completion) comp="off" ;;
       --yes|-y) yes=1 ;;
-      *) die "usage: homenv setup [--routing ports|domains|both] [--domain NAME] [--http-port N] [--https|--no-https] [--https-port N] [--default-memory 1g] [--project-memory 4g] [--completion|--no-completion] [--yes]" ;;
+      *) die "usage: homenv setup [--routing ports|domains|both] [--domain NAME] [--http-port N] [--https|--no-https] [--https-port N] [--default-memory 1g] [--project-memory 4g] [--completion|--no-completion] [--agent-confirm on|off] [--yes]" ;;
     esac; shift
   done
   local cur_https="off"; if global_https; then cur_https="on"; fi
@@ -2959,6 +3003,7 @@ cmd_doctor() {
     else info "https: on, but mkcert is MISSING - run: homenv setup --https"; rc=1; fi
   else info "https: off (enable with 'homenv setup --https')"; fi
   info "routing: $(global_routing)   domain: $(global_domain)   default memory: $(global_default_mem)   project budget: $(global_budget)"
+  [ "$(global_routing)" = "domains" ] || info "  note: with routing '$(global_routing)' every routed service has a localhost port, and code in another project's container can open that port too. Names only publish no port: 'homenv setup --routing domains' for the machine, or 'routing: domains' in a project's homenv.yaml."
   info "config: $GLOBAL_CONFIG$( [ -f "$GLOBAL_CONFIG" ] || printf ' (defaults, not created yet)')"
   case ":$PATH:" in
     *":$HOMENV_DIR/bin:"*) ok "PATH: ok" ;;
@@ -3223,7 +3268,7 @@ cmd_add() {
   local addon="" to="" as="" route=1 dir targets="" t gives tune
   while [ $# -gt 0 ]; do
     case "$1" in
-      --to) shift; to="${1:-}"; matches "$to" '^[a-z0-9][a-z0-9_-]*$' || die "--to needs a service name" ;;
+      --to) shift; to="${1:-}"; matches "$to" '^[a-z0-9][a-z0-9_-]*(,[a-z0-9][a-z0-9_-]*)*$' || die "--to needs a service name, or several with commas between them" ;;
       --as) shift; as="${1:-}"; matches "$as" '^[a-z0-9][a-z0-9_-]*$' || die "--as needs a name of lowercase letters, digits and dashes" ;;
       --no-route) route=0 ;;
       --list) addon="" ;;
@@ -4147,6 +4192,18 @@ db_restore_from() {
     mongo)    docker exec -i "$DB_CID" sh -c 'mongorestore --quiet --drop --archive -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' < "$1" ;;
   esac
 }
+db_name() { # the database inside the server that dump and restore act on ("" for mongo: all of them)
+  case "$DB_KIND" in
+    postgres) docker exec "$DB_CID" sh -c 'printf %s "${POSTGRES_DB:-$POSTGRES_USER}"' 2>/dev/null || true ;;
+    mysql)    docker exec "$DB_CID" sh -c 'printf %s "$MYSQL_DATABASE"' 2>/dev/null || true ;;
+    mariadb)  docker exec "$DB_CID" sh -c 'printf %s "$MARIADB_DATABASE"' 2>/dev/null || true ;;
+  esac
+}
+db_label() { # "postgres database 'app' (service 'postgres')"
+  local n; n="$(db_name | LC_ALL=C tr -d '\000-\037\177' | cut -c1-64)"
+  if [ -n "$n" ]; then printf "%s database '%s' (service '%s')" "$DB_KIND" "$n" "$DB_SVC"
+  else printf "%s databases of the service '%s'" "$DB_KIND" "$DB_SVC"; fi
+}
 db_ext() { if [ "$DB_KIND" = "mongo" ]; then printf 'archive'; else printf 'sql'; fi; }
 cmd_db() {
   local sub="${1:-}"; [ $# -gt 0 ] && shift
@@ -4170,14 +4227,17 @@ cmd_db() {
       ( umask 077; : > "$file" ) || die "cannot write $file"
       db_dump_to "$file" || { rm -f "${file:?}"; die "the dump failed"; }
       [ -s "$file" ] || { rm -f "${file:?}"; die "the dump came out empty"; }
-      ok "Saved $DB_KIND database '$DB_SVC' of $NAME to ${file#"$ROOT"/} ($(wc -c < "$file" | tr -d ' ') bytes)"
+      ok "Saved the $(db_label) of $NAME to ${file#"$ROOT"/} ($(wc -c < "$file" | tr -d ' ') bytes)"
       ;;
     restore)
-      parse_env_args "$@"; need_docker; load_project "${ENV_ARG:-dev}"; db_find
+      parse_env_args "$@"
+      # 'homenv db restore FILE': one word that is a file is the file, and the environment is dev
+      if [ ${#REST[@]} -eq 0 ] && [ -n "$ENV_ARG" ] && [ -f "$ENV_ARG" ]; then REST=("$ENV_ARG"); ENV_ARG=""; fi
+      need_docker; load_project "${ENV_ARG:-dev}"; db_find
       file="${REST[0]:-}"
       [ -n "$file" ] || die "usage: homenv db restore [ENV] FILE [--service NAME] [--yes]"
       [ -f "$file" ] || die "no such file: $file"
-      info "This replaces the contents of the $DB_KIND database '$DB_SVC' in $NAME with $file."
+      info "This replaces the contents of the $(db_label) in $NAME with $file."
       if [ "$YES" -eq 0 ]; then
         interactive || die "refusing to restore without --yes in a non-interactive shell"
         confirm "Overwrite the '$ENV_NAME' database?" n || die "aborted"
@@ -4675,6 +4735,7 @@ Add --yes to accept the defaults, for scripts and CI.
 Machine-wide:
 * homenv setup [--routing ports|domains|both] [--domain D] [--http-port N]
                [--https|--no-https] [--https-port N] [--default-memory 1g] [--project-memory 4g]
+               [--completion|--no-completion] [--agent-confirm on|off]
 * homenv new [NAME] [PATH] [--template T] [--with ADDON,...]
 * homenv init [PATH] [--name NAME]            add homenv to an existing project
   homenv templates                            list the project templates
@@ -4683,6 +4744,7 @@ Machine-wide:
 * homenv prune [--cache] [--yes]              clear leftovers: old image layers, orphaned environments
   homenv proxy up|down|status|logs            the shared reverse proxy (domain names only)
   homenv update [--check] [--beta] [--global | --local] [--to VERSION | --main]
+                [--allow-unsigned]
                                               move to the latest release, a chosen one, or the
                                               development line
   homenv completion install | uninstall       turn Tab completion on or off in your shell profile
@@ -4692,13 +4754,14 @@ Machine-wide:
   homenv doctor                               check the installation
   homenv verify                               check that this copy is a genuine, unchanged release
   homenv approve [--clear]                    let a command run that a script or an agent asked for
-  homenv audit [--agents] [--tail N]          what was run, where, and whether a person was there
+  homenv audit [--agents] [--tail N] [--path DIR]
+                                              what was run, where, and whether a person was there
 
 Inside a project (settings live in $PCONF; ENV defaults to dev):
   homenv up [ENV] [--open] [--attach] [--all] build, start and wait until the app answers
               [--no-wait | --timeout SECONDS] [--working-tree | --from REF]
   homenv stop|down|restart [ENV] [--all]      stop keeps containers, down removes them
-  homenv status [ENV] [--json]                state and URLs
+  homenv status [ENV] [--json] [--all]        state and URLs
   homenv url [ENV] [--json]                   just the URLs
   homenv open [ENV] [SERVICE] [--domain]      open the app in the browser
   homenv publish [ENV] [SERVICE] [--detach]   temporary public link (for demos and webhooks)
@@ -4717,12 +4780,16 @@ Inside a project (settings live in $PCONF; ENV defaults to dev):
                                               recent logs; follows on a terminal
   homenv run [--env ENV] SERVICE [CMD...]     one-off command in a fresh container
   homenv exec [--env ENV] SERVICE CMD...      command in a running container
-  homenv build [ENV] [--working-tree]
-  homenv add [NAME] [--to SERVICE] [--as NAME] add a ready-made service (no NAME lists them)
+  homenv build [ENV] [SERVICE...] [--working-tree | --from REF]
+  homenv add [NAME] [--to SERVICE[,SERVICE]] [--as NAME] [--no-route]
+                                              add a ready-made service (no NAME lists them)
   homenv remove NAME                          take an added service out again
-  homenv db dump [ENV] [--out FILE]           back up the environment's database
-* homenv db restore [ENV] FILE                load a backup (overwrites)
-* homenv db copy FROM_ENV TO_ENV              copy one environment's database into another
+  homenv db dump [ENV] [--out FILE] [--service NAME]
+                                              back up the environment's database
+* homenv db restore [ENV] FILE [--service NAME]
+                                              load a backup (overwrites)
+* homenv db copy FROM_ENV TO_ENV [--service NAME]
+                                              copy one environment's database into another
   homenv validate [ENV] [--all]               check the compose files against the homenv rules
   homenv check [--last]                       run the 'check' commands from $PCONF and record the
                                               result; --last shows the latest runs

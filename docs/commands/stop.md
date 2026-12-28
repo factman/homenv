@@ -64,7 +64,10 @@ homenv stop dev --all
 Step 2 also deletes the record that other projects' `links:` read,
 `~/.config/homenv/links/<project>-<env>`. A project that links to this one and runs
 `homenv up` while it is stopped gets its public address only, with a warning, and the network
-between the two is taken away until this one starts again. See
+between the two is taken away until this one starts again. `stop` itself removes every
+network this environment shares with other projects of its group
+(`homenv-group-<group>.<a>.<b>.<env>`), so stopped environments hold none of Docker's network
+addresses. See
 [Groups and links](../guides/groups-and-links.md).
 
 The ports stay reserved because the stopped containers keep their `homenv.hostports` label.
@@ -77,7 +80,8 @@ container, stopped ones included, and skips those ports.
 `--global` does not read any project. It asks Docker for every container with a
 `homenv.project` label, runs `docker compose -p <name> stop` for each Compose project found,
 removes containers labelled `homenv.publish`, deletes every route file, and stops and removes
-the proxy. Where there is no terminal it needs `--yes`:
+the proxy. It also removes every network between projects of a group, and the records that
+other projects' `links:` read. Where there is no terminal it needs `--yes`:
 
 ```text
 error: --global acts on every project on this machine: add --yes to confirm

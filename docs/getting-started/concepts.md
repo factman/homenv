@@ -53,13 +53,13 @@ See [Security](../guides/security.md) for what is and is not protected.
 
 ## Groups and links
 
-Some systems are several projects, each in its own repository. Two settings in `homenv.yaml`
+Some systems are several projects, each in its own repository. Four settings in `homenv.yaml`
 connect them:
 
 | Setting | Effect |
 |---|---|
 | `group: shop` | The project's addresses move under the group's name: `web.shop.localhost` for prod, `web-dev.shop.localhost` for dev. It opens no network path by itself. Needs your approval |
-| `links:` | The project gets the addresses of the projects it names, as `HOMENV_LINK_<PROJECT>_URL` variables. Without a group no network path is opened. Inside a group, its containers can also call each linked project that lets it in, for example at `http://api.shop:4000` |
+| `links:` | The project gets the addresses of the projects it names, as `HOMENV_LINK_<PROJECT>_URL` variables. Without a group no network path is opened. Inside a group, its containers can also call each linked project that lets it in, for example at `http://api.shop.internal:4000` |
 | `allow:` | The projects of the group that may call this one. Without it, every project of the group that links to this one may |
 | `private:` | A service that the projects let in can call, with no address for browsers |
 

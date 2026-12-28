@@ -51,7 +51,7 @@ it in commands, scripts or `homenv.yaml`, because another program may answer to 
   `__PROJECT__-dev.<group>.localhost`). A group alone opens no path either. Inside one group, a
   project that links to another, and that the other lets in (`allow:`; without it, every project
   of the group that links to it), reaches the other's offered services at
-  `http://<project>.<group>:<port>` (`HOMENV_LINK_<PROJECT>_INTERNAL_URL`). `private:` lists
+  `http://<project>.<group>.internal:<port>` (`HOMENV_LINK_<PROJECT>_INTERNAL_URL`). `private:` lists
   services (`service:port`) offered that way with no address for browsers. A service from
   `homenv add`, such as a database, is never offered. Add or change `group:`, `allow:`,
   `private:` or, in a group, `links:` only when the user asks for it, then tell them to run

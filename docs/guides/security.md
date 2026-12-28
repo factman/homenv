@@ -33,6 +33,12 @@ project safe to run.
   can send data out. `egress: none` in `homenv.yaml` closes that path.
 - **On Docker Desktop, a container can reach your machine's local ports** through
   `host.docker.internal`. `egress: none` closes it for a project.
+- **A localhost port is open to your other projects' containers.** With `routing: both` (the
+  default) or `ports`, each routed service has a port, and code in another project's
+  container can open it by the container's address. That covers pages of added services too,
+  such as a database browser or a queue console. Databases and private services have no port
+  and stay closed. `routing: domains` in `homenv.yaml` publishes no port for that project, and
+  `egress: none` stops a project from calling out this way.
 - **A link is a network path, not a login.** Keep a check in the service.
 - **Local data is not encrypted**, and the `localdev` passwords of added services are public
   placeholders for local use.

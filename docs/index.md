@@ -39,7 +39,7 @@ pnpm add -g @arcstack/homenv@beta
 yarn global add @arcstack/homenv@beta
 ```
 
-With Deno. `VERSION` is on the [Release](release.md) page, for example `0.9.0-beta.1`:
+With Deno. `VERSION` is on the [Release](release.md) page, for example `0.9.0-beta.2`:
 
 ```bash
 deno install -g -A -n homenv jsr:@arcstack/homenv@VERSION
@@ -107,7 +107,7 @@ Pick the recipe for your project: [Quick starts](quick-start/index.md).
 
 ### [Commands](commands/index.md)
 
-[setup](commands/setup.md) · [new](commands/new.md) · [init](commands/init.md) · [templates](commands/templates.md) · [list](commands/list.md) · [prune](commands/prune.md) · [proxy](commands/proxy.md) · [update](commands/update.md) · [completion](commands/completion.md) · [skill](commands/skill.md) · [doctor](commands/doctor.md) · [up](commands/up.md) · [stop](commands/stop.md) · [down](commands/down.md) · [restart](commands/restart.md) · [status](commands/status.md) · [url](commands/url.md) · [open](commands/open.md) · [publish](commands/publish.md) · [env](commands/env.md) · [promote](commands/promote.md) · [logs](commands/logs.md) · [run](commands/run.md) · [exec](commands/exec.md) · [build](commands/build.md) · [add](commands/add.md) · [remove](commands/remove.md) · [db](commands/db.md) · [snapshot](commands/snapshot.md) · [package](commands/package.md) · [validate](commands/validate.md) · [check](commands/check.md) · [seed](commands/seed.md) · [trust](commands/trust.md) · [destroy](commands/destroy.md) · [help](commands/help.md)
+[setup](commands/setup.md) · [new](commands/new.md) · [init](commands/init.md) · [templates](commands/templates.md) · [list](commands/list.md) · [prune](commands/prune.md) · [proxy](commands/proxy.md) · [update](commands/update.md) · [completion](commands/completion.md) · [skill](commands/skill.md) · [doctor](commands/doctor.md) · [verify](commands/verify.md) · [approve](commands/approve.md) · [audit](commands/audit.md) · [up](commands/up.md) · [stop](commands/stop.md) · [down](commands/down.md) · [restart](commands/restart.md) · [status](commands/status.md) · [url](commands/url.md) · [open](commands/open.md) · [publish](commands/publish.md) · [env](commands/env.md) · [promote](commands/promote.md) · [logs](commands/logs.md) · [run](commands/run.md) · [exec](commands/exec.md) · [build](commands/build.md) · [add](commands/add.md) · [remove](commands/remove.md) · [db](commands/db.md) · [snapshot](commands/snapshot.md) · [package](commands/package.md) · [validate](commands/validate.md) · [check](commands/check.md) · [seed](commands/seed.md) · [trust](commands/trust.md) · [destroy](commands/destroy.md) · [help](commands/help.md)
 
 ### [Configuration](configuration/index.md)
 

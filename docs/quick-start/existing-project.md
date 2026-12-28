@@ -84,7 +84,7 @@ homenv validate
 ```
 
 ```text
-dev: ok (memory limits: 512m of 4.0g)
+dev: ok (memory limits: 1.0g of 4.0g)
 ```
 
 `homenv validate` names each rule break with its fix. When it passes:
@@ -94,7 +94,7 @@ homenv up dev
 ```
 
 ```text
-myapp-dev is up (memory limits: 512m of 4.0g).
+myapp-dev is up (memory limits: 1.0g of 4.0g).
   web  ->  http://localhost:3000   and   http://myapp-dev.localhost
 ```
 

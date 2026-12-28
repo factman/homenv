@@ -203,7 +203,7 @@ A worktree keeps the environment in its address, `prod` included. The plain name
 [How addresses are named](address-names.md).
 
 In a [group](groups-and-links.md), a worktree only calls. Its services can call the projects
-it links to (`http://api.shop:4000`), where the project itself is let in. It offers nothing and
+it links to (`http://api.shop.internal:4000`), where the project itself is let in. It offers nothing and
 gets no name there, so the main checkout keeps answering. Other projects' `links:` point at
 the main checkout too.
 

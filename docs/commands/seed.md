@@ -107,6 +107,10 @@ What does not belong there:
 
 Write seed commands so that running them twice is harmless, for example "create if missing".
 
+In a project that has not been used on this machine before, such as a fresh clone, `homenv seed`
+asks once whether you want to work with it here. Without a terminal it refuses with
+`nobody has approved this project on this machine yet`. See [`homenv trust`](trust.md).
+
 ## Arguments and options
 
 | Name | Meaning |

@@ -106,8 +106,8 @@ Say `web` links to `api`:
 | The proxy | No |
 | A third project, in the group or not | No. Two projects that call the same third one do not meet |
 
-On it an offered service answers as `<service>.<project>.<group>`, and the main service also as
-`<project>.<group>`, on its container port over plain HTTP: `http://api.shop:4000`. A service
+On it an offered service answers as `<service>.<project>.<group>.internal`, and the main service also as
+`<project>.<group>.internal`, on its container port over plain HTTP: `http://api.shop.internal:4000`. A service
 under `private:` answers there and nowhere else: it is not in the proxy and has no address for
 browsers. The group line needs your approval with [`homenv trust`](../commands/trust.md).
 Removing the link or the `allow` entry and running `homenv up` takes the network away. See
@@ -141,7 +141,7 @@ The proxy has no access to Docker. Nothing mounts the Docker socket. See
 |---|---|
 | Your browser, or a tool on your machine | `HOMENV_URL_<SERVICE>` or the localhost port |
 | Another service in the same project | `http://<service>:<port>`, for example `http://api:4000` |
-| A routed or private service of another project in the same group, which this project links to and which lets it in | `HOMENV_LINK_<PROJECT>_INTERNAL_URL`, for example `http://api.shop:4000`: the name `<project>.<group>` and the container port |
+| A routed or private service of another project in the same group, which this project links to and which lets it in | `HOMENV_LINK_<PROJECT>_INTERNAL_URL`, for example `http://api.shop.internal:4000`: the name `<project>.<group>.internal` and the container port |
 | A project of the same group without a link, or one that does not let this project in | No shared network |
 | A service in another project, with no shared group | No shared network, and the proxy answers `403 Forbidden` to a container that reaches it directly. Only your browser and tools on your machine reach that project's addresses, at `HOMENV_LINK_<PROJECT>_URL`. On Docker Desktop `host.docker.internal` still reaches published ports as a side effect: do not build on it. See [Groups and links](groups-and-links.md) |
 

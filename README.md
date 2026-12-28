@@ -218,12 +218,12 @@ allow:                 # the only projects that may call this one
 | Setting | Gives |
 |---|---|
 | `group:` | One base name: `web.shop.localhost`, `api.shop.localhost` (prod), `web-dev.shop.localhost` (dev). By itself it opens no network path |
-| `links:` | The other projects' addresses as variables: `HOMENV_LINK_API_URL` for a browser. Inside one group, when the other project lets this one in, also a network path between the two and `HOMENV_LINK_API_INTERNAL_URL` for a container, such as `http://api.shop:4000` |
+| `links:` | The other projects' addresses as variables: `HOMENV_LINK_API_URL` for a browser. Inside one group, when the other project lets this one in, also a network path between the two and `HOMENV_LINK_API_INTERNAL_URL` for a container, such as `http://api.shop.internal:4000` |
 | `allow:` | The projects of the group that may call this one. Without it, every project of the group that links to this one may |
-| `private:` | Services (`service:port`) that the projects let in reach at `http://<service>.<project>.<group>:<port>`, and that have no address for browsers |
+| `private:` | Services (`service:port`) that the projects let in reach at `http://<service>.<project>.<group>.internal:<port>`, and that have no address for browsers |
 
 Here the browser reaches `web` and `api`. The containers of `api` reach
-`http://upload.shop:3000`. `web` cannot reach `upload` at all: it has no public address, and the
+`http://upload.shop.internal:3000`. `web` cannot reach `upload` at all: it has no public address, and the
 two share no network, even if `web` adds `links: - upload`.
 
 Each pair of projects, one of which calls the other, has its own closed network per
@@ -389,7 +389,7 @@ Run `homenv help` for the full list.
 | `homenv list [--json]` | Every environment on the machine, with memory use against its limit |
 | `homenv prune [--cache]` | Clear homenv's own leftovers: orphaned environments, their certificates, old image layers of homenv projects |
 | `homenv proxy up\|down\|status` | The shared proxy (domain names only) |
-| `homenv update [--check] [--to VERSION \| --main]` | Move homenv to the latest release, a chosen version, or the development line. A version from before signing (up to v0.7.0) needs `--allow-unsigned` |
+| `homenv update [--check] [--beta] [--global \| --local] [--to VERSION \| --main]` | Move homenv to the latest release, a chosen version, or the development line. A version from before signing (up to v0.7.0) needs `--allow-unsigned` |
 | `homenv completion install` | Turn Tab completion on in your shell profile |
 | `henv ...` | Short name for `homenv`: same commands and arguments |
 | `homenv skill install` | Copy the agent skill into `~/.claude/skills` |

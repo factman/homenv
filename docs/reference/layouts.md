@@ -72,7 +72,7 @@ links:
 |---|---|---|
 | `web` | `web-dev.shop.localhost` | `web.shop.localhost` |
 | `api` | `api-dev.shop.localhost` | `api.shop.localhost` |
-| From a container of `web`, which links to `api` | `http://api.shop:4000` | `http://api.shop:4000` |
+| From a container of `web`, which links to `api` | `http://api.shop.internal:4000` | `http://api.shop.internal:4000` |
 
 A service that browsers must not reach goes under `private:` in place of `routes:`, and
 `allow:` names the projects that may call it.
@@ -98,7 +98,7 @@ Four settings connect projects on purpose:
 | Caller | Reaches another project |
 |---|---|
 | Your browser, or a tool on your machine | Yes, at that project's public address, for example `http://api.billing-dev.localhost`. Never a `private:` service |
-| A container, same group, whose project links to the other and is let in | Yes, a service the other project offers, at `<project>.<group>` or `<service>.<project>.<group>`, on its container port |
+| A container, same group, whose project links to the other and is let in | Yes, a service the other project offers, at `<project>.<group>.internal` or `<service>.<project>.<group>.internal`, on its container port |
 | A container, same group, no link or not let in | No |
 | A container, no shared group | No |
 | Any container | Never another project's database or other added service |

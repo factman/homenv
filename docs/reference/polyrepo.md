@@ -122,7 +122,7 @@ cd upload && homenv up dev
 ```text
 upload-dev is up (memory limits: 512m of 4.0g).
 Inside the group 'shop', containers of api reach it at:
-  app  ->  http://upload.shop:3000   (private: no address for browsers)
+  app  ->  http://upload.shop.internal:3000   (private: no address for browsers)
 ```
 
 ```bash
@@ -133,7 +133,7 @@ cd ../api && homenv up dev
 api-dev is up (memory limits: 896m of 4.0g).
   app  ->  http://localhost:3000   and   http://api-dev.shop.localhost
 Inside the group 'shop', containers of the projects that link to this one reach it at:
-  app  ->  http://api.shop:3000
+  app  ->  http://api.shop.internal:3000
 ```
 
 ```bash
@@ -145,7 +145,7 @@ project's `homenv up` sets up both sides. The variables are different, because a
 reads them when it starts. A project that started before the one it calls prints:
 
 ```text
-warning: 'api' has no 'dev' environment running on this machine, so its services and ports are not known. Start it ('homenv up dev' in that project), then run 'homenv up dev' here again.
+warning: 'api' has no 'dev' environment running on this machine, so its services and ports are not known. Start it ('homenv up dev' in that project), then run 'homenv up dev' here again. Until then this project gets the public addresses 'api' had at its last start, and no address for calls between containers.
 ```
 
 Do what it says: one more `homenv up dev` in that project fills in the rest.
@@ -167,9 +167,9 @@ Internal addresses, for a container of a project that links to it and is let in:
 
 | Project | Address, in every environment | Who can use it |
 |---|---|---|
-| `api` | `http://api.shop:3000` | The containers of `web` |
-| `upload` | `http://upload.shop:3000` | The containers of `api` |
-| `web` | `http://web.shop:3000` | Nobody yet: no project links to `web` |
+| `api` | `http://api.shop.internal:3000` | The containers of `web` |
+| `upload` | `http://upload.shop.internal:3000` | The containers of `api` |
+| `web` | `http://web.shop.internal:3000` | Nobody yet: no project links to `web` |
 
 The internal name has no environment in it. Each pair of projects has its own network for each
 environment, so a dev container only meets dev containers, and a prod container only meets
@@ -181,7 +181,7 @@ A second routed service has its own names. If `api` also routed `admin:4001`:
 | | `dev` | `prod` |
 |---|---|---|
 | Public | `http://admin.api-dev.shop.localhost` | `http://admin.api.shop.localhost` |
-| Internal | `http://admin.api.shop:4001` | `http://admin.api.shop:4001` |
+| Internal | `http://admin.api.shop.internal:4001` | `http://admin.api.shop.internal:4001` |
 
 ## 6. The variables each project gets
 
@@ -191,9 +191,9 @@ homenv passes the addresses into the containers of each project's own services. 
 |---|---|---|
 | `web` | `HOMENV_GROUP` | `shop` |
 | `web` | `HOMENV_LINK_API_URL` | `http://api-dev.shop.localhost` |
-| `web` | `HOMENV_LINK_API_INTERNAL_URL` | `http://api.shop:3000` |
+| `web` | `HOMENV_LINK_API_INTERNAL_URL` | `http://api.shop.internal:3000` |
 | `api` | `HOMENV_GROUP` | `shop` |
-| `api` | `HOMENV_LINK_UPLOAD_INTERNAL_URL` | `http://upload.shop:3000` |
+| `api` | `HOMENV_LINK_UPLOAD_INTERNAL_URL` | `http://upload.shop.internal:3000` |
 | `api` | `HOMENV_LINK_UPLOAD_URL` | Not set. A private service has no public address |
 
 Each offered service of a linked project also has its own variables, named after the service:
@@ -269,7 +269,7 @@ The token matters. A link is a network path, not a login: any process in the con
 
 | Attempt from a container of `web` | Result |
 |---|---|
-| `http://upload.shop:3000` | Does not resolve. `web` and `upload` share no network |
+| `http://upload.shop.internal:3000` | Does not resolve. `web` and `upload` share no network |
 | A public address of `upload` | There is none. `upload` is not in the proxy |
 | `web` adds `upload` under `links:` | `homenv up` warns, and nothing changes |
 
@@ -302,7 +302,7 @@ others:
 cd api && homenv promote dev prod
 ```
 
-Prod of `api` answers at `http://api.shop.localhost` and calls `http://upload.shop:3000` on the
+Prod of `api` answers at `http://api.shop.localhost` and calls `http://upload.shop.internal:3000` on the
 prod network of the pair, where it meets the prod `upload`. Start prod in the other projects
 when you want the whole system in prod.
 
@@ -336,10 +336,10 @@ They get `HOMENV_LINK_<PROJECT>_URL`, keep their own names (`web-dev.localhost`,
 | `'api' has no 'dev' environment running on this machine` | Start `api`, then run `homenv up dev` here again |
 | `'upload' does not let this project call it` | The `allow:` list of `upload` does not name this project. That is the intended result for `web` |
 | `HOMENV_LINK_API_INTERNAL_URL` is empty | `api` was not running at this project's last `homenv up`, the two are not in the same group, or `api` does not let this project in. Run `homenv env dev` to see what is set |
-| `http://api.shop:3000` does not resolve | This project must name `api` under `links:`, `api` must let it in, and both must be up in the same environment and group. Run `homenv up` again |
+| `http://api.shop.internal:3000` does not resolve | This project must name `api` under `links:`, `api` must let it in, and both must be up in the same environment and group. Run `homenv up` again |
 | The name resolves and the call is refused | The port must be the container port from `routes` or `private`, and the process must listen on `0.0.0.0` |
 | It worked, then stopped after `docker compose up` by hand | Containers are joined at `homenv up`. Run `homenv up` again |
-| A `homenv run` command cannot reach `api.shop` | A one-off container is not joined. Use `homenv exec` in the running service |
+| A `homenv run` command cannot reach `api.shop.internal` | A one-off container is not joined. Use `homenv exec` in the running service |
 | The browser gets a CORS error | The page was opened by its localhost port, not by its name. With `routing: ports`, also when `api` was started before `web` and has not been started again |
 | `the address ... overlaps ...` | A project on the machine is named like the group. See [How addresses are named](address-names.md#names-must-not-overlap) |
 

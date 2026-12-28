@@ -11,7 +11,7 @@ Restart the services of a running environment.
 ## Synopsis
 
 ```text
-homenv restart [ENV] [SERVICE...]
+homenv restart [ENV] [SERVICE...] [--all]
 ```
 
 ## Description
@@ -26,6 +26,7 @@ not pick up by itself. To apply changes to compose files, env files or `homenv.y
 |---|---|
 | `ENV` | Environment name. Defaults to `dev` |
 | `SERVICE...` | Restart only these services. Give `ENV` first when naming services |
+| `--all` | Run in every homenv project at or below the current folder |
 
 ## Examples
 

@@ -19,12 +19,12 @@ narrows what that software can reach. It does not make an untrusted project safe
 |---|---|
 | Nothing listens on your network | The proxy and every routed port are bound to `127.0.0.1`. Other machines cannot connect |
 | Databases publish no port | Only services under `routes` get an address. A database, cache or queue is reachable from the containers of its own environment and from nowhere else |
-| Projects are isolated from each other | Each environment has its own network. No network is shared between projects, with one exception that you approve: two projects of one [group](groups-and-links.md), of which one links to the other and the other lets it in. The proxy joins each environment's network to reach its routed services; the environments are not joined to each other. The proxy answers only requests that come in through your machine's own `127.0.0.1` port, so a container cannot use it to reach another project: a request from a container that reaches the proxy directly, over a project network, gets `403 Forbidden` |
+| Projects are isolated from each other | Each environment has its own network. No network is shared between projects, with one exception that you approve: two projects of one [group](groups-and-links.md), of which one links to the other and the other lets it in. The proxy joins each environment's network to reach its routed services; the environments are not joined to each other. One side path remains for services that have a localhost port: see [Limits](#limits). The proxy answers only requests that come in through your machine's own `127.0.0.1` port, so a container cannot use it to reach another project: a request from a container that reaches the proxy directly, over a project network, gets `403 Forbidden` |
 | A group opens only what it names | `group:` in `homenv.yaml` gives a shared base name and no network path. A path exists between two projects of a group only when one names the other under `links:` and the other lets it in: with no `allow:` list it lets in every project of the group that links to it, with one only those named. Each such pair has its own closed network per environment. On it are the services the called project offers (its own routed services and those under `private:`) and the caller's own services. A database, a cache, a queue or any other added service never joins. Two projects that call the same third one do not meet. The group line needs your approval for each project, with [`homenv trust`](../commands/trust.md). `links:` without a group passes addresses and opens no path. See [Groups, links and private services](#groups-links-and-private-services) |
 | A private service has no address | A service under `private:` is not in the proxy. No browser and no project that is not let in reaches it. See [Groups and links](groups-and-links.md#private) |
 | One project name, one folder | When containers named `<project>-<env>` were started from another folder, or not by homenv at all, every command stops. Two folders cannot start, stop or delete each other's containers. `homenv destroy` goes by homenv's own record of what it started from the folder, not by file names in the project. The project name `homenv` is reserved |
-| Addresses cannot overlap | An environment whose address equals, contains or lies inside the address of another running environment is refused, so a project cannot take over another one's name through its own `domain:` |
-| A project that is new to this machine is not started for a script or an agent | A project that was cloned or unpacked, not made here with `homenv new` or `homenv init`, asks once at a terminal before `up`, `run`, `exec`, `build`, `check` or `package`. With no terminal they refuse and point to [`homenv trust`](../commands/trust.md) |
+| Addresses cannot overlap | An environment whose address equals, contains or lies inside the address of another environment on this machine, running or stopped, is refused, so a project cannot take over another one's name through its own `domain:` |
+| A project that is new to this machine is not started for a script or an agent | A project that was cloned or unpacked, not made here with `homenv new` or `homenv init`, asks once at a terminal before `up`, `run`, `exec`, `build`, `check`, `seed` or `package`. With no terminal they refuse and point to [`homenv trust`](../commands/trust.md) |
 | Changes to agent files need approval | homenv keeps a hash of `.claude/settings.json`, `.mcp.json` and every file under `.claude/hooks`, `.claude/commands`, `.claude/agents` and `.claude/skills`. When one changes, the same commands ask at a terminal and refuse elsewhere. `homenv trust` also warns about hooks, variables, a changed permission mode, a settings file that differs from the one homenv ships, `.mcp.json`, and a `settings.local.json` that is in git |
 | Compose settings that reach outside the project need approval | `privileged`, the host network, shared namespaces, `cap_add`, `devices`, a mounted Docker socket, a mount or build context outside the project folder (also through a symbolic link), a network or volume that is not the project's own, and the like. So do `protect_repo: false`, `no_new_privileges: false`, `named_volumes: true`, each `pass_env` name, and `group:` with its `allow:`, `links:` and `private:` lists in `homenv.yaml`. `homenv up`, `run`, `build` and `package` stop until you approved the exact list for that environment with [`homenv trust`](../commands/trust.md). The entries carry their values, so a changed capability or mount target asks again. See [Compose settings](#compose-settings) |
 | What is checked is what starts | homenv renders one resolved config from the compose files into its own settings folder, checks that file and starts the containers from it. Editing a compose file between the check and the start changes nothing |
@@ -35,7 +35,7 @@ narrows what that software can reach. It does not make an untrusted project safe
 | Secrets stay out of git, images and bundles | Secrets go in git-ignored `.env` files. `homenv.yaml` is refused when it looks like it holds one. `.dockerignore` keeps `.env` files out of image builds, and `homenv package` refuses to build when any `.env` file in a build folder, sub-folders included, would be copied. For each built service homenv reads the ignore file Docker really uses, `<Dockerfile name>.dockerignore` when there is one. A bundle never contains the values from your `.env` files |
 | Commands on your machine need approval | The `seed:` and `check:` lines of `homenv.yaml` run on your machine, as you. homenv runs them only after you approved them with [`homenv trust`](../commands/trust.md), and asks again when they change. The approval includes a hash of each project file those lines name, so a changed script asks again. A line with control characters or Unicode text-direction marks is refused. Approvals are stored outside the project, so a project cannot approve itself |
 | Approval is a person's answer | `homenv trust` has no `--yes` and is answered at a terminal only. Without a terminal, `--yes` is not consent for `destroy`, `prune`, `promote`, `update`, `stop --global`, `down --global`, `db restore`, `db copy`, `snapshot restore`, `snapshot delete`, `env remove`, `publish` and `package --push`: they wait until you ran [`homenv approve`](../commands/approve.md) in a terminal. See [Coding agents](#coding-agents) |
-| Every command is recorded | `~/.config/homenv/audit.log` holds one line per command: the time, terminal or not, the agent when homenv can tell, the parent process, the folder and the command, with `-e` values hidden. [`homenv audit`](../commands/audit.md) shows it |
+| Every command is recorded | `~/.config/homenv/audit.log` holds a line when a command starts and a line when it ends: the time, terminal or not, the agent when homenv can tell, the parent process, the folder and the command, with `-e` values hidden. [`homenv audit`](../commands/audit.md) shows it |
 | Git does not run a project's programs because of homenv | Every git command homenv runs has hooks, the file system monitor, pagers and signing switched off. So a hook file in the repository does not run because of `env add --commit`, `promote`, `up prod` or `update`. homenv refuses to run git in a repository whose own settings, or a file they include, name a program: a filter, a merge or diff driver, an ssh command, a credential helper and the like (git-lfs is allowed). It also refuses a folder that has no `.git` of its own |
 | `run` and `exec` pass no Docker options | Only `-T`, `--no-deps`, `-e NAME=VALUE` and `-w DIR` are accepted before the service name. `-v`, `--privileged`, `-u`, `--entrypoint` and the rest are refused, and so is a bare `-e NAME`, which would copy the value from your shell. `exec` checks that the environment was started by homenv from this folder. After `--`, `build`, `logs` and `restart` take service names only |
 | Containers cannot gain rights | Every service starts with `no-new-privileges`, unless `no_new_privileges: false` is set, which needs your approval |
@@ -73,6 +73,19 @@ Read this part before you rely on the table above.
   on `dev`. With open egress, a command in a container can send those values out.
   `egress: none` closes that path.
 - **On Docker Desktop, a container can reach your machine's local ports.** A container can call the machine itself at `host.docker.internal`, and there it finds every port the machine publishes on `127.0.0.1`, homenv's included. Docker Desktop provides that route and homenv cannot close it. That includes the proxy's own port: a request sent there with another project's name is answered like one from your browser. A project with `egress: none` has no such route.
+  A second route exists on every Docker engine, Linux included: **a localhost port is open to
+  other projects' containers.** With `routing: both` (the default) or `ports`, Docker
+  publishes each routed service's port on the service's container. Docker then lets a
+  container on any other open network connect to that port at the container's own address.
+  Docker has no setting that keeps the port for `127.0.0.1` only. What is reached: every routed
+  service, and that includes the pages of added services such as a database browser, a search
+  console or a queue console, which often have a weak or default sign-in. What is not reached:
+  databases, caches, queues, private services, and any service not under `routes`. Two
+  settings narrow it. `routing: domains`, in a project's `homenv.yaml` or for the machine with
+  `homenv setup --routing domains`, publishes no port, so the project's services are reached
+  only by name through the proxy, which answers your machine alone. `egress: none` stops a
+  project's own containers from connecting this way. On Docker Desktop `routing: domains` still
+  leaves the `host.docker.internal` route above.
   So code in one project's container can call another project's published address, and any
   other program listening on `127.0.0.1`. `egress: none` closes this route for a project. Run
   code you do not trust in no project at all, or on a machine with nothing else on it. This
@@ -128,6 +141,7 @@ The steps for coding agents and untrusted projects narrow what can go wrong. The
 | An agent that runs as you can reach homenv's settings folder | `homenv approve`, `homenv trust` and the audit log all rest on files in `~/.config/homenv/`. An agent with unrestricted shell access, running as the same user, could edit them. The permission file that ships with a project denies reading and editing that folder, and the audit log records commands. This is a speed bump and a record, not a sandbox | Do not give an agent unrestricted shell access on a machine that matters. Read [`homenv audit`](../commands/audit.md) |
 | `run` and `exec` stay pre-approved on `dev` | An agent can run a command in a container without asking, and a container holds the values from the `.env` files | Set [`egress: none`](../configuration/homenv-yaml.md#egress), so nothing in a container can send data out |
 | On Docker Desktop, open egress includes your machine | A container can reach ports on your machine through `host.docker.internal` | `egress: none` |
+| A localhost port is open to other projects' containers | With `routing: both` or `ports`, a container of any project with open egress can connect to a routed service of another project at its container address and port. Not to a database, a private service or anything else without a route | `routing: domains` for the project that should stay closed, `egress: none` for the project that should not call out. Give the pages of added services a real password |
 | An approval of a `seed:` or `check:` line stops at the files it names | What those files start further down, such as package scripts and Makefile targets, is not hashed | Read them. Keep seed and check lines short and direct |
 | Not everything was tested | Not on a native Linux Docker engine. Not with real ngrok or Cloudflare accounts. Not with a real registry | Check these paths yourself before you rely on them |
 
@@ -145,6 +159,7 @@ What a group opens and what it does not:
 | Who decides | `allow:` is read from the approved settings of the project that is called. A project cannot let itself in |
 | What this separates | Projects from each other's mistakes, and from a coding agent working inside one project's containers. Everything runs as one user on one machine: it does not protect against a person or process with that user's rights |
 | The traffic | Plain HTTP inside Docker on this machine. It never leaves the machine |
+| Localhost ports | With `routing: both` or `ports`, a routed service's port can be opened from any other project's container, in the group or not, with no link. A private service has no port, so this does not reach it. `routing: domains` closes it for a project |
 | Docker Desktop and `host.docker.internal` | A container can reach the local proxy through `host.docker.internal`, and so any public address of any project. A private service has no public address, so that way does not reach it. `egress: none` closes it for the caller |
 | Private is "no address", not "invisible" | The project and service names appear in the output of `homenv up` and in the record file `~/.config/homenv/links/<project>-<env>`. The record holds the group, `allow`, `links`, the project's own service names, and each offered service with its port and address. No secret is in it |
 | Many pairs | Each pair uses one Docker network. Many pairs can exhaust Docker's default address pools. homenv then warns, and `docker network prune` frees unused ones |
@@ -256,9 +271,9 @@ Listing only `.env`, or bringing a file back with `!.env.local`, does not pass.
 ```
 
 The `.dockerignore` of a new project also leaves out `.claude`, `**/.npmrc`, `**/.netrc`,
-`**/*.pem`, `**/*.key`, `**/id_rsa*` and `**/id_ed25519*`. When `homenv package` copies source
-into an image itself, it leaves out all of these and `**/.pypirc`, `**/.aws` and `**/.ssh`,
-whatever the project's `.dockerignore` says.
+`**/.pypirc`, `**/.aws`, `**/.ssh`, `**/*.pem`, `**/*.key`, `**/id_rsa*` and `**/id_ed25519*`.
+When `homenv package` copies source into an image itself, it leaves out all of these, whatever
+the project's `.dockerignore` says.
 
 ## Before you put a bundle on a server
 
@@ -331,7 +346,7 @@ your machine, a container that reaches outside the project, or lost data:
   environment's approval. `homenv up`, `run`, `build` and `package` then stop.
 - Changing `.claude/settings.json`, `.mcp.json` or a file under `.claude/hooks`,
   `.claude/commands`, `.claude/agents` or `.claude/skills` stops `up`, `run`, `exec`, `build`,
-  `check` and `package` until you accepted the change with `homenv trust`.
+  `check`, `seed` and `package` until you accepted the change with `homenv trust`.
 - A project that is new to this machine is not started for an agent at all.
 - Where there is no terminal, homenv never asks and never takes `--yes` as an approval.
   `homenv trust` only prints, with the hint

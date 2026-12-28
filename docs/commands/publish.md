@@ -18,6 +18,8 @@ homenv publish list
 homenv publish stop [ENV] [SERVICE] [--all]
 ```
 
+`publish ls` is short for `publish list`.
+
 ## Description
 
 Opens a tunnel from the public internet to one service of a running environment and prints its
@@ -77,7 +79,7 @@ Choose with `--via`, or set a default for the project in `homenv.yaml`:
 publish_via: ngrok
 ```
 
-`HOMENV_PUBLISH_VIA` in your shell sets it for the whole machine.
+`HOMENV_PUBLISH_VIA` in your shell sets it for the whole machine, and wins over `homenv.yaml`.
 
 ### Setting up ngrok
 
@@ -112,7 +114,7 @@ to the tunnel container through a private file, not as a container variable that
 | `SERVICE` | A service listed under `routes`. Defaults to the main service |
 | `--detach, -d` | Start the tunnel, print the link and return. The tunnel keeps running, for 8 hours unless `--expire` says otherwise |
 | `--expire TIME` | Close the link by itself after this long: a number with an optional `s`, `m`, `h` or `d`, such as `30m`, `8h`, `2d` or `600`. `0` means never. Anything else is an error; a typo does not mean "never". Default: `8h`, with and without `--detach`. `0` and anything over 30 days are accepted only from a terminal |
-| `--via cloudflare\|ngrok` | The tunnel provider. Defaults to `publish_via` in `homenv.yaml`, else `cloudflare` |
+| `--via cloudflare\|ngrok` | The tunnel provider. Defaults to `HOMENV_PUBLISH_VIA` when set, else `publish_via` in `homenv.yaml`, else `cloudflare` |
 | `--domain NAME` | ngrok only: the fixed domain to publish on. Must be a plain host name |
 | `--keep-host` | Pass the public host name through to your app. By default the app sees `localhost`, because dev servers refuse host names they do not know |
 

@@ -17,6 +17,8 @@ homenv env add NAME [--like ENV] [--branch BRANCH | --live] [--commit | --no-com
 homenv env remove NAME [--yes]
 ```
 
+`env ls` and `env rm` are short for `env list` and `env remove`.
+
 ## Description
 
 Every project starts with two environments, `dev` and `prod`. `homenv env` shows what one of
@@ -67,6 +69,8 @@ Variables (dotenv files, later ones winning; names only):
       STRIPE_PUBLIC_KEY FEATURE_SEARCH
   .env.local
       STRIPE_SECRET_KEY
+The variables are passed into the containers of your own services (not the added ones, such as a database), and also work as ${VAR} in compose files.
+A value set under 'environment:' in a compose file wins.
 ```
 
 ### Service settings
@@ -121,8 +125,8 @@ In `api`, which links to `upload`:
 Group: shop  (address api-dev.shop.localhost)
   May call this project from their containers: every project of the group that links to it
 Links (addresses of other projects, passed in like the variables above):
-  HOMENV_LINK_UPLOAD_APP_INTERNAL_URL = http://app.upload.shop:3000
-  HOMENV_LINK_UPLOAD_INTERNAL_URL = http://upload.shop:3000
+  HOMENV_LINK_UPLOAD_APP_INTERNAL_URL = http://app.upload.shop.internal:3000
+  HOMENV_LINK_UPLOAD_INTERNAL_URL = http://upload.shop.internal:3000
 ```
 
 In `upload`:
@@ -133,14 +137,15 @@ Group: shop
   Private services (no address for browsers): app:3000
 ```
 
-In `web`, which links to `api`, before `api` was started:
+In `web`, which links to `api`, while `api` is stopped. It was started on this machine before:
 
 ```text
 Group: shop  (address web-dev.shop.localhost)
   May call this project from their containers: every project of the group that links to it
 Links (addresses of other projects, passed in like the variables above):
+  HOMENV_LINK_API_APP_URL = http://api-dev.shop.localhost
   HOMENV_LINK_API_URL = http://api-dev.shop.localhost
-  note: 'api' has no 'dev' environment running on this machine, so its services and ports are not known. Start it ('homenv up dev' in that project), then run 'homenv up dev' here again.
+  note: 'api' has no 'dev' environment running on this machine, so its services and ports are not known. Start it ('homenv up dev' in that project), then run 'homenv up dev' here again. Until then this project gets the public addresses 'api' had at its last start, and no address for calls between containers.
 ```
 
 | Line | Meaning |
@@ -151,8 +156,8 @@ Links (addresses of other projects, passed in like the variables above):
 | `HOMENV_LINK_<PROJECT>_URL` | The public address of the linked project's main service. Not set for a private service |
 | `HOMENV_LINK_<PROJECT>_INTERNAL_URL` | The address a container uses. Only when both projects are in the same group and the linked one lets this one in |
 | `HOMENV_LINK_<PROJECT>_<SERVICE>_URL`, `..._INTERNAL_URL` | The same two, for each service the linked project offers |
-| `(none known yet)` | No linked project is running, and no address can be worked out |
-| `note:` | What could not be filled in, and what to do. Printed to standard error |
+| `(none known yet)` | No linked project is running, and none was started on this machine before. The note then ends with `Until then no HOMENV_LINK_API_* variable is set: 'api' has not been started on this machine, so its addresses are not known.` |
+| `note:` | What could not be filled in, and what to do. Printed on standard output with the rest of the report |
 
 The values are the ones the next `homenv up` passes in. See
 [Groups and links](../guides/groups-and-links.md).

@@ -303,7 +303,7 @@ links:
 
 | Project | `dev` | `prod` | From a container of `portal` |
 |---|---|---|---|
-| `billing` | `http://billing-dev.company.localhost` | `http://billing.company.localhost` | `http://billing.company:3000` |
+| `billing` | `http://billing-dev.company.localhost` | `http://billing.company.localhost` | `http://billing.company.internal:3000` |
 | `portal` | `http://portal-dev.company.localhost` | `http://portal.company.localhost` | Its own services, by service name |
 
 The last column assumes `billing` routes its main service on container port 3000.

@@ -35,7 +35,17 @@ The process must listen on `0.0.0.0`, not `127.0.0.1`.
 | `domains` | `http://myapp-dev.localhost`, `http://myapp.localhost` | yes |
 | `both` (default) | both | yes |
 
-Set it for the machine with `homenv setup --routing`, or per project in `homenv.yaml`.
+Set it for the machine with `homenv setup --routing`, or per project in `homenv.yaml`:
+
+```yaml
+routing: domains
+```
+
+A localhost port has a cost. Docker opens it on the service's container, and code in the
+containers of your other projects can open it there too. With `domains` no port is opened,
+and the proxy answers only your machine. Use `domains` for a project whose services should
+not be open to your other projects, or when you run code you do not fully trust. See
+[What is not protected](security.md#what-is-not-protected).
 
 ## How addresses are named
 

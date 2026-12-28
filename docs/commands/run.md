@@ -52,7 +52,7 @@ since you approved them. See [`homenv trust`](trust.md).
 
 | Name | Meaning |
 |---|---|
-| `--env ENV` | Environment to use. Default `dev`; inside a [`seed`](seed.md) command, the environment being seeded. Must come before `SERVICE` |
+| `--env ENV` | Environment to use. Default `dev`; inside a [`seed`](seed.md) command, the environment being seeded. Must be the first argument, before any other option |
 | `-T`, `--no-TTY` | Do not allocate a terminal. For scripts and pipes |
 | `--no-deps` | Do not start the services this one depends on |
 | `-e NAME=VALUE`, `--env-var NAME=VALUE` | Set one variable for this command. Can be repeated |

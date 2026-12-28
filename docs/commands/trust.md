@@ -49,7 +49,7 @@ read:
 A project that was cloned, unpacked or copied has not been seen on this machine. Starting it
 builds and runs its code in containers, which get the variables from its `.env` files and can
 reach the internet. So [`homenv up`](up.md), [`run`](run.md), [`exec`](exec.md),
-[`build`](build.md), [`check`](check.md) and [`package`](package.md) ask once:
+[`build`](build.md), [`check`](check.md), [`seed`](seed.md) and [`package`](package.md) ask once:
 
 ```text
 This project has not been used on this machine before: /home/you/code/myapp
@@ -172,7 +172,7 @@ unknown.
 
 | Command | Behaviour |
 |---|---|
-| [`homenv up`](up.md), [`run`](run.md), [`exec`](exec.md), [`build`](build.md), [`check`](check.md), [`package`](package.md) in a project new to this machine, or with changed agent files | Ask at a terminal. Refuse elsewhere |
+| [`homenv up`](up.md), [`run`](run.md), [`exec`](exec.md), [`build`](build.md), [`check`](check.md), [`seed`](seed.md), [`package`](package.md) in a project new to this machine, or with changed agent files | Ask at a terminal. Refuse elsewhere |
 | [`homenv up`](up.md) with unapproved `seed:` lines | Starts the environment and skips seeding, with the warning `'dev' was not seeded. Approve the commands, then run: homenv seed dev`. On a terminal it shows the commands and asks instead |
 | [`homenv seed`](seed.md) | Refuses with `the seed commands are not approved`. On a terminal it asks first |
 | [`homenv check`](check.md) | Refuses with `the check commands are not approved`. On a terminal it asks first. The pre-push hook runs `homenv check`, so a push is refused the same way |

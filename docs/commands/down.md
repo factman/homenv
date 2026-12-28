@@ -74,7 +74,8 @@ The files in `.homenv/run/` stay, including `<name>.ports`, so the next
 `--global` does not read any project. It asks Docker for every container with a
 `homenv.project` label, runs `docker compose -p <name> down --remove-orphans` for each Compose
 project found, removes containers labelled `homenv.publish`, deletes every route file, and stops and removes
-the proxy. Where there is no terminal it needs `--yes`:
+the proxy. It also deletes every record in `~/.config/homenv/links/` and removes the group
+networks. Where there is no terminal it needs `--yes`:
 
 ```text
 error: --global acts on every project on this machine: add --yes to confirm

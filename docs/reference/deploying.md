@@ -131,7 +131,8 @@ POSTGRES_PASSWORD=
 On your machine an added database starts with the password `localdev`, which is fine where no
 port is published. A server is different, so the bundle carries no default for any name that
 looks like a password or key: one that contains `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`,
-`CREDENTIAL`, `KEY`, `APIKEY` or `JWT`, or ends in `_PASS`, `_PWD`, `_SALT` or `_DSN`. Until
+`CREDENTIAL`, `APIKEY` or `JWT`, has `KEY` at its end or before an underscore, or ends in
+`_PASS`, `_PWD`, `_SALT` or `_DSN`. Until
 you set each one, Compose refuses to start and names what is missing:
 
 ```text

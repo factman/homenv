@@ -173,7 +173,7 @@ name resolution the user sets up (see "Custom domains" in the homenv README). Do
 |---|---|
 | Browser, curl on the host | `HOMENV_URL_<SERVICE>` or the localhost port |
 | Another service in the same project | `http://<service>:<port>` |
-| An offered service (routed or `private:`) of a project in the same group that this project links to and that lets it in | `HOMENV_LINK_<PROJECT>_INTERNAL_URL`: `http://<project>.<group>:<container port>`, for example `http://api.shop:4000` (see `layouts.md`) |
+| An offered service (routed or `private:`) of a project in the same group that this project links to and that lets it in | `HOMENV_LINK_<PROJECT>_INTERNAL_URL`: `http://<project>.<group>.internal:<container port>`, for example `http://api.shop.internal:4000` (see `layouts.md`) |
 | A service in another project with no shared group, no link, or no `allow` | No path from a container: the proxy answers `403 Forbidden` to a container that reaches it directly. The browser uses `HOMENV_LINK_<PROJECT>_URL` |
 | Another project's database, or any service it added with `homenv add` | No path, in a group or not |
 

@@ -100,7 +100,7 @@ homenv up dev
 ```
 
 ```text
-shop-dev is up (memory limits: 1.5g of 4.0g).
+shop-dev is up (memory limits: 3.4g of 4.0g).
   web  ->  http://localhost:3000   and   http://shop-dev.localhost
   api  ->  http://localhost:4000   and   http://api.shop-dev.localhost
 ```

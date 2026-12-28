@@ -53,7 +53,7 @@ services:
 Calls between services of one project use plain HTTP by service name and need none of this.
 Neither do calls from one project to another that it links to in a
 [group](groups-and-links.md): they use plain HTTP on a network of the two projects' own, for
-example `http://api.shop:4000`.
+example `http://api.shop.internal:4000`.
 
 ## The certificate authority and its key
 

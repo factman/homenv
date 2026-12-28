@@ -3,6 +3,77 @@
 All notable changes to homenv. Versions follow [semantic versioning](https://semver.org);
 while homenv is below 1.0, a minor version may change behaviour.
 
+## Unreleased
+
+### Changed
+
+- **Names between containers of a group end in `.internal`.** `http://api.shop:4000` is now
+  `http://api.shop.internal:4000`, and `http://admin.api.shop:4001` is
+  `http://admin.api.shop.internal:4001`. The `HOMENV_LINK_*_INTERNAL_URL` variables carry the
+  new names, so code that reads them needs no change. Code with a name typed by hand needs the
+  ending added. The change happens at the next `homenv up` of each project; run it in both
+  projects of a pair. Addresses in the browser (`api.shop.localhost`) do not change.
+
+### Fixed
+
+- **`homenv add --to api,worker` works.** The command's own help offered a list with commas,
+  and the check on the value refused it.
+- **`homenv db restore FILE` restores into `dev`.** With one word, the file was taken for the
+  environment's name.
+- **`homenv exec` refuses `--no-deps` itself.** It belongs to `homenv run`. It was passed on,
+  and Docker refused it with a less clear message.
+- **A private app answers at its project's name.** In a project whose app is under `private:`
+  and whose only route is an added service (a search console, a queue console), callers got
+  `HOMENV_LINK_<PROJECT>_<SERVICE>_INTERNAL_URL` but no `HOMENV_LINK_<PROJECT>_INTERNAL_URL`,
+  and nothing answered at `<project>.<group>`. The main offered service is now the `main:`
+  service when the project offers it, else the only offered one.
+- **Link variables are no longer guessed.** For a linked project that was not running,
+  `HOMENV_LINK_<PROJECT>_URL` was worked out from the naming rule and could be wrong: the page
+  of an added service, an address that never exists, or a name without the other project's
+  group. A stopped project now gives the public addresses it had at its last start, kept in
+  `~/.config/homenv/known/`. A project never started on this machine gives no variable, and
+  `homenv up` says so.
+- `homenv stop` removes the environment's networks with other projects of its group, as `down`
+  does. Before, they stayed and held a piece of Docker's address space each.
+  `homenv stop --global` removes them all.
+- `homenv trust` no longer warns that `.mcp.json` names MCP servers when the file is empty.
+- `homenv db dump` and `db restore` name the database and the service:
+  `Saved the postgres database 'app' (service 'postgres') ...`.
+- `homenv env` prints its whole report on standard output. Before, headings and notes went to
+  the error stream and the values to standard output, so a filter showed headings with
+  nothing under them.
+- New projects ignore `build/` in git: `homenv check` in the SvelteKit template left it
+  untracked. The template's README says how to read variables (`process.env`).
+
+### Documentation
+
+- The MySQL add-on: clients that refuse MySQL 8.4's sign-in over a plain connection
+  (`PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED` from `mysql2`), and the two ways out.
+- Every page of the docs and the agent skill was checked against the code. About fifty
+  statements were corrected, among them: link variables for a project that is not running,
+  the address overlap rule (a stopped environment counts too), `homenv seed` among the
+  commands that ask about a new project, what `stop --global`, `down --global` and `destroy`
+  remove, the audit log's two lines per command, and several quoted messages. The built-in
+  help lists the options it left out. The `next-node` template has a README.
+
+### Security
+
+- **A localhost port is open to other projects' containers. This is now documented, with the
+  way to close it.** With `routing: both` (the default) or `ports`, Docker publishes each
+  routed service's port on the service's container, and a container of any other project can
+  connect to it there. Docker has no setting to prevent that. Databases, private services and
+  services without a route are not affected. `routing: domains` in a project's `homenv.yaml`
+  (or `homenv setup --routing domains` for the machine) publishes no port, and `egress: none`
+  stops a project's containers from connecting this way. `homenv doctor` says so when the
+  machine setting publishes ports.
+- A group name with no network path no longer leaves the machine. Before, a name such as
+  `api.shop` or `catalog.market` that no network carried (the link not yet approved, the project
+  not let in or stopped, a typing mistake) was looked up on the internet, where `shop` and
+  `market` are real endings owned by others, and the request went to that outside server with
+  whatever it carried. `.internal` is reserved for private use, so such a name now fails to
+  resolve.
+- The group cannot be named `docker`: names under `docker.internal` are Docker's own.
+
 ## 0.9.0-beta.2 - 2026-12-27
 
 Three changes to know first:

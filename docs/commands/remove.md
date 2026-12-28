@@ -14,6 +14,8 @@ Take out a service that was added with `homenv add`.
 homenv remove NAME
 ```
 
+`homenv rm NAME` is short for `homenv remove NAME`.
+
 ## Description
 
 Deletes `compose.d/<name>.yaml` and the service's line under `routes`. The container goes away on

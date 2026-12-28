@@ -206,7 +206,7 @@ Inside the container of every service that receives the variables (see above):
 | `HOMENV_URL_<SERVICE>` | `http://localhost:3000` | Address of each routed service |
 | `HOMENV_GROUP` | `shop` | The project's group. Only when `group:` is set |
 | `HOMENV_LINK_<PROJECT>_URL` | `http://api-dev.shop.localhost` | The public address of a project named under `links:`. See [Addresses of other projects](#addresses-of-other-projects) |
-| `HOMENV_LINK_<PROJECT>_INTERNAL_URL` | `http://api.shop:4000` | The address a container uses for that project. Only inside one group, and only when that project lets this one in |
+| `HOMENV_LINK_<PROJECT>_INTERNAL_URL` | `http://api.shop.internal:4000` | The address a container uses for that project. Only inside one group, and only when that project lets this one in |
 
 In compose files and in `config:` values, also:
 
@@ -218,6 +218,7 @@ In compose files and in `config:` values, also:
 | `HOMENV_HOST` | The environment's address without the scheme: `myapp-dev.localhost`, `myapp.localhost` for prod, `web-dev.shop.localhost` in a group |
 | `HOMENV_NAME` | The Compose project name, `<project>-<env>`: `myapp-dev`, `myapp-prod` |
 | `HOMENV_DOMAIN`, `HOMENV_ROOT` | Domain suffix, project folder |
+| `HOMENV_CAROOT` | The folder of the local certificate authority, when HTTPS is on. See [HTTPS](../guides/https.md) |
 
 ## Addresses of other projects
 
@@ -227,10 +228,10 @@ for the same environment. They reach the same services as `HOMENV_URL_<SERVICE>`
 
 | Variable | Example | Meaning | Set when |
 |---|---|---|---|
-| `HOMENV_LINK_<PROJECT>_URL` | `https://api-dev.shop.localhost` | The public address of the linked project's main service: what a browser uses | With domain names, always. With `routing: ports`, once the other project is running |
-| `HOMENV_LINK_<PROJECT>_INTERNAL_URL` | `http://api.shop:4000` | The address a container of this project uses | Both projects are in the same [group](homenv-yaml.md#group), the other one lets this one in ([`allow:`](homenv-yaml.md#allow)), and it is running |
-| `HOMENV_LINK_<PROJECT>_<SERVICE>_URL` | `https://admin.api-dev.shop.localhost` | The public address of one routed service of the linked project | The other project is running |
-| `HOMENV_LINK_<PROJECT>_<SERVICE>_INTERNAL_URL` | `http://admin.api.shop:4001` | The container address of that service, routed or [private](homenv-yaml.md#private) | Same group, let in, and the other one is running |
+| `HOMENV_LINK_<PROJECT>_URL` | `https://api-dev.shop.localhost` | The public address of the linked project's main service: what a browser uses | The other project is running, or was started on this machine before (then with the address of its last start). Never for a private main service |
+| `HOMENV_LINK_<PROJECT>_INTERNAL_URL` | `http://api.shop.internal:4000` | The address a container of this project uses | Both projects are in the same [group](homenv-yaml.md#group), the other one lets this one in ([`allow:`](homenv-yaml.md#allow)), and it is running |
+| `HOMENV_LINK_<PROJECT>_<SERVICE>_URL` | `https://admin.api-dev.shop.localhost` | The public address of one routed service of the linked project | The same |
+| `HOMENV_LINK_<PROJECT>_<SERVICE>_INTERNAL_URL` | `http://admin.api.shop.internal:4001` | The container address of that service, routed or [private](homenv-yaml.md#private) | Same group, let in, and the other one is running |
 | `HOMENV_GROUP` | `shop` | This project's group | `group:` is set |
 
 | Rule | |
@@ -240,7 +241,7 @@ for the same environment. They reach the same services as `HOMENV_URL_<SERVICE>`
 | Read at | `homenv up`. When the other project's port or services change, run `homenv up` here again |
 | A private service | It has the `..._INTERNAL_URL` variables and no `..._URL`: it has no public address |
 | The other project does not let this one in | Only the public addresses are set. `homenv up` warns: `'upload' does not let this project call it ...` |
-| The other project is not running | Only `HOMENV_LINK_<PROJECT>_URL` is set, from the naming rule, and only with domain names on. `homenv up` warns and tells you to start it |
+| The other project is not running | The public addresses it had at its last start are set, and no `..._INTERNAL_URL`. When it has never been started on this machine, no variable is set: homenv does not guess an address. `homenv up` warns and tells you to start it |
 | Start order | The network between two projects does not depend on it. The variables do: a container reads them when it starts. When the linked project was not running, start it, then run `homenv up` once more here |
 | See the values | [`homenv env`](../commands/env.md) |
 

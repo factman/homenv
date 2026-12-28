@@ -95,7 +95,7 @@ exact list for this environment:
 
 ```text
 The compose files of 'dev' ask for more than a normal container gets:
-    service "web" mounts /srv/shared, which is outside the project folder
+    service "web" mounts /srv/shared at /shared, which is outside the project folder
 A container with these settings can read or change things outside /home/you/myapp.
 error: these settings are not approved. A person reads them and approves in their own terminal with:  homenv trust
 ```
@@ -121,7 +121,8 @@ Compose runs without your shell's variables, except those the project names unde
 and its apps answer by domain name only.
 
 `up` refuses an environment whose address equals, contains or lies inside the address of
-another running environment. A project named like a group is one such case:
+another environment, running or stopped. For a stopped one, remove it with `homenv down` in its
+project. A project named like a group is one such case:
 
 ```text
 error: the address shop.localhost overlaps web.shop.localhost, which belongs to the running environment 'web-prod'. Change 'project:' or 'domain:' in /home/you/code/shop/homenv.yaml.
@@ -139,7 +140,7 @@ of the two projects it runs in, so the start order does not matter for the netwo
 
 | Side | What joins | Name on the network |
 |---|---|---|
-| The project that is called | The services it offers: its own routed services, and those under `private:` | `<service>.<project>.<group>`, and `<project>.<group>` for the main one |
+| The project that is called | The services it offers: its own routed services, and those under `private:` | `<service>.<project>.<group>.internal`, and `<project>.<group>.internal` for the main one |
 | The project that calls | Its own services, those it builds or offers | None |
 | Either | A service added with `homenv add` | Never joins |
 
@@ -150,7 +151,7 @@ addresses that the containers of the calling projects use:
 api-dev is up (memory limits: 768m of 4.0g).
   app  ->  http://localhost:4000   and   http://api-dev.shop.localhost
 Inside the group 'shop', containers of the projects that link to this one reach it at:
-  app  ->  http://api.shop:4000
+  app  ->  http://api.shop.internal:4000
 ```
 
 With an `allow:` list the line names the projects, and a service under `private:` is marked:
@@ -158,7 +159,7 @@ With an `allow:` list the line names the projects, and a service under `private:
 ```text
 upload-dev is up (memory limits: 512m of 4.0g).
 Inside the group 'shop', containers of api reach it at:
-  app  ->  http://upload.shop:3000   (private: no address for browsers)
+  app  ->  http://upload.shop.internal:3000   (private: no address for browsers)
 ```
 
 The group line is one of the settings that need your approval. It covers `group`, `allow`,
@@ -173,8 +174,11 @@ start, so run `up` here once more after the other project started. When the othe
 this environment, `up` warns:
 
 ```text
-warning: 'api' has no 'dev' environment running on this machine, so its services and ports are not known. Start it ('homenv up dev' in that project), then run 'homenv up dev' here again.
+warning: 'api' has no 'dev' environment running on this machine, so its services and ports are not known. Start it ('homenv up dev' in that project), then run 'homenv up dev' here again. Until then this project gets the public addresses 'api' had at its last start, and no address for calls between containers.
 ```
+
+When the other project was never started on this machine, the warning ends with
+`Until then no HOMENV_LINK_API_* variable is set: 'api' has not been started on this machine, so its addresses are not known.`
 
 So for two projects that link to each other, start both, then run `up` once more in the first.
 The values are read at `up`: when the other project's port changes, run `up` here again. See
@@ -195,7 +199,7 @@ since you approved them. See [`homenv trust`](trust.md).
 | Name | Meaning |
 |---|---|
 | `ENV` | Environment name. Defaults to `dev` |
-| `--open` | Open the app in the browser once it answers. Same as running [`homenv open`](open.md) afterwards |
+| `--open`, `-o` | Open the app in the browser once it answers. Same as running [`homenv open`](open.md) afterwards |
 | `--timeout SECONDS` | How long to wait for the app to answer. Defaults to 120 |
 | `--no-wait` | Return as soon as the containers are started. No readiness or service check is made |
 | `--attach` | Stay attached and stream the logs; Ctrl-C stops the environment |
@@ -299,12 +303,14 @@ homenv up dev --all
    proxy routes from. It writes the record of this environment to
    `~/.config/homenv/links/<project>-<env>`: its group, `allow`, `links`, the names of its own
    services, and each service it offers with its port and address. Other projects' `links:`
-   read it. With `group:` set, it then goes through the records of the other projects of the
+   read it. It also saves the public addresses to `~/.config/homenv/known/<project>/<env>`.
+   That file stays when the project stops, so a project that links to this one still gets
+   real addresses. With `group:` set, it then goes through the records of the other projects of the
    group. For each one that it calls or that calls it, with the called side letting the caller
    in, it creates the network `homenv-group-<group>.<a>.<b>.<env>` when it is missing
    (`docker network create --internal`). It connects the offered containers of the called
-   project under the names `<service>.<project>.<group>` and, for the main service,
-   `<project>.<group>`, and the own containers of the calling project with no name. It
+   project under the names `<service>.<project>.<group>.internal` and, for the main service,
+   `<project>.<group>.internal`, and the own containers of the calling project with no name. It
    disconnects any other container from that network, and removes the network of a pair that
    has no link any more. Then it asks each routed
    service for a page with `curl` once a second: on its localhost port when ports are in use,

@@ -73,7 +73,7 @@ web.shop.localhost   api.shop.localhost
  +---------+  link  +---------+  link + allow  +-----------+
  | web     | -----> | api     | -------------> | upload    |
  +---------+        +---------+                +-----------+
-       http://api.shop:3000      http://upload.shop:3000
+       http://api.shop.internal:3000      http://upload.shop.internal:3000
 ```
 
 Three projects in one group. `web` links to `api`, `api` links to `upload`:
@@ -119,7 +119,7 @@ cd upload && homenv up dev
 
 ```text
 Inside the group 'shop', containers of api reach it at:
-  app  ->  http://upload.shop:3000   (private: no address for browsers)
+  app  ->  http://upload.shop.internal:3000   (private: no address for browsers)
 ```
 
 ```bash
@@ -128,7 +128,7 @@ cd ../web && homenv up dev
 ```
 
 `api` reads the address from `HOMENV_LINK_UPLOAD_INTERNAL_URL`. From a container of `web`,
-`http://upload.shop:3000` does not resolve.
+`http://upload.shop.internal:3000` does not resolve.
 
 ## The two side by side
 
@@ -137,7 +137,7 @@ cd ../web && homenv up dev
 | Projects | One | One per repository |
 | Public addresses, prod | `shop.localhost`, `api.shop.localhost` | `web.shop.localhost`, `api.shop.localhost` |
 | Public addresses, dev | `shop-dev.localhost`, `api.shop-dev.localhost` | `web-dev.shop.localhost`, `api-dev.shop.localhost` |
-| A service calls another | By service name: `http://upload:3000` | By group name: `http://upload.shop:3000`, from `HOMENV_LINK_*` |
+| A service calls another | By service name: `http://upload:3000` | By group name: `http://upload.shop.internal:3000`, from `HOMENV_LINK_*` |
 | A service stays private | Leave it out of `routes:` | List it under `private:` |
 | Only `api` may call it | A compose network of their own | `allow:` in `upload` |
 | Approvals | None | `homenv trust` in each project, again after a change |

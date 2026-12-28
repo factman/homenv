@@ -102,7 +102,7 @@ Nothing mounts the Docker socket. The proxy does not ask Docker anything, and ho
 | File | Written | Holds |
 |---|---|---|
 | `routes-<project>-<env>.yaml` | After [`homenv up`](up.md) and [`homenv restart`](restart.md), one per running routed environment | The host names of the environment, and for each routed service the IP address of its containers on the environment's own network, `<project>-<env>_default`, with the container port |
-| `_local.yaml` | Each time the proxy is started | The rule `homenv-local`: an allow-list that holds the subnet of the `homenv-proxy` network |
+| `_local.yaml` | Each time the proxy is started, and each time an environment is connected | The rule `homenv-local`: an allow-list that holds the subnet of the `homenv-proxy` network and the gateway address of every environment network the proxy is on |
 | `<project>-<env>.yaml` | By `homenv up`, with HTTPS on | The certificate of the environment |
 
 Because the routes come from homenv's own files, a label or a network alias that another project

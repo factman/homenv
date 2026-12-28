@@ -17,7 +17,7 @@ The folders can be anywhere on your machine.
 | Project | `dev` | `prod` | From a linked container |
 |---|---|---|---|
 | `web` | `http://web-dev.shop.localhost` | `http://web.shop.localhost` | |
-| `api` | `http://api-dev.shop.localhost` | `http://api.shop.localhost` | `http://api.shop:3000` |
+| `api` | `http://api-dev.shop.localhost` | `http://api.shop.localhost` | `http://api.shop.internal:3000` |
 
 ## 1. Create the projects
 
@@ -63,7 +63,7 @@ your own terminal:
 homenv trust
 ```
 
-It shows what the project asks for and ends with `Allow these for 'dev'? [y/N]:`. A later
+It shows what the project asks for, asks `Allow these for 'dev'? [y/N]:`, and then asks the same for each other environment, such as `prod`. A later
 change to `group` or `links` needs a new `homenv trust`.
 
 ## 4. Start the called project first
@@ -75,7 +75,7 @@ cd api && homenv up dev
 ```text
   app  ->  http://localhost:3000   and   http://api-dev.shop.localhost
 Inside the group 'shop', containers of the projects that link to this one reach it at:
-  app  ->  http://api.shop:3000
+  app  ->  http://api.shop.internal:3000
 ```
 
 ```bash
@@ -92,7 +92,7 @@ run `homenv up dev` in `web` again.
 | Variable | Value in `dev` | Use it for |
 |---|---|---|
 | `HOMENV_LINK_API_URL` | `http://api-dev.shop.localhost` | Calls from the browser |
-| `HOMENV_LINK_API_INTERNAL_URL` | `http://api.shop:3000` | Calls from server code, over plain HTTP |
+| `HOMENV_LINK_API_INTERNAL_URL` | `http://api.shop.internal:3000` | Calls from server code, over plain HTTP |
 | `HOMENV_GROUP` | `shop` | |
 
 Never write the addresses by hand. In prod the same variables hold the prod addresses.

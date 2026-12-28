@@ -142,6 +142,19 @@ config:
 POSTGRES_PASSWORD=something-else
 ```
 
+### MySQL 8.4 and the sign-in step
+
+MySQL 8.4 signs users in with `caching_sha2_password`. Some clients refuse that over a plain
+connection. The Node `mysql2` package stops with `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`, the app
+exits, and `homenv up` waits out its timeout with `no answer yet from: app`.
+
+| Way out | How |
+|---|---|
+| Connect with TLS | Turn TLS on in the client and do not verify the certificate: the database container has a self-signed one. The traffic stays inside the project's own network |
+| Use MariaDB | `homenv add mariadb` gives the same `mysql://` address without this step |
+
+`homenv logs dev app` shows the error at once, so read it before you wait.
+
 ### Added services do not see your app's variables
 
 homenv passes the variables from your `.env` files into your own services. Added services are

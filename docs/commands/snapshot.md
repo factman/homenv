@@ -17,6 +17,8 @@ homenv snapshot list
 homenv snapshot delete ENV NAME
 ```
 
+`snapshot ls` and `snapshot rm` are short for `snapshot list` and `snapshot delete`.
+
 ## Description
 
 A snapshot is a compressed copy of an environment's whole data folder, `.homenv/data/<env>/`:

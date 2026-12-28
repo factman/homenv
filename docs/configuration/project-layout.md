@@ -63,7 +63,7 @@ error: /path/to/myapp/.homenv/data is a symbolic link. homenv writes and deletes
 error: /path/to/myapp/.env.local is a symbolic link. homenv does not follow links among its own files, the compose files or the .env files. Replace it with a real file.
 ```
 
-`.claude` and `AGENTS.md` may be links.
+`.claude` and `AGENTS.md` may be links, except for `homenv init`, which refuses to write through them.
 
 The project folder's own path must not contain a quote, a backtick, a dollar sign, a backslash
 or a colon. homenv refuses to work in such a folder. homenv's own settings folder
@@ -86,6 +86,7 @@ error: 'myapp-dev' is already used by the project in /path/to/other. Two folders
 | `~/.config/homenv/certs/` | HTTPS certificates |
 | `~/.config/homenv/dynamic/` | What the proxy reads: `routes-<project>-<env>.yaml` for each running routed environment, `_local.yaml` (the rule that lets only your machine in) and, with HTTPS on, `<project>-<env>.yaml` naming the certificate |
 | `~/.config/homenv/links/` | One small file per running environment, `<project>-<env>`: its group, who may call it (`allow`), whom it calls (`links`), the names of its own services, and each service it offers with its container port and address. No secret. Written by `homenv up`, removed by `stop`, `down` and `destroy`. Other projects' [`links:`](homenv-yaml.md#links) read it, and it decides which projects share a network |
+| `~/.config/homenv/known/` | One small file per environment that was started, `<project>/<env>`: the public addresses its services had at the last start. No secret. It stays when the environment stops, so a project that links to it still gets real addresses, and `destroy` removes it. It decides nothing about networks |
 | `~/.config/homenv/skill-targets` | The folders `homenv skill install` copied the agent skill into, so `homenv update` can refresh them |
 | `~/.config/homenv/publish/` | The private ngrok token file of an open ngrok link. Removed when the link closes |
 

@@ -5,7 +5,7 @@ Server-rendered pages with htmx, from a Node.js server with no framework. The se
 ```bash
 homenv up dev        # start, with live reload
 homenv logs dev      # follow the output
-homenv check         # build checks
+homenv check         # tests and a production build
 homenv stop dev      # release the memory
 ```
 

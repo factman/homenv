@@ -55,7 +55,7 @@ links:
   - api
 ```
 
-A container of `web` then calls `api` at `http://api.shop:4000`. See
+A container of `web` then calls `api` at `http://api.shop.internal:4000`. See
 [Groups and links](groups-and-links.md).
 
 ## Choose by who makes the call

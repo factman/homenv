@@ -232,7 +232,7 @@ seed:              # starting data; run once per environment after its first suc
   - homenv exec api npm run db:seed
 ```
 
-It is a small YAML subset: top-level `key: value` pairs, simple lists (`routes`, `check`, `seed`, `pass_env`, `links`), the `branches:` map (one
+It is a small YAML subset: top-level `key: value` pairs, simple lists (`routes`, `check`, `seed`, `pass_env`, `links`, `allow`, `private`), the `branches:` map (one
 level) and the `config:` section (two levels: a section per environment, then `NAME: value`).
 Nothing else may be nested. Only `project` is required.
 
@@ -242,10 +242,10 @@ Nothing else may be nested. Only `project` is required.
 | `project` | lowercase letters, digits, dashes | required | Name used in containers, host names, paths. `homenv` itself is reserved |
 | `routes` | list of `service:port[:localhost-port]` | none | Services reachable from the machine. The port is the one inside the container |
 | `main` | a routed service | the only route | Also answers on the bare name: `myapp-dev.localhost` for dev, `myapp.localhost` for prod |
-| `group` | lowercase letters, digits, dashes; not `homenv` | none | Makes this project a member of a group of projects that form one system. Changes its addresses. By itself it opens no network path. Needs the user's approval (`homenv trust`). See "Addresses, groups and links" |
+| `group` | lowercase letters, digits, dashes; not `homenv`, not `docker` | none | Makes this project a member of a group of projects that form one system. Changes its addresses. By itself it opens no network path. Needs the user's approval (`homenv trust`). See "Addresses, groups and links" |
 | `links` | list of project names | none | Other homenv projects on the machine whose addresses this project gets as `HOMENV_LINK_*` variables. Inside one group, when the other project lets this one in, also a network path to call it. Without a group: no path, no approval. In a group: part of the approval |
 | `allow` | list of project names; needs `group` | every project of the group that links to this one | The projects of the group that may call this project from their containers |
-| `private` | list of `service:port` (container port); needs `group` | none | Services offered to the projects let in, at `http://<service>.<project>.<group>:<port>`, with no address for browsers. A service cannot be under both `routes` and `private` |
+| `private` | list of `service:port` (container port); needs `group` | none | Services offered to the projects let in, at `http://<service>.<project>.<group>.internal:<port>`, with no address for browsers. A service cannot be under both `routes` and `private` |
 | `config` | sections `default`, `<env>` | none | Settings per environment for compose files |
 | `branches` | `env: branch` | `prod: main` in new projects | The branch each environment is built from. Not listed means the working tree |
 | `routing` | `ports`, `domains`, `both` | machine setting | How services are reached |
@@ -289,7 +289,7 @@ follows this rule: the Compose project, containers, data folders and commands ar
 | The system is | Set up | Addresses (prod / dev) |
 |---|---|---|
 | One repo, one product, several apps | One project, each app a service. Calls between them use the service name (`http://api:4000`) | `web.shop.localhost` / `web.shop-dev.localhost` |
-| Several repos or product folders that form one system | One project each, with the same `group:`, and `links:` to each project it calls. The caller's containers call `http://api.shop:4000`. `private:` and `allow:` keep a service off the browser and limit who calls it | `web.shop.localhost` / `web-dev.shop.localhost` |
+| Several repos or product folders that form one system | One project each, with the same `group:`, and `links:` to each project it calls. The caller's containers call `http://api.shop.internal:4000`. `private:` and `allow:` keep a service off the browser and limit who calls it | `web.shop.localhost` / `web-dev.shop.localhost` |
 | Independent projects where only the browser calls the other | One project each, with `links:` alone | `web.localhost` / `web-dev.localhost` |
 
 Services that must call each other from inside containers belong in one project or in one
@@ -438,9 +438,9 @@ their own terminal, where homenv shows them each item and asks. If you edited a 
    user approves. Prefer a `.env` file or the `config:` section.
 
 homenv itself stops, before doing anything, when `.homenv` or one of its folders is a symbolic
-link (`error: ... is a symbolic link. homenv writes and deletes inside .homenv, so it refuses to
-follow a link there. Replace it with a real folder.`), when the project folder's path holds a
-quote, a backtick, a dollar sign or a backslash, or when `domain`, `main`, `memory` or
+link (`error: ... is a symbolic link. homenv writes and deletes there, so it refuses to follow a
+link. Replace it with a real file or folder.`), when the project folder's path holds a
+quote, a backtick, a dollar sign, a backslash or a colon, or when `domain`, `main`, `memory` or
 `default_memory` has the wrong form. It also stops when the project is named `homenv`, when a
 Compose project of the same name has containers homenv did not start from this folder, and when
 an environment's address equals, contains or lies inside the address of another running

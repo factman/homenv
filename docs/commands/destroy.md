@@ -85,14 +85,18 @@ homenv destroy --data
 5. It deletes `.homenv/build`, `.homenv/run` and `.homenv/package`. With `--data` it also
    deletes `.homenv/data`. `.homenv/snapshots` and `.homenv/backups` are left in place.
 6. It deletes this project folder's files from `~/.config/homenv/trust/`,
-   `~/.config/homenv/owned/` and `~/.config/homenv/agentfiles/`.
+   `~/.config/homenv/owned/` and `~/.config/homenv/agentfiles/`, and the folder
+   `~/.config/homenv/known/<project>/`. It removes the group networks that are left with one
+   project only.
 
 Your source files, `homenv.yaml`, the compose files and the `.env` files are not touched.
 
 ## Notes
 
-After `destroy --data`, deleting the project folder leaves nothing behind on the machine. The
-approval file of [`homenv trust`](trust.md) is removed too.
+After `destroy --data`, deleting the project folder leaves no containers, images, data,
+certificates or approvals behind. The approval file of [`homenv trust`](trust.md) is removed
+too. The record of `homenv check` runs in `~/.config/homenv/checks/` and the lines in the audit
+log stay.
 
 If another folder uses the same `project:` name and has containers, `destroy` stops like every
 other project command:

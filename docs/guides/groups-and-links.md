@@ -59,8 +59,8 @@ allow:
 |---|---|---|
 | Your browser | `web`, `api` | Yes: `http://web-dev.shop.localhost`, `http://api-dev.shop.localhost` |
 | Your browser | `upload` | No. It has no address and is not in the proxy |
-| A container of `web` | `api` | Yes: `http://api.shop:4000` |
-| A container of `api` | `upload` | Yes: `http://upload.shop:3000` |
+| A container of `web` | `api` | Yes: `http://api.shop.internal:4000` |
+| A container of `api` | `upload` | Yes: `http://upload.shop.internal:3000` |
 | A container of `web` | `upload` | No, also after `web` adds a link. `upload` does not name `web` under `allow:` |
 
 ## Use it

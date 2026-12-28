@@ -5,7 +5,7 @@ Server-rendered pages with htmx, from an Express server. The server returns HTML
 ```bash
 homenv up dev        # start, with live reload
 homenv logs dev      # follow the output
-homenv check         # build checks
+homenv check         # tests and a production build
 homenv stop dev      # release the memory
 ```
 

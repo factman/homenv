@@ -102,7 +102,7 @@ pre-approved command act on something you have not seen:
 
 | What the agent does | What homenv does |
 |---|---|
-| Runs `homenv up`, `run`, `exec`, `build`, `check` or `package` in a project that is new to this machine | Refuses: `nobody has approved this project on this machine yet`. You run `homenv trust` first |
+| Runs `homenv up`, `run`, `exec`, `build`, `check`, `seed` or `package` in a project that is new to this machine | Refuses: `nobody has approved this project on this machine yet`. You run `homenv trust` first |
 | Edits `.claude/settings.json`, `.mcp.json` or a file under `.claude/hooks`, `.claude/commands`, `.claude/agents` or `.claude/skills` | The same commands refuse with `these changes need a person` until you accepted the change with `homenv trust` |
 | Edits a `seed:` or `check:` line, or a project file such a line names | The approval of that list no longer matches. The other list stays approved: a new `seed:` line leaves `homenv check` working |
 | Runs `homenv up` after a `seed:` change | Starts the environment, skips seeding and warns |

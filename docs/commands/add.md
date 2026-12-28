@@ -14,6 +14,8 @@ Add a ready-made service to the project: a database, cache, storage, mail catche
 homenv add [NAME] [--to SERVICE[,SERVICE]] [--as SERVICE_NAME] [--no-route]
 ```
 
+`homenv add --list` is the same as `homenv add` with no name.
+
 ## Description
 
 Without a name it lists the services on offer. With one, it writes `compose.d/<name>.yaml`,

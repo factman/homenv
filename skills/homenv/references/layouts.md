@@ -112,13 +112,13 @@ links:
 | Who | Reaches |
 |---|---|
 | The browser | `web` and `api` at their public addresses. Not `upload`: it has none |
-| Containers of `api` | `http://upload.shop:3000` |
-| Containers of `web` | `http://api.shop:4000`. Not `upload`: no public address, no shared network |
+| Containers of `api` | `http://upload.shop.internal:3000` |
+| Containers of `web` | `http://api.shop.internal:4000`. Not `upload`: no public address, no shared network |
 
 If `web` adds `links: - upload`, `homenv up` tells it:
 `'upload' does not let this project call it ('allow:' in its homenv.yaml does not name 'web'), so this project gets its public address only.`
 
-- `group` is one name (lowercase letters, digits, dashes; not `homenv`), the same in every
+- `group` is one name (lowercase letters, digits, dashes; not `homenv`, not `docker`), the same in every
   member. The folders can be anywhere on the machine. Alone it gives the address base only.
 - Public addresses: `web.shop.localhost`, `api.shop.localhost` (prod);
   `web-dev.shop.localhost`, `api-dev.shop.localhost` (dev); another routed service of `api` is
@@ -128,11 +128,15 @@ If `web` adds `links: - upload`, `homenv up` tells it:
   outside: `homenv-group-<group>.<a>.<b>.<env>`, the two project names in alphabetical order.
   Two projects that both call a third do not meet each other.
 - What a project offers: its routed services that are not added services, and its `private:`
-  services. On the pair's network an offered service answers as `<service>.<project>.<group>`,
-  and the main one also as `<project>.<group>`, on its container port over plain HTTP:
-  `http://api.shop:4000`, `http://admin.api.shop:4001`. A project with no `routes` or `main`
-  and exactly one offered service answers as `<project>.<group>` with that one. No environment
+  services. On the pair's network an offered service answers as `<service>.<project>.<group>.internal`,
+  and the main one also as `<project>.<group>.internal`, on its container port over plain HTTP:
+  `http://api.shop.internal:4000`, `http://admin.api.shop.internal:4001`. A project with no `routes` or `main`
+  and exactly one offered service answers as `<project>.<group>.internal` with that one. No environment
   in the name: dev only meets dev, prod only meets prod.
+- The names end in `.internal`, which never exists on the internet, so a name with no network
+  path fails to resolve instead of going out. Never write `http://api.shop:4000` (no ending):
+  `shop` is a real internet ending. Read the address from `HOMENV_LINK_<PROJECT>_INTERNAL_URL`.
+  The group cannot be named `homenv` or `docker`.
 - The calling project's own services (built or offered) are on that network with no name.
 - A service added with `homenv add` (a database, a cache, a queue, a mail catcher, a database
   browser) is never offered and never on such a network, routed or not.
@@ -159,7 +163,7 @@ If `web` adds `links: - upload`, `homenv up` tells it:
 allowed when the user asked for it. `homenv trust` shows one line:
 
 ```text
-homenv.yaml joins the group 'shop' as the project 'api'. Who may call this project's services from their containers: only api. Projects it links to, and calls when they are in that group and let it in: upload. Services offered to the group only, with no address for browsers: app:3000
+homenv.yaml joins the group 'shop' as the project 'upload'. Who may call this project's services from their containers: only api. Services offered to the group only, with no address for browsers: app:3000
 ```
 
 Any change to it needs the user's `homenv trust` in that project, per environment, and in a
@@ -178,6 +182,7 @@ Tell the user to run `homenv trust`, and stop there. Never connect projects anot
 | Added services never join | A project's database is reachable only through its own app |
 | `allow:` is read from the called project's approved settings | A project cannot let itself in. But everything runs as one user on one machine: this separates projects from each other's mistakes and from an agent inside one project's containers, not from a person or process with the machine user's rights |
 | Plain HTTP | Group traffic stays inside Docker on this machine |
+| Localhost ports | With `routing: both` (default) or `ports`, a routed service's port can be opened from any other project's container at the container's address, with no link and no group. Databases, private services and unrouted services have no port and stay closed. `routing: domains` in `homenv.yaml` publishes no port; `egress: none` stops a project calling out this way. Never rely on this path: use `links:` |
 | Docker Desktop | A container can reach the proxy through `host.docker.internal`, and so any public address of any project. A private service has no public address, so that path does not reach it. `egress: none` closes it for the caller |
 | Private is "no address", not "invisible" | The project and service names appear in `homenv up` output and in the record `~/.config/homenv/links/<project>-<env>` (group, allow, links, own services, offered services with port and address; no secret) |
 | One Docker network per pair | Many pairs can use up Docker's default address pools. homenv then warns `could not create the network between this project and 'X' ...`, and `docker network prune` frees unused ones |
@@ -190,7 +195,7 @@ its compose files, as `${...}`) get:
 | Variable | Value |
 |---|---|
 | `HOMENV_LINK_<PROJECT>_URL` | The public address of the linked project's main service: what a browser uses. `https://api-dev.shop.localhost`. Not set when the main service is private |
-| `HOMENV_LINK_<PROJECT>_INTERNAL_URL` | The address a container uses. Only when both projects are in the same group and the linked one lets this one in. `http://api.shop:4000` |
+| `HOMENV_LINK_<PROJECT>_INTERNAL_URL` | The address a container uses. Only when both projects are in the same group and the linked one lets this one in. `http://api.shop.internal:4000` |
 | `HOMENV_LINK_<PROJECT>_<SERVICE>_URL` | The public address of each routed service of the linked project. None for a private service |
 | `HOMENV_LINK_<PROJECT>_<SERVICE>_INTERNAL_URL` | The container address of each offered service, private ones included. Same condition as above |
 | `HOMENV_GROUP` | The project's own group, when it has one |
@@ -199,12 +204,22 @@ Names are upper case with dashes as underscores: `my-api` gives `HOMENV_LINK_MY_
 
 - Without a group a link opens no network path and needs no approval.
 - The values come from a record that every `homenv up` leaves in homenv's settings folder, and
-  that `stop`, `down` and `destroy` remove. They are read at `homenv up`.
-- When the linked project is not running in that environment, only
-  `HOMENV_LINK_<PROJECT>_URL` is set, from the naming rule, and only with domain names on.
+  that `stop`, `down` and `destroy` remove. They are read at `homenv up`. `stop` and `down`
+  also remove the environment's networks with other projects of the group; `homenv up` makes
+  them again.
+- When the linked project is not running in that environment, the public addresses it had at
+  its last start are set (`..._URL`) and no `..._INTERNAL_URL`. When it was never started on
+  this machine, no `HOMENV_LINK_<PROJECT>_*` variable is set: homenv never guesses an address.
   `homenv up` warns:
   `'api' has no 'dev' environment running on this machine, so its services and ports are not known. ...`.
-  With `routing: ports` nothing is set until the other project runs.
+  Code must handle a missing link variable. Start the other project, then run `homenv up` here
+  again.
+- The main offered service, the one that answers as `<project>.<group>.internal` and fills
+  `HOMENV_LINK_<PROJECT>_INTERNAL_URL`, is the `main:` service when the project offers it, else
+  the only offered service. An added service is never offered. So a project whose app is
+  `private:` and whose only route is an added page (a search console, a queue console) still
+  answers with its app at the project's name. The per-service variable
+  `HOMENV_LINK_<PROJECT>_<SERVICE>_INTERNAL_URL` always exists for an offered service.
 - The network does not depend on the start order, the variables do: containers read them at
   start. So start each project once, then run `homenv up ENV` again in the ones that printed
   the warning. Run it again too when the other project's port changes.
