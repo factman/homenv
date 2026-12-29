@@ -4,7 +4,7 @@
 # Copyright 2026 Odunayo Mohammed. SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 
-HOMENV_VERSION="0.9.0-beta.3"
+HOMENV_VERSION="0.9.0-beta.4"
 HOMENV_FORMAT_SUPPORTED=1
 # Helper images, pinned to exact versions so they change only with a homenv release.
 IMAGE_CLOUDFLARED="cloudflare/cloudflared:2026.12.2"
