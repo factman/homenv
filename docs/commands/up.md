@@ -20,7 +20,9 @@ homenv up [ENV] [--open] [--no-wait | --timeout SECONDS] [--attach] [--all]
 Checks the project against the [rules](../configuration/rules.md), stops if the compose files
 hold settings that need your approval and do not have it, assigns localhost ports, creates the HTTPS certificate if needed, starts the proxy if domain names are in use, then
 builds and starts every service. It prints the addresses, then waits until every routed service
-answers. It prints one line for each as it does:
+answers. A service under `private:` has no address on your machine, so `up` asks it from a
+small container on the project's own network and prints `app is answering (private, port 3000)`.
+It prints one line for each as it does:
 
 ```text
   web is answering
@@ -178,7 +180,7 @@ warning: 'api' has no 'dev' environment running on this machine, so its services
 ```
 
 When the other project was never started on this machine, the warning ends with
-`Until then no HOMENV_LINK_API_* variable is set: 'api' has not been started on this machine, so its addresses are not known.`
+`Until then no HOMENV_LINK_API_* variable is set: 'api' was never started on this machine, or was destroyed, so its addresses are not known.`
 
 So for two projects that link to each other, start both, then run `up` once more in the first.
 The values are read at `up`: when the other project's port changes, run `up` here again. See

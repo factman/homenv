@@ -39,7 +39,7 @@ pnpm add -g @arcstack/homenv@beta
 yarn global add @arcstack/homenv@beta
 ```
 
-With Deno. `VERSION` is on the [Release](release.md) page, for example `0.9.0-beta.2`:
+With Deno. `VERSION` is the version shown on the [Release](release.md) page:
 
 ```bash
 deno install -g -A -n homenv jsr:@arcstack/homenv@VERSION

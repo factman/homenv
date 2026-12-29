@@ -3,6 +3,40 @@
 All notable changes to homenv. Versions follow [semantic versioning](https://semver.org);
 while homenv is below 1.0, a minor version may change behaviour.
 
+## Unreleased
+
+### Fixed
+
+- **`homenv up` waits for private services.** A project whose services are all under
+  `private:` returned at once, whether the app was listening or not. `up` now asks each
+  private service from a small container on the project's own network and prints
+  `app is answering (private, port 3000)`, or the usual warning when the wait runs out.
+- **A closed network and an install at start.** With `egress: none`, a dev container that
+  installs its packages when it starts hangs, and the app never answers. `homenv validate`
+  warns and names the file and line, the wait's warning says why, and the docs show how to
+  install in the image instead.
+- **`main:` may name a private service.** `homenv validate` refused `main: app` once `app`
+  moved under `private:`. That service now carries the project's name between containers, and
+  in the browser the only route takes the bare name.
+- **No more "Broken pipe" from `homenv validate`.** Now and then it printed that error and a
+  false `matches no environment` warning. Fourteen places that could do the same are changed.
+- **A bundle names its link variables.** `homenv package` lists the `HOMENV_LINK_*` names in
+  `app.env` as lines to fill in, and `README.txt` says that links are not packaged.
+- **`homenv destroy` in a git worktree** listed environments that never existed, and removed
+  the main project's record of its last addresses. It lists only what exists and leaves that
+  record alone.
+- **Wording.** `db restore` names the database in its last line too. A link to a project that
+  was destroyed says "was never started on this machine, or was destroyed". A link that gives
+  nothing says so, not "its public address only". `destroy` says that the approvals go too.
+  The built-in help showed `audit --path DIR`; the option takes no value.
+
+### Documentation
+
+- Pages that still said a project's containers cannot reach another's now name the one path
+  that remains with localhost ports, and say that added pages (Adminer, Mailpit, Meilisearch,
+  RabbitMQ) are routed services. Added services are not passed on as link variables, and the
+  pages say so.
+
 ## 0.9.0-beta.3 - 2026-12-28
 
 One change to know first: names between containers of a group now end in `.internal`. Run

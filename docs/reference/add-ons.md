@@ -123,7 +123,7 @@ With `--as NAME` the service name in the address is that name.
 | | |
 |---|---|
 | The defaults are public | They are the same on every machine that runs homenv, and they sit in `compose.d/NAME.yaml`, which is in git. They are placeholders for local use, not secrets |
-| Why that is safe here | An added service publishes no port. Only the containers of the same environment reach it. It never joins a [group](groups-and-links.md), so no other project reaches it either |
+| Why that is safe here | A database, cache or queue publishes no port. Only the containers of the same environment reach it. It never joins a [group](groups-and-links.md), so no other project reaches it either. An added service with a page (Adminer, Mailpit, Meilisearch, RabbitMQ) is routed: its page has a localhost port unless routing is `domains`, and that port can be opened from another project's container. See [Limits](security-model.md#limits) |
 | Set your own | In `.env.local` (this machine only, never committed) or `.env.<env>`. Never in `homenv.yaml`, which is in git |
 | Before anything is reachable from outside | Set every password yourself |
 | In a bundle | The bundle from [`homenv package`](../commands/package.md) has no default passwords or keys. Each must be set before it starts |

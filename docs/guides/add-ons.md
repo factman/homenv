@@ -66,8 +66,10 @@ Sizes such as `POSTGRES_MEM` go under `config:` in `homenv.yaml`.
 ## Good to know
 
 - The defaults are public placeholders, the same on every machine, not secrets. That is safe
-  here because an added service publishes no port: only the containers of the same environment
-  reach it, and it never joins a [group](groups-and-links.md).
+  here because a database, cache or queue publishes no port: only the containers of the same
+  environment reach it, and it never joins a [group](groups-and-links.md). The pages of
+  Adminer, Mailpit, Meilisearch and RabbitMQ are routed like your app, so they have a
+  localhost port unless routing is `domains`. See [Security](security.md).
 - Never put a password in `homenv.yaml`, which is in git.
 - Set every password yourself before anything is reachable from outside. A bundle from
   [`homenv package`](../commands/package.md) has no default passwords and does not start

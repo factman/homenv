@@ -9,7 +9,7 @@ nav_order: 1
 homenv is one shell script. The package is `@arcstack/homenv` and the command is `homenv`.
 Every method below gives you the same command. Pick one.
 
-homenv is in beta. A beta version looks like `0.9.0-beta.1` and is published under the `beta`
+homenv is in beta. A beta version has `-beta` in its number, such as `0.9.0-beta.3`, and is published under the `beta`
 tag, so you ask for it by name.
 
 ## Requirements
@@ -59,8 +59,7 @@ Inside one project: `yarn add -D @arcstack/homenv@beta`, then `yarn homenv docto
 deno install -g -A -n homenv jsr:@arcstack/homenv@VERSION
 ```
 
-Replace `VERSION` with the version on the [Release](../release.md) page, for example
-`0.9.0-beta.1`. JSR has no `beta` tag, so you name the version. To run it once:
+Replace `VERSION` with the version on the [Release](../release.md) page. JSR has no `beta` tag, so you name the version. To run it once:
 
 ```bash
 deno run -A jsr:@arcstack/homenv@VERSION doctor

@@ -86,6 +86,7 @@ The remaining findings are warnings, which stop nothing:
 | A port a service publishes itself without `127.0.0.1:` in front (so on every interface) | Other machines can reach it |
 | A port a service publishes itself | List it under `routes` so homenv can avoid collisions |
 | A `.dockerignore` that lets a `.env` file into the build of a service | Add the lines `.env`, `.env.*`, `!.env.example`, `**/.env`, `**/.env.*` |
+| `egress: none`, and a Dockerfile `CMD` or a compose `command:` that installs packages when the container starts | That container has no internet, so the install hangs. Install in the image instead. See [`egress`](../configuration/homenv-yaml.md#dependencies-on-a-closed-network) |
 | A service with `restart: always` | It starts again with Docker even after `homenv stop`. Use `unless-stopped` |
 
 A mount of a file named `rootCA-key.pem` is always an error; a mount of the authority's whole

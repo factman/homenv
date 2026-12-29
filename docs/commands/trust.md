@@ -40,7 +40,7 @@ read:
 | `.claude/settings.json changes the permission mode, adds folders or switches on MCP servers` | The agent asks you less, or reaches more |
 | `.claude/settings.json lets an agent run any command without asking` | A bypass mode, or a rule that allows every shell command |
 | `.claude/settings.json is not the one homenv ships` | It differs from the file a new project gets. Compare the two |
-| `.mcp.json names MCP servers` | Programs an agent may start on your machine |
+| `.mcp.json names MCP servers` | Programs an agent may start on your machine. Not shown for an empty `.mcp.json`, such as the one homenv puts over the file inside containers |
 | `.claude/hooks holds programs for an agent to run` | Read them |
 | `.claude/settings.local.json is in git` | It holds one person's own permissions and should not be shared |
 

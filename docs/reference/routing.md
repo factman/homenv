@@ -85,8 +85,10 @@ except two projects of a group of which one calls the other (below).
 
 The proxy joins an environment's network when that environment starts
 (`docker network connect`), and leaves it when the environment is stopped, removed or
-destroyed. So the proxy reaches every routed service, and the containers of one project cannot
-reach the containers of another.
+destroyed. So the proxy reaches every routed service, and the networks of two projects are not
+connected. One path remains while localhost ports are published (routing `ports` or `both`):
+code in another project's container can open a routed service's port. `routing: domains`
+publishes no port. See [Limits](security-model.md#limits).
 
 ### The networks of a group
 

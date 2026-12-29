@@ -740,6 +740,7 @@ EOF
     n=0; for _r in $ROUTES; do n=$((n+1)); done
     [ "$n" -ne 1 ] || MAIN="${ROUTES%%:*}"
   fi
+  OFFER_MAIN="$MAIN"   # as written: the service that carries the project's name between containers
   DEFAULT_MEM="$(y_get "$cfg" default_memory "$(global_default_mem)")"
   BUDGET="$(y_get "$cfg" memory "$(global_budget)")"
   matches "$DEFAULT_MEM" '^[0-9]+(\.[0-9]+)?[kmgKMG]?[bB]?$' || die "'default_memory' in $cfg must be a size such as 512m or 1g (got '$DEFAULT_MEM')"
@@ -785,6 +786,14 @@ EOF
   HOST="$HOSTLABEL${GROUP:+.$GROUP}.$DOMAIN"
   # private: services other projects of the group may call, with no address for browsers.
   PRIVATE="$(y_list "$cfg" private | tr '\n' ' ')"
+  # 'main:' may name a private service. It has no address for browsers, so there the only
+  # route (if there is just one) takes the project's name, as it does with no 'main:' at all.
+  case " $PRIVATE" in *" $MAIN:"*)
+    if [ -n "$MAIN" ] && ! routed "$MAIN" >/dev/null; then
+      MAIN=""; n=0; for _r in $ROUTES; do n=$((n+1)); done
+      [ "$n" -ne 1 ] || MAIN="${ROUTES%%:*}"
+    fi ;;
+  esac
   for _rt in $PRIVATE; do
     matches "$_rt" '^[a-z0-9][a-z0-9_-]*:[0-9]{1,5}$' || die "an entry under 'private' in $cfg must look like service:port (got '$(printf '%s' "$_rt" | tr -d '\000-\037\177' | cut -c1-60)')"
     [ -n "$GROUP" ] || die "'private' in $cfg needs a 'group': a private service is one that other projects of a group call"
@@ -1055,7 +1064,7 @@ offers() {
 # one is never offered, so it does not take the project's name here.
 offer_main() {
   local o; o="$(offers)"
-  if [ -n "$MAIN" ] && printf '%s\n' "$o" | grep -q "^$MAIN:"; then printf '%s' "$MAIN"; return; fi
+  if [ -n "$OFFER_MAIN" ] && printf '%s\n' "$o" | grep "^$OFFER_MAIN:" >/dev/null; then printf '%s' "$OFFER_MAIN"; return; fi
   [ "$(printf '%s\n' "$o" | grep -c .)" -ne 1 ] || printf '%s' "${o%%:*}"
 }
 own_services() { # the project's own services (built or offered), never the added ones
@@ -1063,7 +1072,7 @@ own_services() { # the project's own services (built or offered), never the adde
   for svc in $SERVICES; do
     case " ${NOINJECT:-} " in *" $svc "*) continue ;; esac
     case " $BUILT " in *" $svc "*) printf '%s ' "$svc"; continue ;; esac
-    ! printf '%s\n' "$o" | grep -q "^$svc:" || printf '%s ' "$svc"
+    ! printf '%s\n' "$o" | grep "^$svc:" >/dev/null || printf '%s ' "$svc"
   done
 }
 link_record() {
@@ -1122,9 +1131,9 @@ link_vars() {
         fi
       done < "$f"
       if [ -n "$GROUP" ] && [ "$lg" != "$GROUP" ]; then LINK_NOTES="$LINK_NOTES
-'$l' is not in the group '$GROUP', so this project gets its public address only (no address for calls between containers)."
+'$l' is not in the group '$GROUP', so this project gets only the public addresses of its routed services, if it has any (no address for calls between containers)."
       elif [ -n "$GROUP" ] && ! may_call "$f"; then LINK_NOTES="$LINK_NOTES
-'$l' does not let this project call it ('allow:' in its $PCONF does not name '$PROJECT'), so this project gets its public address only."; fi
+'$l' does not let this project call it ('allow:' in its $PCONF does not name '$PROJECT'), so this project gets only the public addresses of its routed services, if it has any. A private service has none."; fi
     else
       # Not running on this machine. Nothing is guessed: a name worked out from this project's
       # own settings can be wrong (the other may be in another group, or have no public address
@@ -1141,7 +1150,7 @@ link_vars() {
 '$l' has no '$ENV_NAME' environment running on this machine, so its services and ports are not known. Start it ('homenv up $ENV_NAME' in that project), then run 'homenv up $ENV_NAME' here again. Until then this project gets the public addresses '$l' had at its last start, and no address for calls between containers."
       else
         LINK_NOTES="$LINK_NOTES
-'$l' has no '$ENV_NAME' environment running on this machine, so its services and ports are not known. Start it ('homenv up $ENV_NAME' in that project), then run 'homenv up $ENV_NAME' here again. Until then no HOMENV_LINK_${L}_* variable is set: '$l' has not been started on this machine, so its addresses are not known."
+'$l' has no '$ENV_NAME' environment running on this machine, so its services and ports are not known. Start it ('homenv up $ENV_NAME' in that project), then run 'homenv up $ENV_NAME' here again. Until then no HOMENV_LINK_${L}_* variable is set: '$l' was never started on this machine, or was destroyed, so its addresses are not known."
       fi
     fi
   done
@@ -1243,7 +1252,7 @@ EOF
     # This project's containers.
     while read -r id svc; do
       [ -n "$id" ] || continue
-      if [ $in -eq 1 ] && printf '%s\n' "$o" | grep -q "^$svc:"; then
+      if [ $in -eq 1 ] && printf '%s\n' "$o" | grep "^$svc:" >/dev/null; then
         if [ "$svc" = "$m" ]; then net_put "$net" "$id" "$svc.$PROJECT.$GROUP.internal" "$PROJECT.$GROUP.internal"; else net_put "$net" "$id" "$svc.$PROJECT.$GROUP.internal"; fi
       elif [ $out -eq 1 ]; then net_put "$net" "$id"
       else continue; fi
@@ -1496,7 +1505,7 @@ EOF
       # A read-only cover on a single file holds only while that file is the same file. When it
       # is replaced on this machine (many editors save that way) this value changes, and the
       # next 'homenv up' recreates the container with the cover back in place.
-      if [ "$PROTECT_REPO" -eq 1 ] && printf '%s\n' "$binds" | grep -q "^$svc$(printf '\t')"; then echo "      homenv.guard: \"$guard\""; fi
+      if [ "$PROTECT_REPO" -eq 1 ] && printf '%s\n' "$binds" | grep "^$svc$(printf '\t')" >/dev/null; then echo "      homenv.guard: \"$guard\""; fi
       [ -n "$SRC_REF" ] && echo "      homenv.ref: \"$SRC_REF\""
       if r="$(routed "$svc")"; then
         cport="$(route_cport "$r")"
@@ -1527,7 +1536,7 @@ EOF
   # and the env file paths are read from a second rendering.
   local noenv="--no-env-resolution"
   ENVFILE_PATHS=""
-  if ! docker compose config --help 2>/dev/null | grep -q -- '--no-env-resolution'; then
+  if ! docker compose config --help 2>/dev/null | grep -- '--no-env-resolution' >/dev/null; then
     noenv=""
     ENVFILE_PATHS="$(compose -p "$NAME" --project-directory "$SRC" "${FILES[@]}" --profile '*' config --no-interpolate 2>/dev/null | awk '
       /^[A-Za-z]/ { on = ($0 ~ /^services:/) } on && /^    [^ -]/ { k = $1 }
@@ -1864,9 +1873,21 @@ run_validate() {
     svc="$(route_svc "$r")"
     matches "$r" '^[a-z0-9][a-z0-9_-]*:[0-9]+(:[0-9]+)?$' \
       || { info "  error: route '$r' must look like service:port (or service:port:host-port)"; rc=1; }
-    printf '%s\n' $SERVICES | grep -qx "$svc" || { info "  error: route names '$svc', which is not a service in the compose files"; rc=1; }
+    printf '%s\n' $SERVICES | grep -x "$svc" >/dev/null || { info "  error: route names '$svc', which is not a service in the compose files"; rc=1; }
   done
-  if [ -n "$MAIN" ] && ! routed "$MAIN" >/dev/null; then info "  error: 'main: $MAIN' is not one of the routes"; rc=1; fi
+  if [ -n "$MAIN" ] && ! routed "$MAIN" >/dev/null; then info "  error: 'main: $MAIN' is not one of the routes, and not a service under 'private:'. Name a service that has a route or is private, or remove the line"; rc=1; fi
+  # A closed network and an install at start do not go together: the install hangs.
+  if [ "$EGRESS" = "none" ]; then
+    local ipat hit
+    ipat='(npm|pnpm|yarn|bun)[[:space:]]+(ci|install|i)([^a-z]|$)|pip3?[[:space:]]+install|(bundle|composer|poetry|deno)[[:space:]]+install|go[[:space:]]+mod[[:space:]]+download|cargo[[:space:]]+fetch|uv[[:space:]]+sync'
+    { find "$SRC" -maxdepth 3 -type f -name 'Dockerfile*' -not -path '*/node_modules/*' -not -path '*/.homenv/*' -not -path '*/.git/*' \
+        -exec grep -HnE "^[[:space:]]*(CMD|ENTRYPOINT)[[:space:]].*($ipat)" {} + 2>/dev/null || true
+      find "$SRC" -maxdepth 2 -type f \( -name 'compose*.yaml' -o -path '*/compose.d/*.yaml' \) -not -path '*/.homenv/*' \
+        -exec grep -HnE "^[[:space:]]*(command|entrypoint):.*($ipat)" {} + 2>/dev/null || true
+    } | cut -d: -f1,2 | sort -u | head -5 | while IFS=: read -r hit n; do
+      info "  warning: 'egress: none', and ${hit#"$SRC"/} (line $n) installs packages when the container starts. That container has no internet, so the install hangs and the app never answers. Install them in the image instead (a RUN line in the Dockerfile: builds keep the network) and mount only your source folders"
+    done
+  fi
   # Secrets: none in the tracked settings file, and none in a dotenv file that git would commit.
   local names sec f
   if grep -Eiq '^[a-z_]*(password|secret|token|api_?key)[a-z_]*:' "$ROOT/$PCONF"; then
@@ -1878,7 +1899,7 @@ run_validate() {
       info "  error: config.$sec in $PCONF sets ${names% }, which looks like a secret. $PCONF is tracked in git and holds settings only: put secrets in .env.local"; rc=1
     fi
     case "$sec" in default) ;; *)
-      printf '%s\n' $(project_envs) | grep -qx "$sec" \
+      printf '%s\n' $(project_envs) | grep -x "$sec" >/dev/null \
         || info "  warning: config.$sec in $PCONF matches no environment (there is no compose.$sec.yaml)" ;;
     esac
   done
@@ -2065,7 +2086,7 @@ cmd_up() {
     [ -z "$LINK_NOTES" ] || printf '%s\n' "$LINK_NOTES" | sed '/^$/d' | while IFS= read -r r; do warn "$r"; done
     local ready=1
     if [ "$WAIT" -eq 1 ]; then
-      if [ -n "$ROUTES" ]; then wait_ready || ready=0; else sleep 2; services_ok || ready=0; fi
+      if [ -n "${ROUTES// /}${PRIVATE// /}" ]; then wait_ready || ready=0; else sleep 2; services_ok || ready=0; fi
     fi
     if [ "$WAIT" -eq 0 ]; then
       [ -z "$(y_list "$ROOT/$PCONF" seed)" ] || [ -f "$DATA/.seeded" ] || info "Not seeding with --no-wait. Once the services are up, run: homenv seed $ENV_NAME"
@@ -2116,10 +2137,43 @@ EOF
   warn "these services are not running properly:$bad. See why with: homenv logs $ENV_NAME SERVICE"
   return 1
 }
+# A private service has no port on this machine, so it is asked from a small container on the
+# project's own network. 0: it takes connections. 1: not within SECONDS. 2: could not be asked.
+private_ready() { # private_ready SERVICE PORT SECONDS
+  local rc=0
+  docker run --rm --network "${NAME}_default" --security-opt no-new-privileges "${HOMENV_HELPER_IMAGE:-$IMAGE_HELPER}" \
+    sh -c 'i=0; while [ "$i" -lt "$3" ]; do nc -z -w 1 "$1" "$2" 2>/dev/null && exit 0; i=$((i+1)); sleep 1; done; exit 1' sh "$1" "$2" "$3" >/dev/null 2>&1 || rc=$?
+  case "$rc" in 0|1) return "$rc" ;; *) return 2 ;; esac
+}
+egress_hint() {
+  [ "$EGRESS" = "none" ] || return 0
+  printf " This project has 'egress: none': a command that installs packages when the container starts cannot reach the internet. Install them in the image instead (a RUN line in the Dockerfile)."
+}
+private_wait() { # private_wait START - after the routed services, each service under 'private:'
+  local r svc port left rc state
+  for r in $PRIVATE; do
+    svc="${r%%:*}"; port="${r#*:}"
+    left=$(( WAIT_TIMEOUT - (SECONDS - $1) )); [ "$left" -ge 5 ] || left=5
+    rc=0; private_ready "$svc" "$port" 2 || rc=$?
+    if [ "$rc" -eq 1 ]; then
+      info "Waiting for $svc (private, port $port) to take connections (up to ${left}s; --no-wait skips this)..."
+      rc=0; private_ready "$svc" "$port" "$left" || rc=$?
+    fi
+    case "$rc" in
+      0) ok "  $svc is answering (private, port $port)" ;;
+      1) state="$(docker ps -a --filter "label=com.docker.compose.project=$NAME" --filter "label=com.docker.compose.service=$svc" --format '{{.State}}' | head -1)"
+         case "$state" in exited|dead) die "'$svc' stopped while starting. See why with: homenv logs $ENV_NAME $svc" ;; esac
+         warn "no answer yet from: $svc on port $port (private; waited ${left}s). It may still be starting - a first start installs dependencies. Follow it with: homenv logs $ENV_NAME $svc.$(egress_hint)"
+         return 1 ;;
+      *) info "  $svc (private, port $port) was not checked: the small helper container could not be started." ;;
+    esac
+  done
+}
 wait_ready() {
   local r svc pending="" left state start=$SECONDS told=0
-  command -v curl >/dev/null 2>&1 || return 0
-  for r in $ROUTES; do pending="$pending $(route_svc "$r")"; done
+  if command -v curl >/dev/null 2>&1; then
+    for r in $ROUTES; do pending="$pending $(route_svc "$r")"; done
+  fi
   WAITED=0
   while :; do
     left=""
@@ -2127,14 +2181,14 @@ wait_ready() {
       if svc_ready "$svc"; then ok "  $svc is answering"; else left="$left $svc"; fi
     done
     pending="$left"
-    if [ -z "$pending" ]; then services_ok || return 1; ok "Ready."; return 0; fi
+    if [ -z "$pending" ]; then private_wait "$start" || return 1; services_ok || return 1; ok "Ready."; return 0; fi
     for svc in $pending; do
       state="$(docker ps -a --filter "label=com.docker.compose.project=$NAME" --filter "label=com.docker.compose.service=$svc" --format '{{.State}}' | head -1)"
       case "$state" in exited|dead) die "'$svc' stopped while starting. See why with: homenv logs $ENV_NAME $svc" ;; esac
     done
     WAITED=$((SECONDS - start))
     if [ "$WAITED" -ge "$WAIT_TIMEOUT" ]; then
-      warn "no answer yet from:$pending (waited ${WAIT_TIMEOUT}s). It may still be starting - a first start installs dependencies. Follow it with: homenv logs $ENV_NAME"
+      warn "no answer yet from:$pending (waited ${WAIT_TIMEOUT}s). It may still be starting - a first start installs dependencies. Follow it with: homenv logs $ENV_NAME.$(egress_hint)"
       return 1
     fi
     if [ "$told" -eq 0 ] && [ "$WAITED" -ge 2 ]; then info "Waiting for$pending to answer (up to ${WAIT_TIMEOUT}s; --no-wait skips this)..."; told=1; fi
@@ -2386,7 +2440,7 @@ EOF
 cmd_seed() {
   parse_env_args "$@"; need_docker
   load_project "${ENV_ARG:-dev}"; require_known
-  docker ps -q --filter "label=com.docker.compose.project=$NAME" | grep -q . || die "$NAME is not running. Start it first with: homenv up $ENV_NAME"
+  docker ps -q --filter "label=com.docker.compose.project=$NAME" | grep . >/dev/null || die "$NAME is not running. Start it first with: homenv up $ENV_NAME"
   run_seed force
 }
 
@@ -2444,7 +2498,7 @@ cmd_snapshot() {
       [ -d "$DATA" ] || die "'$ENV_NAME' has no data yet (.homenv/data/$ENV_NAME does not exist)"
       dir="$ROOT/.homenv/snapshots/$ENV_NAME"; mkdir -p "$dir"
       [ ! -e "$dir/$name.tar.gz" ] || die "'$ENV_NAME' already has a snapshot named '$name'. Pick another name or delete it: homenv snapshot delete $ENV_NAME $name"
-      if docker ps -q --filter "label=com.docker.compose.project=$NAME" | grep -q .; then running=1; fi
+      if docker ps -q --filter "label=com.docker.compose.project=$NAME" | grep . >/dev/null; then running=1; fi
       # A database must be stopped while its files are copied, or the copy can be unusable.
       if [ "$running" -eq 1 ]; then info "Pausing $NAME while its data is copied..."; compose -p "$NAME" stop >/dev/null 2>&1 || true; fi
       snap_skip
@@ -2466,7 +2520,7 @@ cmd_snapshot() {
         interactive || die "refusing to restore without --yes in a non-interactive shell"
         confirm "Replace the data of '$ENV_NAME'?" n || die "aborted"
       fi
-      if docker ps -q --filter "label=com.docker.compose.project=$NAME" | grep -q .; then running=1; fi
+      if docker ps -q --filter "label=com.docker.compose.project=$NAME" | grep . >/dev/null; then running=1; fi
       if [ "$running" -eq 1 ]; then compose -p "$NAME" stop >/dev/null 2>&1 || true; fi
       mkdir -p "$DATA"; snap_skip
       snap_helper -v "$DATA:/data" -v "$(dirname "$file"):/in:ro" "$img" sh -c "find /data -mindepth 1 -maxdepth 1 ! -name '$skip' -exec rm -rf {} + && tar -xzf '/in/$name.tar.gz' -C /data" \
@@ -2665,8 +2719,13 @@ cmd_destroy() {
     keep="$keep$p "
   done
   projects="$keep"
+  local shown=""
+  for p in $projects; do
+    [ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$p" | head -1)" ] \
+      && [ -z "$(docker images -q --filter "label=com.docker.compose.project=$p" | head -1)" ] || shown="$shown$p "
+  done
   info "This removes for project '$PROJECT' ($ROOT):"
-  info "  - containers, networks and locally built images of: ${projects:-(nothing running)}"
+  info "  - containers, networks and locally built images of: ${shown:-(none exist)}"
   info "  - .homenv/build, .homenv/run and .homenv/package (images made by 'homenv package' included)"
   if [ "$WITH_DATA" -eq 1 ]; then info "  - ${C_R}ALL DATA: .homenv/data and any named volumes (databases, storage) - cannot be undone${C_0}"; vol="--volumes"
   else info "  Data is kept: .homenv/data and any named volumes (add --data to delete them too)."; fi
@@ -2686,9 +2745,9 @@ cmd_destroy() {
   rm -rf "${ROOT:?}/.homenv/build" "${ROOT:?}/.homenv/run" "${ROOT:?}/.homenv/package"
   if [ "$WITH_DATA" -eq 1 ]; then rm_tree "$ROOT/.homenv/data"; fi
   rm -f "$(trust_file "$ROOT")" "$(owned_file "$ROOT")" "$(agent_store "$ROOT")"   # a folder made here later starts unapproved
-  [ -L "$STATE_DIR/known" ] || rm -rf "${STATE_DIR:?}/known/${PROJECT:?}"
+  [ -L "$STATE_DIR/known" ] || [ -n "$WT" ] || rm -rf "${STATE_DIR:?}/known/${PROJECT:?}"
   group_sweep
-  ok "Destroyed. The folder $ROOT can now be deleted."
+  ok "Destroyed. The folder $ROOT can now be deleted. Its approvals are removed too: a start from this folder asks again."
 }
 
 cmd_url() {
@@ -3292,7 +3351,7 @@ cmd_add() {
   dir="$(addon_dir "$addon")" || die "no add-on named '$addon' - run 'homenv add' to list them"
   [ -n "$as" ] || as="$addon"
   targets="$(printf '%s' "$to" | tr ',' ' ')"
-  if [ -z "$targets" ]; then targets="$MAIN"; fi
+  if [ -z "$targets" ]; then targets="${OFFER_MAIN:-$MAIN}"; fi
   addon_install "$ROOT" "$addon" "$as" "$targets" "$route"
   ok "Added '$as' ($(cfg_get "$dir/addon.conf" DESCRIPTION)) in compose.d/$as.yaml"
   gives="$(cfg_get "$dir/addon.conf" GIVES)"; tune="$(cfg_get "$dir/addon.conf" SETTINGS)"
@@ -3353,7 +3412,7 @@ EOF
     root="$(cat "$STATE_DIR/certs/$p.root" 2>/dev/null || true)"
     if [ -z "$root" ]; then
       # Made before homenv recorded the folder: keep it while the environment still has containers.
-      docker ps -aq --filter "label=com.docker.compose.project=$p" | grep -q . || { forget_cert "$p"; info "  removed the certificate of $p"; }
+      docker ps -aq --filter "label=com.docker.compose.project=$p" | grep . >/dev/null || { forget_cert "$p"; info "  removed the certificate of $p"; }
     elif [ ! -f "$root/$PCONF" ]; then forget_cert "$p"; info "  removed the certificate of $p"; fi
   done
   docker image prune -f --filter label=homenv.project 2>/dev/null | tail -1 >&2 || true
@@ -3736,7 +3795,7 @@ cmd_publish() {
   while [ $i -lt 40 ]; do
     url="$(publish_url "$cname")"
     [ -z "$url" ] || break
-    docker ps -q --filter "name=^$cname\$" | grep -q . || die "the tunnel stopped before giving a link. Is this machine online${token:+, and is the ngrok token valid}?"
+    docker ps -q --filter "name=^$cname\$" | grep . >/dev/null || die "the tunnel stopped before giving a link. Is this machine online${token:+, and is the ngrok token valid}?"
     sleep 1; i=$((i+1))
   done
   [ -n "$url" ] || { docker logs --tail 20 "$cname" >&2 || true; die "no link was issued within 40 seconds"; }
@@ -4072,7 +4131,7 @@ EOF
       printf '%s\n' "$need" | sed 's/$/=/'
     } >> "$out/.env"
   fi
-  refs="$(printf '%s\n' "$refs" | while IFS= read -r f; do printf '%s\n' "$need" | grep -qx "$f" || printf '%s\n' "$f"; done || true)"
+  refs="$(printf '%s\n' "$refs" | while IFS= read -r f; do printf '%s\n' "$need" | grep -x "$f" >/dev/null || printf '%s\n' "$f"; done || true)"
   if [ -n "$refs" ]; then
     { echo ""
       echo "# Other names compose.yaml uses. Each has a working default; set the ones you want to change."
@@ -4085,8 +4144,17 @@ EOF
     echo ""
     if [ -n "$names" ]; then
       printf '%s\n' "$names" | while IFS= read -r f; do
-        printf '%s\n' "$refs" | grep -qx "$f" || printf '# %s=\n' "$f"
+        printf '%s\n' "$refs" | grep -x "$f" >/dev/null || printf '# %s=\n' "$f"
       done
+    fi
+    if [ -n "${LINKS// /}" ]; then
+      echo ""
+      echo "# Addresses of the projects under 'links:' in homenv.yaml ($(printf '%s' "$LINKS" | sed 's/ *$//; s/ /, /g'))."
+      echo "# On your machine homenv fills these in. They are not part of the bundle: set the ones"
+      echo "# your app reads to the addresses those systems have on the server."
+      { link_vars 2>/dev/null | sed 's/=.*//'
+        for o in $LINKS; do printf 'HOMENV_LINK_%s_URL\n' "$(upper "$o")"; done
+      } | sort -u | sed 's/^/# /; s/$/=/'
     fi
   } > "$out/app.env"
   saved=""
@@ -4129,6 +4197,8 @@ EOF
     else echo "  2. Get the images there: push them (homenv package --registry NAME --push) or ship a file (homenv package --save)."; fi
     echo "  3. Edit .env: set every name under REQUIRED (passwords have no default), then the addresses and"
     echo "     ports. Edit app.env: your app's variables. Keep both files private (chmod 600)."
+    [ -z "${LINKS// /}" ] || echo "     This project links to other projects ($(printf '%s' "$LINKS" | sed 's/ *$//; s/ /, /g')). Their addresses are not packaged:
+     set the HOMENV_LINK_* names listed in app.env to where those systems run."
     echo "     Only your own services are published. Pages of added services (database consoles and the"
     echo "     like) listen on 127.0.0.1 of the server: reach them through an SSH tunnel."
     echo "  4. Start it:           docker compose up -d"
@@ -4243,7 +4313,7 @@ cmd_db() {
         confirm "Overwrite the '$ENV_NAME' database?" n || die "aborted"
       fi
       db_restore_from "$file" || die "the restore failed (the database may be partly restored)"
-      ok "Restored '$DB_SVC' of $NAME from $file"
+      ok "Restored the $(db_label) of $NAME from $file"
       ;;
     copy)
       parse_env_args "$@"; need_docker
@@ -4754,7 +4824,7 @@ Machine-wide:
   homenv doctor                               check the installation
   homenv verify                               check that this copy is a genuine, unchanged release
   homenv approve [--clear]                    let a command run that a script or an agent asked for
-  homenv audit [--agents] [--tail N] [--path DIR]
+  homenv audit [--agents] [--tail N] [--path]
                                               what was run, where, and whether a person was there
 
 Inside a project (settings live in $PCONF; ENV defaults to dev):

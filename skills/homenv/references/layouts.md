@@ -116,7 +116,7 @@ links:
 | Containers of `web` | `http://api.shop.internal:4000`. Not `upload`: no public address, no shared network |
 
 If `web` adds `links: - upload`, `homenv up` tells it:
-`'upload' does not let this project call it ('allow:' in its homenv.yaml does not name 'web'), so this project gets its public address only.`
+`'upload' does not let this project call it ('allow:' in its homenv.yaml does not name 'web'), so this project gets only the public addresses of its routed services, if it has any. A private service has none.`
 
 - `group` is one name (lowercase letters, digits, dashes; not `homenv`, not `docker`), the same in every
   member. The folders can be anywhere on the machine. Alone it gives the address base only.
@@ -196,7 +196,7 @@ its compose files, as `${...}`) get:
 |---|---|
 | `HOMENV_LINK_<PROJECT>_URL` | The public address of the linked project's main service: what a browser uses. `https://api-dev.shop.localhost`. Not set when the main service is private |
 | `HOMENV_LINK_<PROJECT>_INTERNAL_URL` | The address a container uses. Only when both projects are in the same group and the linked one lets this one in. `http://api.shop.internal:4000` |
-| `HOMENV_LINK_<PROJECT>_<SERVICE>_URL` | The public address of each routed service of the linked project. None for a private service |
+| `HOMENV_LINK_<PROJECT>_<SERVICE>_URL` | The public address of each routed service of the linked project. None for a private service, and none for an added service (Adminer, Meilisearch and the like) |
 | `HOMENV_LINK_<PROJECT>_<SERVICE>_INTERNAL_URL` | The container address of each offered service, private ones included. Same condition as above |
 | `HOMENV_GROUP` | The project's own group, when it has one |
 

@@ -231,6 +231,11 @@ t_env() {
   # the record a start leaves: the app is the one others call, even when an added service has the only route
   ( cd "$d" && fn eval 'load_project dev; ROUTES="search:7700"; MAIN=search; NOINJECT=search; PRIVATE="app:8080"; SERVICES="app search"; BUILT=app; link_record' )
   has "a private app is the main offered service when the only route is an added service" "svc app 8080 - main" "$(cat "$st/links/envp-dev")"
+  # 'main:' may name a private service: browsers get the only route, containers get the app
+  cp "$d/homenv.yaml" "$WORK/mainp.bak"
+  sed '/^routes:/,/^$/d; /^main:/d; /^private:/,/^$/d' "$WORK/mainp.bak" > "$d/homenv.yaml"; printf '\ngroup: shop\nroutes:\n  - search:7700\nmain: app\nprivate:\n  - app:8080\n' >> "$d/homenv.yaml"
+  is "main may name a private service" "search|app" "$(cd "$d" && fn eval 'load_project dev; NOINJECT=search; printf "%s|%s" "$MAIN" "$(offer_main)"' 2>&1)"
+  cp "$WORK/mainp.bak" "$d/homenv.yaml"
   lacks "the added service is not offered" "svc search" "$(cat "$st/links/envp-dev")"
   is "a project with no public offered service leaves no known address" "" "$(cat "$st/known/envp/dev")"
   ( cd "$d" && fn eval 'load_project dev; ROUTES="app:3000 search:7700"; MAIN=app; NOINJECT=search; PRIVATE=""; SERVICES="app search"; BUILT=app; link_record' )
@@ -959,7 +964,8 @@ t_docker() {
   has "list shows it" "live-dev" "$("$HOMENV" list 2>&1)"
   out="$("$HOMENV" db dump dev --out dump.sql 2>&1)" && pass "db dump" || fail "db dump" "$out"
   has "the dump message names the database, and the service apart" "postgres database 'app' (service 'postgres')" "$out"
-  check "db restore" "$HOMENV" db restore dev dump.sql --yes
+  out="$("$HOMENV" db restore dev dump.sql --yes 2>&1)" && pass "db restore" || fail "db restore" "$out"
+  has "the restore's last line names the database too" "Restored the postgres database 'app' (service 'postgres')" "$out"
   refuses "db restore needs --yes" "$HOMENV" db restore dev dump.sql
   check "db restore with the file alone restores into dev" "$HOMENV" db restore dump.sql --yes
   echo keep > "$WORK/outside.txt"
@@ -1057,6 +1063,7 @@ t_docker() {
   has "a link with no time limit needs a terminal" "from your own terminal" "$("$HOMENV" publish dev --expire 0 2>&1)"
   # egress: none - no way out, still reachable by name
   cp homenv.yaml h.bak; printf 'egress: none\n' >> homenv.yaml; rm -f compose.d/side.yaml
+  has "validate warns about an install at start on a closed network" "installs packages when the container starts" "$("$HOMENV" validate dev 2>&1)"
   # (the dev app installs its packages at start, which needs the internet, so nothing waits for it here)
   out="$("$HOMENV" up dev --no-wait 2>&1)" && pass "up with egress: none" || fail "up with egress: none" "$(printf '%s' "$out" | tail -8)"
   is "the project's network is closed" "true" "$(docker network inspect -f '{{.Internal}}' live-dev_default 2>/dev/null)"
@@ -1162,6 +1169,7 @@ t_docker() {
     approve "$g3" >/dev/null 2>&1
     gout="$(cd "$g3" && "$HOMENV" up dev --timeout 300 2>&1)" && pass "up a project with only a private service" || fail "up a project with only a private service" "$(printf '%s' "$gout" | tail -8)"
     has "up says it has no address for browsers" "private: no address for browsers" "$gout"
+    has "up waits for the private service and says so" "app is answering (private, port 3000)" "$gout"
     has "and who may call it" "containers of gapi reach it" "$gout"
     lacks "the private service has no public address" '"service":"gup"' "$(curl -s -m 5 -H 'Host: gup-dev.shop.localhost' "http://127.0.0.1:$(docker port homenv-proxy-traefik-1 80 | head -1 | sed 's/.*://')/")"
     has "the project it allows reaches it" '"service":"gup"' "$(docker exec gapi-dev-app-1 sh -c 'n=0; until wget -q -T 5 -O- http://gup.shop.internal:3000/ 2>/dev/null; do n=$((n+1)); [ $n -lt 40 ] || break; sleep 2; done' 2>&1 || true)"

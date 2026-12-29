@@ -86,7 +86,10 @@ Network facts to rely on:
 
 - Routing comes only from `routes:` in `homenv.yaml`. Never write `traefik.*` labels or network
   aliases to get an address: the proxy does not read them.
-- Containers of different projects cannot reach each other, directly or through the proxy. The
+- The networks of different projects are not connected, and the proxy refuses containers. One
+  path remains while localhost ports are published (routing `ports` or `both`, the default):
+  code in another project's container can open the port of a routed service, added pages
+  such as Adminer included. `routing: domains` publishes no port. Apart from that, the
   one exception is inside a group the user approved: a project that links to another, and that
   the other lets in (`allow:`), reaches the services the other offers, on a network of that
   pair alone. A group by itself opens no path.

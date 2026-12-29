@@ -81,7 +81,7 @@ allow:
 In the last case `homenv up` in `web` says:
 
 ```text
-warning: 'upload' does not let this project call it ('allow:' in its homenv.yaml does not name 'web'), so this project gets its public address only.
+warning: 'upload' does not let this project call it ('allow:' in its homenv.yaml does not name 'web'), so this project gets only the public addresses of its routed services, if it has any. A private service has none.
 ```
 
 `upload` has no public address, so `web` gets nothing for it.
@@ -126,8 +126,12 @@ callbacks. See [How addresses are named](address-names.md).
 | Each service under `routes:` that is the project's own | A service added with `homenv add`: a database, a cache, a queue, and also the ones with a web page, such as a mail catcher or a database browser |
 | Each service under `private:` | A service that is in neither list |
 
-An added service keeps its address in your browser. Other projects' containers cannot reach
-it. A project's database is reachable only through the project's own app.
+An added service keeps its address in your browser, and it is never offered to the group:
+other projects get no name, no link variable and no network path for it. An added service
+with a page of its own (Adminer, Mailpit, Meilisearch, RabbitMQ) is a routed service, so with
+localhost ports published another project's container can open that page's port, as it can for
+any routed service. See [Limits](security-model.md#limits). A database has no route and no
+port: it is reachable only through the project's own app.
 
 An offered service has these names for the projects that are let in:
 
@@ -298,7 +302,7 @@ For a link to `api`, where `api` routes `app:4000` (main) and `admin:4001`, in `
 |---|---|---|---|
 | `HOMENV_LINK_API_URL` | `http://api-dev.shop.localhost` | The public address of the linked project's main service. What a browser uses | `api` is running, or was started on this machine before (then with the address of its last start). Never for a private main service |
 | `HOMENV_LINK_API_INTERNAL_URL` | `http://api.shop.internal:4000` | The address a container of this project uses | Same group, `api` lets this project in, and `api` is running |
-| `HOMENV_LINK_API_APP_URL`, `HOMENV_LINK_API_ADMIN_URL` | `http://admin.api-dev.shop.localhost` | The public address of each routed service | The same |
+| `HOMENV_LINK_API_APP_URL`, `HOMENV_LINK_API_ADMIN_URL` | `http://admin.api-dev.shop.localhost` | The public address of each routed service of the project's own. An added service (a database console, a search console) is not passed on | The same |
 | `HOMENV_LINK_API_APP_INTERNAL_URL`, `HOMENV_LINK_API_ADMIN_INTERNAL_URL` | `http://admin.api.shop.internal:4001` | The container address of each offered service, routed or private | Same group, let in, and `api` is running |
 | `HOMENV_GROUP` | `shop` | The project's group | The project is in a group |
 
@@ -347,11 +351,11 @@ warning: 'api' has no 'dev' environment running on this machine, so its services
 ```
 
 ```text
-warning: 'api' is not in the group 'shop', so this project gets its public address only (no address for calls between containers).
+warning: 'api' is not in the group 'shop', so this project gets only the public addresses of its routed services, if it has any (no address for calls between containers).
 ```
 
 ```text
-warning: 'upload' does not let this project call it ('allow:' in its homenv.yaml does not name 'web'), so this project gets its public address only.
+warning: 'upload' does not let this project call it ('allow:' in its homenv.yaml does not name 'web'), so this project gets only the public addresses of its routed services, if it has any. A private service has none.
 ```
 
 Three things follow:
@@ -399,7 +403,8 @@ A project with routes also shows its address in the `Group:` line.
 | A container | An offered service of a project it links to, in the same group, that lets it in | `HOMENV_LINK_<PROJECT>_INTERNAL_URL`, for example `http://api.shop.internal:4000` |
 | A container | A project of the same group it does not link to, or that does not let it in | No path |
 | A container | A project outside its group | No path. The proxy answers `403 Forbidden` to a container |
-| A container | Another project's database or other added service | No path, in a group or not |
+| A container | Another project's database, or another added service without a page | No path, in a group or not |
+| A container | A routed service of any project that publishes localhost ports (routing `ports` or `both`), added pages included | Its port can be opened at the container's address. Not a group path, and `routing: domains` closes it. See [Limits](security-model.md#limits) |
 
 ## Security
 

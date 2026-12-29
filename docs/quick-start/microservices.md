@@ -104,10 +104,14 @@ allow:
   - api
 ```
 
+If you tried the first form, remove that project before you start these (`homenv down` for each
+of its environments): a project named `shop` cannot run next to a group named `shop`, because
+its prod address `shop.localhost` would contain the group's addresses.
+
 `private:` replaces `routes:` in `upload`: the service is offered to the group and has no
 address for browsers. `allow:` names the only project that may call it.
 
-Approve each project once, in your own terminal, then start them:
+Approve each project in your own terminal (`homenv trust` asks once per environment), then start them:
 
 ```bash
 homenv trust

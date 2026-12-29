@@ -70,7 +70,7 @@ Only `project` is required.
 | `version` | number | `1` | Format version of the file |
 | `project` | text | required | Project name: lowercase letters, digits, dashes. Part of container names, hostnames and paths. The name `homenv` is reserved. Prod answers at this name alone (`myapp.localhost`); every other environment adds its name (`myapp-dev.localhost`). See [How addresses are named](../reference/address-names.md) |
 | `routes` | list | none | Services reachable from your machine, as `service:port`. The port is what the process listens on inside its container. A third part asks for a specific localhost port: `web:3000:8000`. Ports are digits only; anything else is refused |
-| `main` | text | the only route | The routed service that also answers on the bare name: `myapp.localhost` for prod, `myapp-dev.localhost` for dev. Must be a service name |
+| `main` | text | the only route | The routed service that also answers on the bare name: `myapp.localhost` for prod, `myapp-dev.localhost` for dev. Must be a service name. It may also name a service under [`private:`](#private): that service then answers at the project's name between containers (`myapp.shop.internal`), and in the browser the only route, if there is just one, takes the bare name |
 | `routing` | `ports`, `domains`, `both` | machine setting | How routed services are reached. See [Routing](../guides/routing.md) |
 | `domain` | text | machine setting | Domain suffix for hostnames. A plain domain name: lowercase letters, digits, dots and dashes, such as `localhost` or `test`. Anything else is refused |
 | `group` | text | none | The group this project belongs to: lowercase letters, digits, dashes, and not `homenv` or `docker`. Projects in separate folders that name the same group share a base name (`web.shop.localhost`, `web-dev.shop.localhost`). It opens no network path by itself. Needs your approval. See [`group`](#group) below |
@@ -368,10 +368,44 @@ With `egress: none`:
 | Localhost ports | Not published. Docker cannot publish ports on a closed network |
 | Images | Still pulled and built as usual. Pulls and builds do not run on the project's network |
 | Inside containers | Services reach each other by service name as before. An install that downloads at run time, such as `homenv run app npm install`, fails |
+| Dependencies | Install them when the image is built, not when the container starts. See below |
 | In a group | Calls to and from linked projects still work. The networks between projects are closed too |
 
 Use it for a project whose code you do not fully trust, or when a coding agent runs commands in
 containers that hold secrets. See [Security](../guides/security.md).
+
+### Dependencies on a closed network
+
+Most templates install packages when the dev container starts (`npm ci`, then `npm run dev`).
+On a closed network that install waits for the internet and never ends: the app does not
+answer, and `npm ci` has already emptied `node_modules`. `homenv validate` warns about it:
+
+```text
+  warning: 'egress: none', and Dockerfile (line 6) installs packages when the container starts. That container has no internet, so the install hangs and the app never answers. Install them in the image instead (a RUN line in the Dockerfile: builds keep the network) and mount only your source folders
+```
+
+Move the install into the image, where the network is open, and mount only the source:
+
+```dockerfile
+FROM base AS dev
+COPY package*.json ./
+RUN npm ci
+CMD ["npm", "run", "dev"]
+```
+
+```yaml
+# compose.dev.yaml
+services:
+  app:
+    build:
+      target: dev
+    volumes:
+      - ./src:/app/src
+```
+
+After a change to `package.json`, run `homenv up dev` again: it rebuilds the image. The same
+holds for the `check:` and `seed:` lines: a command there that installs packages cannot work
+on a closed network, so let it use what the image holds.
 
 ## Format
 

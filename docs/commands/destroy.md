@@ -91,6 +91,9 @@ homenv destroy --data
 
 Your source files, `homenv.yaml`, the compose files and the `.env` files are not touched.
 
+In a git worktree, `destroy` removes that worktree's environments only. The main checkout keeps
+running, and so does the record of its addresses.
+
 ## Notes
 
 After `destroy --data`, deleting the project folder leaves no containers, images, data,

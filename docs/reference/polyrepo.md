@@ -274,7 +274,7 @@ The token matters. A link is a network path, not a login: any process in the con
 | `web` adds `upload` under `links:` | `homenv up` warns, and nothing changes |
 
 ```text
-warning: 'upload' does not let this project call it ('allow:' in its homenv.yaml does not name 'web'), so this project gets its public address only.
+warning: 'upload' does not let this project call it ('allow:' in its homenv.yaml does not name 'web'), so this project gets only the public addresses of its routed services, if it has any. A private service has none.
 ```
 
 Only a change in `upload/homenv.yaml`, approved by you with `homenv trust`, lets `web` in.

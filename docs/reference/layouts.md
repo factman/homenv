@@ -82,7 +82,9 @@ A group is for separate repositories what a monorepo is for one. See
 
 ## Calling another project
 
-Projects are isolated. A container has no network path to another project's containers, and the
+Projects are isolated. A container has no network of its own to another project's containers
+(the one exception, a routed service's localhost port, is under
+[Limits](security-model.md#limits)), and the
 shared proxy answers only your machine's own `127.0.0.1` port: a request from a container that
 reaches the proxy directly, over a project network, gets `403 Forbidden`.
 
@@ -129,7 +131,7 @@ A browser front end in project `portal` calls an API in project `billing`:
 |---|---|
 | Link | `billing` under `links:` in `portal`, and `portal` under `links:` in `billing` |
 | Address | The browser calls the API project's public address, `HOMENV_LINK_BILLING_URL`, for example `http://billing-dev.localhost` (`https://` when HTTPS is on). A service name does not work in a browser |
-| CORS | The API must allow the front end's origin: `HOMENV_LINK_PORTAL_URL` |
+| CORS | The API must allow the front end's origin: `HOMENV_LINK_PORTAL_URL`. In dev, a Vite or SvelteKit dev server answers any `*.localhost` origin by itself, so another local project's page can read it. A production build sends no such header |
 | Front end | It reads the API address when its container starts. A static production build cannot read a variable at run time. Serve a small run-time config instead, for example a `/config.js` written from the variable when the container starts. Do not bake the address into the image |
 | Environments | One pair of addresses per environment: dev talks to dev, prod to prod |
 | Start order | Start both once, then run `homenv up` once more in the first, so each has read the other's addresses |

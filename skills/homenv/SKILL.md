@@ -129,6 +129,7 @@ The everyday commands. Every command with every flag is in `references/commands.
 
 1. `homenv status --json` to see what exists and where it answers.
 2. `homenv up` and wait for it to return. Read its messages: `Ready.` means every routed service
+   and every service under `private:` (asked from inside the project's network)
    answered and no service crashed. With routing `both`, each one answered on its localhost
    port and through the proxy at its name, so both addresses work from then on. `up` prints
    `  SERVICE is answering` for each. A `warning:` line (`no answer yet from: ...`, or
@@ -241,7 +242,7 @@ Nothing else may be nested. Only `project` is required.
 | `version` | number | `1` | Format of the file |
 | `project` | lowercase letters, digits, dashes | required | Name used in containers, host names, paths. `homenv` itself is reserved |
 | `routes` | list of `service:port[:localhost-port]` | none | Services reachable from the machine. The port is the one inside the container |
-| `main` | a routed service | the only route | Also answers on the bare name: `myapp-dev.localhost` for dev, `myapp.localhost` for prod |
+| `main` | a routed service, or one under `private:` | the only route | A private one carries the project's name between containers only. A routed one also answers on the bare name: `myapp-dev.localhost` for dev, `myapp.localhost` for prod |
 | `group` | lowercase letters, digits, dashes; not `homenv`, not `docker` | none | Makes this project a member of a group of projects that form one system. Changes its addresses. By itself it opens no network path. Needs the user's approval (`homenv trust`). See "Addresses, groups and links" |
 | `links` | list of project names | none | Other homenv projects on the machine whose addresses this project gets as `HOMENV_LINK_*` variables. Inside one group, when the other project lets this one in, also a network path to call it. Without a group: no path, no approval. In a group: part of the approval |
 | `allow` | list of project names; needs `group` | every project of the group that links to this one | The projects of the group that may call this project from their containers |

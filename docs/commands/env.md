@@ -156,7 +156,7 @@ Links (addresses of other projects, passed in like the variables above):
 | `HOMENV_LINK_<PROJECT>_URL` | The public address of the linked project's main service. Not set for a private service |
 | `HOMENV_LINK_<PROJECT>_INTERNAL_URL` | The address a container uses. Only when both projects are in the same group and the linked one lets this one in |
 | `HOMENV_LINK_<PROJECT>_<SERVICE>_URL`, `..._INTERNAL_URL` | The same two, for each service the linked project offers |
-| `(none known yet)` | No linked project is running, and none was started on this machine before. The note then ends with `Until then no HOMENV_LINK_API_* variable is set: 'api' has not been started on this machine, so its addresses are not known.` |
+| `(none known yet)` | No linked project is running, and none was started on this machine before. The note then ends with `Until then no HOMENV_LINK_API_* variable is set: 'api' was never started on this machine, or was destroyed, so its addresses are not known.` |
 | `note:` | What could not be filled in, and what to do. Printed on standard output with the rest of the report |
 
 The values are the ones the next `homenv up` passes in. See

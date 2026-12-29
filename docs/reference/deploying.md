@@ -102,6 +102,10 @@ Nothing secret leaves your machine. The bundle has two settings files, and each 
 | `.env` | Docker Compose, to fill the `${NAME}` places in `compose.yaml`. Nothing in it is passed into a container | Every name under `REQUIRED` (passwords and keys), then public addresses, ports and sizes |
 | `app.env` | Your app. It is passed into your own services, not into added ones such as the database | The variables your app reads |
 
+A project with `links:` gets no address of the linked projects in a bundle: `app.env` lists
+the `HOMENV_LINK_*` names as lines to fill in with the addresses those systems have on the
+server, and `README.txt` says so.
+
 `app.env` lists the **names** of the variables found in your `.env` files, without values, so
 you can see what the host needs:
 

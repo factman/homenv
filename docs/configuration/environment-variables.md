@@ -230,7 +230,7 @@ for the same environment. They reach the same services as `HOMENV_URL_<SERVICE>`
 |---|---|---|---|
 | `HOMENV_LINK_<PROJECT>_URL` | `https://api-dev.shop.localhost` | The public address of the linked project's main service: what a browser uses | The other project is running, or was started on this machine before (then with the address of its last start). Never for a private main service |
 | `HOMENV_LINK_<PROJECT>_INTERNAL_URL` | `http://api.shop.internal:4000` | The address a container of this project uses | Both projects are in the same [group](homenv-yaml.md#group), the other one lets this one in ([`allow:`](homenv-yaml.md#allow)), and it is running |
-| `HOMENV_LINK_<PROJECT>_<SERVICE>_URL` | `https://admin.api-dev.shop.localhost` | The public address of one routed service of the linked project | The same |
+| `HOMENV_LINK_<PROJECT>_<SERVICE>_URL` | `https://admin.api-dev.shop.localhost` | The public address of one routed service of the linked project. Its own services only: an added service is not passed on | The same |
 | `HOMENV_LINK_<PROJECT>_<SERVICE>_INTERNAL_URL` | `http://admin.api.shop.internal:4001` | The container address of that service, routed or [private](homenv-yaml.md#private) | Same group, let in, and the other one is running |
 | `HOMENV_GROUP` | `shop` | This project's group | `group:` is set |
 

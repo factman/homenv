@@ -118,7 +118,10 @@ On Docker Desktop (macOS and Windows) one route remains: a container can call th
 
 The proxy is connected to one network per running routed environment
 (`docker network connect <name>_default homenv-proxy-traefik-1`). The environments are not
-connected to each other, so a container of one project cannot reach a container of another.
+connected to each other, so a container of one project has no network of its own to a
+container of another. A routed service's localhost port is a separate matter: with routing
+`ports` or `both` another project's container can open it. See
+[the security model](../reference/security-model.md#limits).
 [`homenv stop`](stop.md), [`homenv down`](down.md), [`homenv destroy`](destroy.md),
 [`homenv env remove`](env.md) and [`homenv prune`](prune.md) delete the route file of the
 environment and disconnect the proxy from its network. When no route file is left, the proxy is
