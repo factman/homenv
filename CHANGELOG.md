@@ -3,7 +3,10 @@
 All notable changes to homenv. Versions follow [semantic versioning](https://semver.org);
 while homenv is below 1.0, a minor version may change behaviour.
 
-## Unreleased
+## 0.9.0-beta.4 - 2026-12-28
+
+One change to know first: new projects from the Node templates install packages only when they
+are missing. After `package.json` changed, run `homenv run SERVICE npm install`.
 
 ### Fixed
 
