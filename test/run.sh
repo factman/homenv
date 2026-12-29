@@ -1063,9 +1063,19 @@ t_docker() {
   has "a link with no time limit needs a terminal" "from your own terminal" "$("$HOMENV" publish dev --expire 0 2>&1)"
   # egress: none - no way out, still reachable by name
   cp homenv.yaml h.bak; printf 'egress: none\n' >> homenv.yaml; rm -f compose.d/side.yaml
-  has "validate warns about an install at start on a closed network" "installs packages when the container starts" "$("$HOMENV" validate dev 2>&1)"
-  # (the dev app installs its packages at start, which needs the internet, so nothing waits for it here)
-  out="$("$HOMENV" up dev --no-wait 2>&1)" && pass "up with egress: none" || fail "up with egress: none" "$(printf '%s' "$out" | tail -8)"
+  # the template installs packages only when they are missing, so with them in place nothing warns
+  check "the packages of the app are in place" test -f node_modules/.package-lock.json
+  lacks "validate does not warn when the packages are installed" "packages" "$("$HOMENV" validate dev 2>&1)"
+  # (on Linux as a normal user the packages belong to the container's user and cannot be moved)
+  if mv node_modules/.package-lock.json "$WORK/pl.keep" 2>/dev/null; then
+    has "validate warns when a closed project's packages are missing" "are not installed yet" "$("$HOMENV" validate dev 2>&1)"
+    mv "$WORK/pl.keep" node_modules/.package-lock.json
+  fi
+  mkdir -p tools && printf 'FROM node:24-alpine\nCMD ["sh", "-c", "npm install && npm start"]\n' > tools/Dockerfile
+  has "validate warns about an install at every start on a closed network" "tools/Dockerfile (line 2) installs packages when the container starts" "$("$HOMENV" validate dev 2>&1)"
+  rm -rf tools
+  out="$("$HOMENV" up dev --timeout 180 2>&1)" && pass "up with egress: none" || fail "up with egress: none" "$(printf '%s' "$out" | tail -8)"
+  has "with its packages in place the app starts on the closed network" "Ready." "$out"
   is "the project's network is closed" "true" "$(docker network inspect -f '{{.Internal}}' live-dev_default 2>/dev/null)"
   is "a closed project cannot reach the internet" "BLOCKED" "$("$HOMENV" exec -T postgres sh -c 'wget -q -T 4 -O /dev/null http://1.1.1.1 2>/dev/null && echo OPEN || echo BLOCKED' 2>/dev/null)"
   check "the proxy still reaches its services" docker exec homenv-proxy-traefik-1 nc -z -w 3 live-dev-postgres-1 5432

@@ -48,5 +48,5 @@ branches:
 
 # Commands run by 'homenv check' (and the pre-push hook), in order.
 check:
-  - 'homenv run app sh -c "npm install --no-audit --no-fund && npm test"'
+  - 'homenv run app sh -c "if [ ! -f node_modules/.package-lock.json ] || [ package.json -nt node_modules/.package-lock.json ]; then npm install --no-audit --no-fund; fi && npm test"'
   - 'homenv build prod --working-tree'

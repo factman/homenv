@@ -145,6 +145,8 @@ The everyday commands. Every command with every flag is in `references/commands.
    after a `git checkout`, merge or rebase, a service that mounts single folders may see one of
    them empty. Then run `homenv restart dev SERVICE` (see `references/troubleshooting.md`).
 4. Dependencies: `homenv run SERVICE npm install <pkg>` (or the language's equivalent), never on the host.
+   The Node templates install at start only when the packages are missing. After `package.json`
+   changed without an install (a pull, a hand edit), run `homenv run SERVICE npm install`.
 5. After editing a compose file or `homenv.yaml`: `homenv validate`, then `homenv up`.
 6. If something fails: `homenv logs dev SERVICE --tail 200`, then `references/troubleshooting.md`.
 7. Before calling work done: `homenv check`. Run it before a promotion too: `homenv promote`

@@ -1885,6 +1885,13 @@ run_validate() {
       find "$SRC" -maxdepth 2 -type f \( -name 'compose*.yaml' -o -path '*/compose.d/*.yaml' \) -not -path '*/.homenv/*' \
         -exec grep -HnE "^[[:space:]]*(command|entrypoint):.*($ipat)" {} + 2>/dev/null || true
     } | cut -d: -f1,2 | sort -u | head -5 | while IFS=: read -r hit n; do
+      # An install that runs only when the packages are missing (the templates' form) is fine
+      # once they are there. Without them, the first start still needs the internet.
+      if sed -n "${n}p" "$hit" | grep -F 'node_modules/.package-lock.json' >/dev/null; then
+        [ ! -f "$(dirname "$hit")/node_modules/.package-lock.json" ] || continue
+        info "  warning: 'egress: none', and the packages of ${hit#"$SRC"/} are not installed yet. Its start command installs them when they are missing, and that needs the internet. Start once with 'egress: open', or install them in the image (a RUN line in the Dockerfile)"
+        continue
+      fi
       info "  warning: 'egress: none', and ${hit#"$SRC"/} (line $n) installs packages when the container starts. That container has no internet, so the install hangs and the app never answers. Install them in the image instead (a RUN line in the Dockerfile: builds keep the network) and mount only your source folders"
     done
   fi

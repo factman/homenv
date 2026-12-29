@@ -78,7 +78,9 @@ works at any time later. On a terminal, `homenv new` offers a database choice wh
 
 ## First start
 
-The first `homenv up dev` installs dependencies inside the container. Heavier stacks take a few
+The first `homenv up dev` installs dependencies inside the container. Later starts skip the
+install while the packages are in place, so they are quick and need no internet. After
+`package.json` changed (a `git pull`, say), the log says so: run `homenv run app npm install`. Heavier stacks take a few
 minutes that first time; later starts are fast.
 
 ---

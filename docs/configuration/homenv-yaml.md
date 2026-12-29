@@ -376,15 +376,26 @@ containers that hold secrets. See [Security](../guides/security.md).
 
 ### Dependencies on a closed network
 
-Most templates install packages when the dev container starts (`npm ci`, then `npm run dev`).
-On a closed network that install waits for the internet and never ends: the app does not
-answer, and `npm ci` has already emptied `node_modules`. `homenv validate` warns about it:
+The Node templates install packages when the dev container starts, and only when they are
+missing. So a project whose packages are in place starts on a closed network as it is: start
+it once with `egress: open`, then set `egress: none`. A start with the packages missing waits
+for the internet and never ends, and the app does not answer. `homenv validate` warns then:
+
+```text
+  warning: 'egress: none', and the packages of Dockerfile are not installed yet. Its start command installs them when they are missing, and that needs the internet. Start once with 'egress: open', or install them in the image (a RUN line in the Dockerfile)
+```
+
+A start command that installs at every start, such as `npm ci && npm run dev`, cannot work on
+a closed network at all, and `npm ci` empties `node_modules` first. `homenv validate` warns
+about that too:
 
 ```text
   warning: 'egress: none', and Dockerfile (line 6) installs packages when the container starts. That container has no internet, so the install hangs and the app never answers. Install them in the image instead (a RUN line in the Dockerfile: builds keep the network) and mount only your source folders
 ```
 
-Move the install into the image, where the network is open, and mount only the source:
+To add or update a package on a closed project, set `egress: open`, run
+`homenv run app npm install`, and close it again. Or move the install into the image, where
+the network is always open, and mount only the source:
 
 ```dockerfile
 FROM base AS dev
@@ -403,9 +414,10 @@ services:
       - ./src:/app/src
 ```
 
-After a change to `package.json`, run `homenv up dev` again: it rebuilds the image. The same
-holds for the `check:` and `seed:` lines: a command there that installs packages cannot work
-on a closed network, so let it use what the image holds.
+After a change to `package.json`, run `homenv up dev` again: it rebuilds the image. The
+`check:` line of the templates installs only when the packages are missing or older than
+`package.json`. A `check:` or `seed:` command of your own that always installs cannot work on
+a closed network.
 
 ## Format
 

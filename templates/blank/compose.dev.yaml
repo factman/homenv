@@ -11,7 +11,7 @@ services:
       - -c
       - |
         if [ -f package.json ]; then
-          npm install && ${DEV_COMMAND:-npm run dev}
+          { [ -f node_modules/.package-lock.json ] || npm install; } && ${DEV_COMMAND:-npm run dev}
         else
           echo "No package.json yet. Scaffold with: homenv run app <command>, then: homenv restart dev"
           sleep infinity

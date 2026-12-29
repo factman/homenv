@@ -15,6 +15,13 @@ while homenv is below 1.0, a minor version may change behaviour.
   installs its packages when it starts hangs, and the app never answers. `homenv validate`
   warns and names the file and line, the wait's warning says why, and the docs show how to
   install in the image instead.
+- **The Node templates install packages only when they are missing.** The dev container ran
+  `npm ci` at every start. It now installs at the first start and skips the install while the
+  packages are in place, so later starts are quicker, and a project with `egress: none`
+  starts once its packages are there. When `package.json` is newer than the installed
+  packages the log says so: run `homenv run SERVICE npm install`. The templates' `check:`
+  line installs only when the packages are missing or older than `package.json`. Projects made
+  earlier keep their Dockerfile; copy the `CMD` line from a new project to get this.
 - **`main:` may name a private service.** `homenv validate` refused `main: app` once `app`
   moved under `private:`. That service now carries the project's name between containers, and
   in the browser the only route takes the bare name.
